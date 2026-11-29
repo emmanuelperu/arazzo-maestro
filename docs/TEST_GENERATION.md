@@ -97,6 +97,7 @@ arazzo-maestro test gen perf examples/shop.arazzo.yaml -o dist/ \
   --vus=10 --duration=30s \
   --threshold='http_req_duration=p(95)<500' --threshold='http_req_failed=rate<0.01'
 # → wrote dist/perf/k6/shop/happy-path-checkout.k6.js
+# → wrote dist/perf/k6/shop/payment-refused-path.k6.js
 ```
 
 The load profile and thresholds are not part of Arazzo, so they come from flags and land in the script's exported `options`. Each `--threshold` is a k6 `metric=expression` (repeatable); a bare `expression` defaults the metric to `http_req_duration`. The generated script reads its target from the `BASE_URL` environment variable (default: the OpenAPI `servers:` URL) and each workflow input from a same-named variable, so the same script runs anywhere:
