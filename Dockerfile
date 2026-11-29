@@ -5,8 +5,8 @@
 # no package manager: the smallest possible attack surface.
 #
 # Build with:
-#   docker build --build-arg VERSION=0.6.0 \
-#     -t ghcr.io/emmanuelperu/arazzo-maestro:0.6.0 .
+#   docker build --build-arg VERSION=<version> \
+#     -t ghcr.io/emmanuelperu/arazzo-maestro:<version> .
 #
 # Release images are built by goreleaser from Dockerfile.release and
 # signed with cosign; this Dockerfile is the local build path. Keep

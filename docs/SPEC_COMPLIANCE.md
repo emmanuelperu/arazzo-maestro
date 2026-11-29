@@ -42,7 +42,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `$self` (1.1) | ❌ | 😶 accepted | ❌ | ❌ | 😶 | Accepted structurally since #47; no base-URI / identity-based reference resolution |
 | `info` | ✅ | ✅ | 🟡 | n/a | 🟡 | `description` and `version` parsed but never rendered |
 | `sourceDescriptions` | ✅ | ✅ | ❌ | 🟡 | 🟡 | Never rendered; `type: arazzo` sources accepted but never resolved; `type: asyncapi` sources have their local file checked, their content is not parsed; HTTPS URLs fetched only with the opt-in `--allow-remote` ([#106](https://github.com/emmanuelperu/arazzo-maestro/issues/106)), plain HTTP always rejected |
-| `components` + Reusable Objects | ✅ | ✅ refs checked | ✅ inlined | ✅ inlined | 🟡 | `parameters`/`successActions`/`failureActions` parsed, `$components.*` references inlined at parse time (`value` override honoured), dangling/malformed/kind-mismatched refs linted, unresolved entries surfaced instead of blank (#52); reusable `inputs` schemas still schema-only (tied to [#57](https://github.com/emmanuelperu/arazzo-maestro/issues/57)) |
+| `components` + Reusable Objects | ✅ | ✅ refs checked | ✅ inlined | ✅ inlined | 🟡 | `parameters`/`successActions`/`failureActions` parsed, `$components.*` references inlined at parse time (`value` override honoured), dangling/malformed/kind-mismatched refs linted, unresolved entries surfaced instead of blank (#52); reusable `inputs` schemas still schema-only (not covered by the closed [#57](https://github.com/emmanuelperu/arazzo-maestro/issues/57)) |
 | `x-` extensions | 😶 | ✅ | ❌ | ❌ | 🟡 | Accepted, never surfaced |
 
 ## Workflow object

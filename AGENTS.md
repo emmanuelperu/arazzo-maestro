@@ -111,7 +111,7 @@ internal/
 ├── theme/                   Theme registry, validation, WCAG audit
 │   └── themes/builtin.yml   Built-in light, dark, pb33f themes
 ├── renderer/                model + theme → standalone HTML
-│   └── templates/           workflow.html + index.html (embedded)
+│   └── templates/           workflow.html + index.html + tailwind.css (embedded)
 └── mermaidgen/              model.Workflow → Mermaid flowchart (.mmd)
 examples/                    Naming convention:
 ├── *.arazzo.yaml            Arazzo workflow files (auto-picked by `make dist` / `make lint`)
@@ -149,7 +149,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 `renderer` → `model` + `oasresolver` + `theme`,
 `mermaidgen` → `model` + `oasresolver`, `cmd` → all.
 
-### State as of 2026-11-04
+### State as of 2026-11-29
 
 | Area | Status | Where |
 |---|---|---|
@@ -165,7 +165,9 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | HTTPS sources (opt-in `--allow-remote`) | ✅ done (#106) | `internal/oasresolver/remote.go` |
 | Test gen: e2e → Hurl (`test gen/run e2e`) | ✅ done (#21, merged) | `internal/hurlgen/` |
 | Test gen: perf → k6 (`test gen perf`) | ✅ done (#22, merged) | `internal/k6gen/` |
-| Test coverage | ✅ ≥80 % on every package except `model` (~61 %, plain data types) | `*_test.go` |
+| Success criteria → Hurl asserts / k6 checks | ✅ done (#132 part 1; retry polling is part 2) | `internal/expr/condition.go` |
+| AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); document resolution and message tests not yet | `internal/linter/`, `internal/renderer/` |
+| Test coverage | 🟡 ≥80 % on every package except `oasresolver` (79 %) and `model` (~54 %, plain data types) | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
 | CI (GitHub Actions) | ✅ done | `.github/workflows/ci.yml` |
 | Releases (goreleaser, cosign-signed, SBOM) | ✅ shipped (latest v0.7.0) | `.github/workflows/release.yml` |
@@ -225,8 +227,9 @@ go mod tidy                                                 # keep go.mod clean
   asked, the current design is deliberately all-on (see Plan.md
   decision)
 - ❌ **Don't break the rule that `--theme light` (or no flag) renders
-  identically to the current `examples/shop.arazzo.yaml` output**: golden
-  expectation in `internal/renderer/renderer_test.go`. The same applies to
+  identically to the current `examples/shop.arazzo.yaml` output**: there is
+  no byte-for-byte golden test, so render from main and from the branch and
+  compare (screenshots or HTML diff). The same applies to
   `--layout`: portrait is the default and its output must stay
   byte-identical; `landscape` is strictly opt-in (adds a body class +
   scoped CSS, no portrait change)

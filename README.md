@@ -68,7 +68,7 @@ themes.yml (opt.)        ──┘                       └─►  test perf �
 | Share workflows with non-devs | ✅ Standalone HTML, no IDE, no auth | A live editor |
 | Cross-file integrity (operationId exists?) | ✅ Reads `sourceDescriptions.url`, indexes operations, validates references | A full OpenAPI validator |
 | Turn a workflow into runnable tests | ✅ `test gen/run e2e` emits Hurl files (`{{baseUrl}}`, captures, asserts), runs them, writes an HTML report; `test gen perf` emits k6 scripts | A workflow runtime/orchestrator |
-| Eco-designed output | ✅ 1 network request, system fonts, ~29 kB HTML | A pixel-perfect design system |
+| Eco-designed output | ✅ 0 network requests, system fonts, ~34 kB HTML | A pixel-perfect design system |
 | Accessibility-first | ✅ WCAG 2.2 AA contrasts, semantic HTML, `aria-hidden` on decoratives | An a11y testing tool |
 
 See ["What makes us different"](#what-makes-us-different) below for the longer take.
@@ -89,14 +89,14 @@ docker run --rm -v "$PWD":/work -w /work arazzo-maestro:0.7.0 \
 # Lint
 arazzo-maestro lint examples/shop.arazzo.yaml
 
-# Render every examples/*.arazzo.yaml in light + dark themes
+# Render every examples/*.arazzo.yaml in every built-in theme
 make dist
 open dist/shop/light/index.html
 ```
 
 ## Visual preview
 
-The repo ships with three demo Arazzo files in [`examples/`](./examples):
+The repo ships with four demo Arazzo files in [`examples/`](./examples):
 
 - [`shop.arazzo.yaml`](./examples/shop.arazzo.yaml), happy-path checkout + a retry-on-failure path (showcases `onFailure: retry`). References [`shop-openapi.yaml`](./examples/shop-openapi.yaml) (scored 100/100 by [Vacuum](https://quobix.com/vacuum/)).
 - [`checkout-branching.arazzo.yaml`](./examples/checkout-branching.arazzo.yaml), single payment step that branches via `onSuccess: goto` / `onFailure: goto` to a confirm or cancel step. References [`checkout-branching-api.yaml`](./examples/checkout-branching-api.yaml).
@@ -129,13 +129,13 @@ flowchart TD
 ```
 
 ```bash
-# Render every examples/*.arazzo.yaml into dist/<workflow>/{light,dark}/
+# Render every examples/*.arazzo.yaml into dist/<example>/{light,dark,pb33f}/
 make dist
 ```
 
 The Makefile iterates over `examples/*.arazzo.yaml`: adding a new file requires no change to the build command.
 
-> 📂 **Try the HTML output locally**: `make dist` renders every example into `dist/<workflow>/{light,dark}/` (the directory is gitignored).
+> 📂 **Try the HTML output locally**: `make dist` renders every example into `dist/<example>/{light,dark,pb33f}/` (the directory is gitignored).
 
 ## Features
 
@@ -352,7 +352,7 @@ Core (parse, lint, render, themes, e2e + perf test generation, landscape and Mer
 - [`.agents/rules/`](./.agents/rules/), eco-design, accessibility, and code-style rules
 - [`themes.yml.example`](./themes.yml.example), annotated theme template
 - [`examples/`](./examples/), `*.arazzo.yaml` (Arazzo files, picked up by `make dist` / `make lint`) + their referenced OpenAPI contracts
-- [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|clean` targets
+- [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|css|landing-sync|landing-check|clean` targets
 - [`Dockerfile`](./Dockerfile), multi-stage `FROM scratch` build, accepts `--build-arg VERSION=…`
 
 ## Metrics
@@ -364,8 +364,8 @@ Core (parse, lint, render, themes, e2e + perf test generation, landscape and Mer
 | Binary size (`-s -w -trimpath`) | ~20 MB |
 | Docker image (`FROM scratch`) | ~20 MB |
 | Direct dependencies | 4 (`cobra`, `yaml.v3`, `jsonschema`, `libopenapi`) |
-| Lines of Go (excl. tests) | ~6,500 |
-| Test coverage | parser 86 %, linter 87 %, oasresolver 82 %, hurlgen 97 %, k6gen 98 %, expr 86 %, payload 86 %, mermaidgen 93 %, theme 86 %, renderer 82 %, cmd 81 % |
+| Lines of Go (excl. tests) | ~7,000 |
+| Test coverage | parser 86 %, linter 88 %, oasresolver 79 %, hurlgen 97 %, k6gen 98 %, expr 90 %, payload 86 %, mermaidgen 92 %, theme 86 %, renderer 82 %, cmd 82 % |
 | Built-in themes WCAG AA conformance | 100 % on critical pairs (11/11, incl. `jsonRuntime` on `jsonBg`) |
 
 ## Feedback

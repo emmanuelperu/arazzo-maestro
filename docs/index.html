@@ -447,7 +447,7 @@
   <style>
     /* ---- tapestry ----
        Two cream linen tapestries hang in the dark page, as on the project banner: the diagram and
-       the closing banner. Dashed lines keep one meaning, not shipped yet (the AsyncAPI input). */
+       the closing banner. Dashed lines keep one meaning, partly shipped (the AsyncAPI input: steps linted and rendered, document not resolved). */
     :root { --linen: #efe5cf; --ink: #1b2340; --ink-2: #4a4234;
       --t-teal: #0b6b62; --t-violet: #5b21b6; --t-blue: #1d4ed8; --t-orange: #a3360a; }
     .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -675,7 +675,7 @@
         <div class="flow-scroll" tabindex="0" role="region" aria-label="How arazzo-maestro works, scrollable diagram">
           <svg class="wide" viewBox="0 0 1000 430" role="img" aria-labelledby="flow-title flow-desc">
             <title id="flow-title">How arazzo-maestro works</title>
-            <desc id="flow-desc">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI contracts are coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML or Mermaid pages, Hurl end-to-end tests, and k6 load tests.</desc>
+            <desc id="flow-desc">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI steps are linted and rendered; resolving the AsyncAPI document and testing message steps are coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML or Mermaid pages, Hurl end-to-end tests, and k6 load tests.</desc>
             <!-- rails -->
             <path class="rail" d="M280 85 C 350 85, 350 215, 410 215"/>
             <path class="rail" d="M280 215 L 410 215"/>
@@ -697,7 +697,7 @@
             <rect class="node" x="20" y="180" width="260" height="70" rx="14"/>
             <text class="t" x="40" y="211">openapi.yaml</text><text class="s" x="40" y="233">local, or HTTPS opt-in</text>
             <rect class="node soon" x="20" y="310" width="260" height="70" rx="14"/>
-            <text class="t" x="40" y="341">asyncapi.yaml</text><text class="s" x="40" y="363">events, coming soon</text>
+            <text class="t" x="40" y="341">asyncapi.yaml</text><text class="s" x="40" y="363">events, lint + view</text>
             <!-- core -->
             <rect class="core" x="410" y="170" width="190" height="90" rx="18" stroke="#fde047"/>
             <text class="t" x="505" y="210" text-anchor="middle">arazzo-maestro</text><text class="s" x="505" y="234" text-anchor="middle">one Go binary</text>
@@ -714,7 +714,7 @@
         </div>
         <svg class="tall" viewBox="0 0 260 572" role="img" aria-labelledby="flow-title-tall flow-desc-tall">
           <title id="flow-title-tall">How arazzo-maestro works</title>
-          <desc id="flow-desc-tall">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI contracts are coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML or Mermaid pages, Hurl end-to-end tests, and k6 load tests.</desc>
+          <desc id="flow-desc-tall">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI steps are linted and rendered; resolving the AsyncAPI document and testing message steps are coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML or Mermaid pages, Hurl end-to-end tests, and k6 load tests.</desc>
           <!-- rails: inputs join a bus on the right, outputs leave a bus on the left -->
           <path class="rail" d="M242 36 C 250 36, 252 40, 252 52"/>
           <path class="rail" d="M242 100 C 250 100, 252 104, 252 116"/>
@@ -737,7 +737,7 @@
           <rect class="node" x="10" y="74" width="232" height="52" rx="12"/>
           <text class="t" x="22" y="96">openapi.yaml</text><text class="s" x="22" y="116">local, or HTTPS opt-in</text>
           <rect class="node soon" x="10" y="138" width="232" height="52" rx="12"/>
-          <text class="t" x="22" y="160">asyncapi.yaml</text><text class="s" x="22" y="180">events, coming soon</text>
+          <text class="t" x="22" y="160">asyncapi.yaml</text><text class="s" x="22" y="180">events, lint + view</text>
           <!-- core -->
           <rect class="core" x="26" y="226" width="208" height="64" rx="16" stroke="#fde047"/>
           <text class="t" x="130" y="252" text-anchor="middle">arazzo-maestro</text><text class="s" x="130" y="274" text-anchor="middle">one Go binary</text>
@@ -793,7 +793,7 @@ outputs:
     <div class="wrap">
       <div class="pillars">
         <div><b>One binary</b><span>A self-contained Go executable: no Node or Python runtime to install first.</span></div>
-        <div><b>Plain HTML out</b><span>One file per workflow, for any static host. Styles still load from the Tailwind CDN for now.</span></div>
+        <div><b>Plain HTML out</b><span>One file per workflow, for any static host. Styles are embedded: the page makes no network request.</span></div>
         <div><b>Scratch image</b><span>The Docker image is the binary alone, with no OS layer underneath it.</span></div>
         <div><b>Files you keep</b><span><code>test gen</code> writes Hurl and k6 files you commit and review like the rest of the repo.</span></div>
       </div>
