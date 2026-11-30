@@ -32,6 +32,10 @@ HTTP 201
 POST {{baseUrl}}/orders/{{orderId}}/payment
 Accept-Language: {{acceptLanguage}}
 Content-Type: application/json
+# retry approximated: Hurl retries on any failed assert, Arazzo only when $statusCode >= 500
+[Options]
+retry: 2
+retry-interval: 2000
 # requestBody content-type: application/json
 ```
 {

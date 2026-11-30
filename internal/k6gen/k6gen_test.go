@@ -1278,3 +1278,73 @@ func TestGenerateWorkflowStepInheritedParametersDoNotWarn(t *testing.T) {
 	out := gen(t, wf, shopSources(t), defaultOpts())
 	assertNotContains(t, out, "parameters are not forwarded")
 }
+
+func TestGenerateTurnsSelfRetryIntoPollingLoop(t *testing.T) {
+	ok200 := []model.SuccessCriterion{{Condition: "$statusCode == 200"}}
+	tests := []struct {
+		name    string
+		crits   []model.SuccessCriterion
+		actions []model.FailureAction
+		want    []string
+		absent  []string
+	}{
+		{
+			name:    "polls until the checks pass",
+			crits:   ok200,
+			actions: []model.FailureAction{{Name: "notDone", Type: "retry", RetryAfter: 2, RetryLimit: 15, RetryLimitSet: true}},
+			want: []string{
+				"import { check, sleep } from 'k6';",
+				"  const listChecks = {\n    \"list: $statusCode == 200\": (r) => r.status === 200,\n  };\n  let listRes;\n  for (let attempt = 0; ; attempt++) {\n    listRes = http.request('GET', `${BASE_URL}/products`",
+				"    if (attempt === 15 || Object.values(listChecks).every((f) => f(listRes))) break;\n    sleep(2);\n  }\n  check(listRes, listChecks);\n",
+			},
+			absent: []string{"const listRes", "approximated"},
+		},
+		{
+			name:    "default limit is one retry and no wait",
+			crits:   ok200,
+			actions: []model.FailureAction{{Name: "once", Type: "retry", StepID: "list"}},
+			want:    []string{"attempt === 1 ||", "sleep(0);"},
+		},
+		{
+			name:  "translatable retry criteria stop the loop",
+			crits: ok200,
+			actions: []model.FailureAction{{Name: "transient", Type: "retry", RetryAfter: 0.5, RetryLimit: 2, RetryLimitSet: true,
+				Criteria: []model.SuccessCriterion{{Condition: "$response.body#/state == 'RUNNING'"}}}},
+			want:   []string{`|| !((r) => sameText(bodyAt(r, "state"), "RUNNING"))(listRes)) break;`, "sleep(0.5);", "function sameText("},
+			absent: []string{"approximated"},
+		},
+		{
+			name:  "untranslatable retry criteria are approximated",
+			crits: ok200,
+			actions: []model.FailureAction{{Name: "x", Type: "retry",
+				Criteria: []model.SuccessCriterion{{Condition: "$statusCode == 503 || $statusCode == 502"}}}},
+			want: []string{"  // retry approximated: retries on any failed check, Arazzo only when $statusCode == 503 || $statusCode == 502\n"},
+		},
+		{
+			name:    "nothing checked means nothing to retry on",
+			crits:   []model.SuccessCriterion{{Condition: "$statusCode == 200 && $response.body != null"}},
+			actions: []model.FailureAction{{Name: "poll", Type: "retry"}},
+			want:    []string{`// not retried: onFailure "poll", no success criterion is checked`, "const listRes = http.request(", "import { check } from 'k6';"},
+			absent:  []string{"for (let attempt"},
+		},
+		{
+			name:    "explicit zero limit",
+			crits:   ok200,
+			actions: []model.FailureAction{{Name: "never", Type: "retry", RetryLimit: 0, RetryLimitSet: true}},
+			want:    []string{"const listRes = http.request("},
+			absent:  []string{"for (let attempt", "not retried", "sleep"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "list", OperationID: "listProducts", SuccessCriteria: tt.crits, OnFailure: tt.actions}}}
+			out := gen(t, wf, shopSources(t), defaultOpts())
+			for _, w := range tt.want {
+				assertContains(t, out, w)
+			}
+			for _, a := range tt.absent {
+				assertNotContains(t, out, a)
+			}
+		})
+	}
+}

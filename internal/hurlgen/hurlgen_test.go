@@ -1383,3 +1383,75 @@ func TestGenerateEmbeddedRefInsideDollarLeadingLiteral(t *testing.T) {
 	assertContains(t, out, `list_pets_0_id: jsonpath "$.items[0].id"`)
 	assertContains(t, out, `"ref": "$ref-{{list_pets_0_id}}"`)
 }
+
+func TestGenerateTurnsSelfRetryIntoOptions(t *testing.T) {
+	ok200 := []model.SuccessCriterion{{Condition: "$statusCode == 200"}, {Condition: "$response.body#/state == 'COMPLETED'"}}
+	tests := []struct {
+		name    string
+		crits   []model.SuccessCriterion
+		actions []model.FailureAction
+		want    []string
+		absent  []string
+	}{
+		{
+			name:    "retry without stepId polls the step",
+			crits:   ok200,
+			actions: []model.FailureAction{{Name: "notDone", Type: "retry", RetryAfter: 2, RetryLimit: 15, RetryLimitSet: true}},
+			want:    []string{"GET {{baseUrl}}/products\n[Options]\nretry: 15\nretry-interval: 2000\n\nHTTP 200\n"},
+			absent:  []string{"retry approximated"},
+		},
+		{
+			name:    "default limit is one retry and no wait",
+			crits:   ok200,
+			actions: []model.FailureAction{{Name: "once", Type: "retry", StepID: "list"}},
+			want:    []string{"[Options]\nretry: 1\nretry-interval: 0\n"},
+		},
+		{
+			name:    "fractional seconds become milliseconds",
+			crits:   ok200,
+			actions: []model.FailureAction{{Name: "fast", Type: "retry", RetryAfter: 0.25}},
+			want:    []string{"retry-interval: 250\n"},
+		},
+		{
+			name:  "conditional retry is flagged as approximated",
+			crits: ok200,
+			actions: []model.FailureAction{{Name: "transient", Type: "retry", RetryLimit: 2, RetryLimitSet: true,
+				Criteria: []model.SuccessCriterion{{Condition: "$statusCode >= 500"}}}},
+			want: []string{"# retry approximated: Hurl retries on any failed assert, Arazzo only when $statusCode >= 500\n[Options]\nretry: 2\n"},
+		},
+		{
+			name:    "nothing checked means nothing to retry on",
+			crits:   []model.SuccessCriterion{{Condition: "$statusCode == 200 && $response.body != null"}},
+			actions: []model.FailureAction{{Name: "poll", Type: "retry"}},
+			want:    []string{`# not retried: onFailure "poll", no success criterion is checked`},
+			absent:  []string{"[Options]"},
+		},
+		{
+			name:    "explicit zero limit",
+			crits:   ok200,
+			actions: []model.FailureAction{{Name: "never", Type: "retry", RetryLimit: 0, RetryLimitSet: true}},
+			absent:  []string{"[Options]", "not retried"},
+		},
+		{
+			name:    "retry targeting another step is out of scope",
+			crits:   ok200,
+			actions: []model.FailureAction{{Name: "elsewhere", Type: "retry", StepID: "other"}},
+			absent:  []string{"[Options]", "not retried"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "list", OperationID: "listProducts", SuccessCriteria: tt.crits, OnFailure: tt.actions}}}
+			out, err := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tt.want {
+				assertContains(t, out, w)
+			}
+			for _, a := range tt.absent {
+				assertNotContains(t, out, a)
+			}
+		})
+	}
+}

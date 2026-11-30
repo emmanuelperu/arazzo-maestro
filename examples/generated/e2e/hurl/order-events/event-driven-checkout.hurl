@@ -38,8 +38,12 @@ placeOrder_total: jsonpath "$.total"
 # warning: outputs paymentId are not captured; later references to them stay unresolved
 
 # Step: getOrder
-# Read the order back once the payment is captured.
+# Read the order back, polling while the payment is still being recorded.
 GET {{baseUrl}}/orders/{{placeOrder_orderId}}
+# retry approximated: Hurl retries on any failed assert, Arazzo only when $response.body#/status == 'awaiting-payment'
+[Options]
+retry: 5
+retry-interval: 1000
 
 HTTP 200
 [Asserts]

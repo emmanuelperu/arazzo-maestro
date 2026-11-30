@@ -15,6 +15,7 @@
 //	parameters in=path        -> substituted into the request URL
 //	parameters in=cookie      -> [Cookies]
 //	parameters in=querystring -> appended to the request URL
+//	onFailure retry on itself -> [Options] retry / retry-interval
 //
 // Operation resolution goes through the oasresolver package: callers
 // pass a map of source-description name to *oasresolver.Source. Short
@@ -54,6 +55,7 @@ package hurlgen
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	neturl "net/url"
 	"regexp"
 	"strings"
@@ -342,6 +344,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 	if ctKnown && !hasHeaderParam(s.Parameters, "content-type") {
 		fmt.Fprintf(b, "Content-Type: %s\n", ct)
 	}
+	writeRetry(b, s)
 	tr.writeQuery(b, s.Parameters)
 	tr.writeCookies(b, s.Parameters)
 	tr.writeBody(b, s.RequestBody, effective, unresolved, ct, ctKnown)
@@ -594,6 +597,35 @@ func writeResponse(b *strings.Builder, crits []model.SuccessCriterion) {
 	for _, l := range lines {
 		b.WriteString(l + "\n")
 	}
+}
+
+// writeRetry turns an onFailure retry on the step itself into Hurl
+// options, so the request is polled until its asserts pass. Without a
+// checked criterion Hurl has nothing to retry on, so the retry is named
+// instead.
+func writeRetry(b *strings.Builder, s model.Step) {
+	a, limit, ok := s.SelfRetry()
+	if !ok || limit == 0 {
+		return
+	}
+	checked := false
+	for _, c := range s.SuccessCriteria {
+		if _, ok := translatable(c); ok {
+			checked = true
+		}
+	}
+	if !checked {
+		fmt.Fprintf(b, "# not retried: onFailure %q, no success criterion is checked\n", a.Name)
+		return
+	}
+	if len(a.Criteria) > 0 {
+		conds := make([]string, len(a.Criteria))
+		for i, c := range a.Criteria {
+			conds[i] = c.Describe()
+		}
+		fmt.Fprintf(b, "# retry approximated: Hurl retries on any failed assert, Arazzo only when %s\n", strings.Join(conds, " and "))
+	}
+	fmt.Fprintf(b, "[Options]\nretry: %d\nretry-interval: %d\n", limit, int(math.Round(a.RetryAfter*1000)))
 }
 
 // translatable parses a criterion and reports whether it maps to a Hurl

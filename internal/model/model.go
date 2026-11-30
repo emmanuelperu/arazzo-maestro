@@ -129,6 +129,22 @@ func (s Step) AsyncKind() string {
 	return "AsyncAPI " + s.Action + " step"
 }
 
+// SelfRetry returns the first onFailure retry that targets the step
+// itself (no stepId, or its own) and its effective limit, which the
+// spec defaults to one retry when retryLimit is absent.
+func (s Step) SelfRetry() (FailureAction, int, bool) {
+	for _, a := range s.OnFailure {
+		if a.Type != "retry" || a.WorkflowID != "" || (a.StepID != "" && a.StepID != s.StepID) {
+			continue
+		}
+		if a.RetryLimitSet {
+			return a, a.RetryLimit, true
+		}
+		return a, 1, true
+	}
+	return FailureAction{}, 0, false
+}
+
 // SuccessAction is one entry of a step's `onSuccess` array. Per the
 // Arazzo spec, `Type` is one of "end" or "goto". Reference is set when
 // the entry was declared as a Reusable Object; see Parameter.Reference.

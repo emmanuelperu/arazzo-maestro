@@ -74,7 +74,7 @@ workflows:
         outputs:
           paymentId: $message.payload#/paymentId
       - stepId: getOrder
-        description: Read the order back once the payment is captured.
+        description: Read the order back, polling while the payment is still being recorded.
         operationId: $sourceDescriptions.ordersApi.getOrder
         dependsOn:
           - awaitPaymentConfirmed
@@ -85,6 +85,13 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
           - condition: $response.body#/status == 'paid'
+        onFailure:
+          - name: waitForPaidStatus
+            type: retry
+            retryAfter: 1
+            retryLimit: 5
+            criteria:
+              - condition: $response.body#/status == 'awaiting-payment'
         outputs:
           status: $response.body#/status
     outputs:

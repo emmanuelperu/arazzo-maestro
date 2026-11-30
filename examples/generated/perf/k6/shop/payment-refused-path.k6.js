@@ -12,7 +12,7 @@
 //   - acceptLanguage (string)
 
 import http from 'k6/http';
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://shop.example.com/api/v1";
 
@@ -57,9 +57,15 @@ export default function () {
     "expiryDate": "06/25",
     "method": "card"
   };
-  const pay_refusedRes = http.request('POST', `${BASE_URL}/orders/${orderId}/payment`, JSON.stringify(pay_refusedBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
-  check(pay_refusedRes, {
+  const pay_refusedChecks = {
     "pay-refused: $statusCode == 200": (r) => r.status === 200,
     "pay-refused: $response.body#/status == 'REFUSED'": (r) => sameText(bodyAt(r, "status"), "REFUSED"),
-  });
+  };
+  let pay_refusedRes;
+  for (let attempt = 0; ; attempt++) {
+    pay_refusedRes = http.request('POST', `${BASE_URL}/orders/${orderId}/payment`, JSON.stringify(pay_refusedBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
+    if (attempt === 2 || Object.values(pay_refusedChecks).every((f) => f(pay_refusedRes)) || !((r) => r.status >= 500)(pay_refusedRes)) break;
+    sleep(2);
+  }
+  check(pay_refusedRes, pay_refusedChecks);
 }

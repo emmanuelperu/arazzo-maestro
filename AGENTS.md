@@ -165,7 +165,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | HTTPS sources (opt-in `--allow-remote`) | ✅ done (#106) | `internal/oasresolver/remote.go` |
 | Test gen: e2e → Hurl (`test gen/run e2e`) | ✅ done (#21, merged) | `internal/hurlgen/` |
 | Test gen: perf → k6 (`test gen perf`) | ✅ done (#22, merged) | `internal/k6gen/` |
-| Success criteria → Hurl asserts / k6 checks | ✅ done (#132 part 1; retry polling is part 2) | `internal/expr/condition.go` |
+| Success criteria → Hurl asserts / k6 checks, self-retry → polling | ✅ done (#132) | `internal/expr/condition.go`, `Step.SelfRetry` |
 | AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); document resolution and message tests not yet | `internal/linter/`, `internal/renderer/` |
 | Test coverage | 🟡 ≥80 % on every package except `oasresolver` (79 %) and `model` (~54 %, plain data types) | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
