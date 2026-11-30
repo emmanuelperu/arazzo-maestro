@@ -96,12 +96,13 @@ open dist/shop/light/index.html
 
 ## Visual preview
 
-The repo ships with four demo Arazzo files in [`examples/`](./examples):
+The repo ships with five demo Arazzo files in [`examples/`](./examples):
 
 - [`shop.arazzo.yaml`](./examples/shop.arazzo.yaml), happy-path checkout + a retry-on-failure path (showcases `onFailure: retry`). References [`shop-openapi.yaml`](./examples/shop-openapi.yaml) (scored 100/100 by [Vacuum](https://quobix.com/vacuum/)).
 - [`checkout-branching.arazzo.yaml`](./examples/checkout-branching.arazzo.yaml), single payment step that branches via `onSuccess: goto` / `onFailure: goto` to a confirm or cancel step. References [`checkout-branching-api.yaml`](./examples/checkout-branching-api.yaml).
 - [`auth.arazzo.yaml`](./examples/auth.arazzo.yaml), authenticated scenario showing where test data comes from: credentials as run-time inputs, token captured from the login step, order id self-provisioned from the listing. References [`auth-api.yaml`](./examples/auth-api.yaml) (scored 100/100 by Vacuum).
 - [`order-events.arazzo.yaml`](./examples/order-events.arazzo.yaml), event-driven checkout mixing HTTP calls with AsyncAPI `send` / `receive` steps tied by a correlation id, then polls the order until it is paid (`onFailure: retry`). References [`order-events-api.yaml`](./examples/order-events-api.yaml) (100/100 by Vacuum) and [`order-events-asyncapi.yaml`](./examples/order-events-asyncapi.yaml); the generated tests skip the message steps.
+- [`travel.arazzo.yaml`](./examples/travel.arazzo.yaml), a flight then a hotel booked on two APIs with their own hosts: the generated tests read one base URL per source. References [`travel-flights-api.yaml`](./examples/travel-flights-api.yaml) and [`travel-hotels-api.yaml`](./examples/travel-hotels-api.yaml).
 
 The `happy-path-checkout` workflow rendered by `view`, in the `light` and `dark` themes (click to enlarge):
 
@@ -231,7 +232,7 @@ arazzo-maestro test run e2e  <file> [flags]      Generate + run them against an 
 arazzo-maestro test gen perf <file> [flags]      Load / performance tests (k6)
 ```
 
-- **`e2e --format=hurl`** (default): one `.hurl` per workflow, every request prefixed with the `{{baseUrl}}` variable so the same file runs against staging, pre-prod or a local mock. `test run e2e` generates and executes them with [Hurl](https://hurl.dev), with an optional HTML report.
+- **`e2e --format=hurl`** (default): one `.hurl` per workflow, every request prefixed with the `{{baseUrl}}` variable (one per OpenAPI source when a workflow calls several APIs) so the same file runs against staging, pre-prod or a local mock. `test run e2e` generates and executes them with [Hurl](https://hurl.dev), with an optional HTML report.
 - **`perf --format=k6`**: one k6 script per workflow; load profile and thresholds from `--vus` / `--duration` / `--threshold`, target from the `BASE_URL` env var.
 
 Parameters, outputs, success criteria and runtime expressions (including the embedded `{$expr}` form) are translated per format; unresolvable parts degrade to comments rather than guesses, and secrets stay out of the YAML (run-time inputs, captured outputs, self-provisioned data).
@@ -271,7 +272,8 @@ test gen e2e flags:
       --format <name>         Output format (default: hurl)
 
 test run e2e flags:
-      --base-url <url>        Target endpoint, e.g. https://staging.example.com/api/v1 (required)
+      --base-url <url>        Target endpoint, e.g. https://staging.example.com/api/v1 (required);
+                              repeat as <source>=<url> for one host per OpenAPI source
       --report-html <dir>     Also write a Hurl HTML report to this directory
       --variable <name=value> Hurl variable for a workflow input (repeatable)
       --workflow <id>         Only run this workflow
@@ -365,7 +367,7 @@ Core (parse, lint, render, themes, e2e + perf test generation, landscape and Mer
 | Docker image (`FROM scratch`) | ~20 MB |
 | Direct dependencies | 4 (`cobra`, `yaml.v3`, `jsonschema`, `libopenapi`) |
 | Lines of Go (excl. tests) | ~7,000 |
-| Test coverage | parser 86 %, linter 88 %, oasresolver 79 %, hurlgen 97 %, k6gen 98 %, expr 90 %, payload 86 %, mermaidgen 92 %, theme 86 %, renderer 82 %, cmd 82 % |
+| Test coverage | parser 86 %, linter 88 %, oasresolver 88 %, hurlgen 97 %, k6gen 98 %, expr 90 %, payload 86 %, mermaidgen 92 %, theme 86 %, renderer 82 %, cmd 83 % |
 | Built-in themes WCAG AA conformance | 100 % on critical pairs (11/11, incl. `jsonRuntime` on `jsonBg`) |
 
 ## Feedback

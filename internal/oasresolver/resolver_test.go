@@ -3,7 +3,10 @@ package oasresolver
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+
+	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 )
 
 const basicSpec = `
@@ -507,5 +510,41 @@ func TestEffectiveContentTypeJSONSuffixAmongSeveral(t *testing.T) {
 		if !ok || !isJSONMediaType(got) {
 			t.Errorf("EffectiveContentType(\"\", %v) = (%q, %v), want a JSON media type", declared, got, ok)
 		}
+	}
+}
+
+func TestWorkflowSourcesListsTargetedSourcesInFirstUseOrder(t *testing.T) {
+	noServer, err := Load(writeSpec(t, `
+openapi: "3.1.0"
+info: { title: Pay, version: "1.0.0" }
+paths:
+  /pay:
+    post:
+      operationId: pay
+      responses: { "200": { description: ok } }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := map[string]*Source{"users": loadBasic(t), "payments": noServer}
+	wf := model.Workflow{Steps: []model.Step{
+		{StepID: "a", OperationID: "$sourceDescriptions.payments.pay"},
+		{StepID: "b", OperationID: "$sourceDescriptions.users.missing"},
+		{StepID: "c", OperationID: "$sourceDescriptions.users.listUsers"},
+		{StepID: "d", OperationPath: "{$sourceDescriptions.users.url}#/paths/~1users/get"},
+		{StepID: "e", OperationID: "$sourceDescriptions.ghost.op"},
+		{StepID: "f", WorkflowID: "other"},
+		{StepID: "g", ChannelPath: "orders", Action: "send"},
+	}}
+	got := WorkflowSources(wf, sources)
+	want := []SourceBase{{Name: "payments"}, {Name: "users", Default: "https://api.example.com"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("WorkflowSources = %+v, want %+v", got, want)
+	}
+	if name, ok := StepSource(model.Step{OperationID: "listUsers"}, map[string]*Source{"users": sources["users"]}); !ok || name != "users" {
+		t.Errorf("short operationId with one source: got %q, %v", name, ok)
+	}
+	if _, ok := StepSource(model.Step{OperationID: "listUsers"}, sources); ok {
+		t.Error("short operationId with two sources must not pick one")
 	}
 }

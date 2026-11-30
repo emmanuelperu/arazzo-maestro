@@ -165,6 +165,57 @@ func DefaultBaseURL(wf model.Workflow, sources map[string]*Source) string {
 	return ""
 }
 
+// StepSource returns the name of the loaded source a step's
+// operationId or operationPath targets, even when the operation itself
+// does not resolve.
+func StepSource(step model.Step, sources map[string]*Source) (string, bool) {
+	var name string
+	switch {
+	case step.OperationID != "":
+		name, _ = splitOperationRef(step.OperationID, sources)
+	case step.OperationPath != "":
+		name, _, _ = SplitOperationPath(step.OperationPath)
+	}
+	_, ok := sources[name]
+	return name, ok && name != ""
+}
+
+// SourceBase is a source the workflow sends HTTP requests to, with its
+// OpenAPI servers URL ("" when undeclared).
+type SourceBase struct {
+	Name    string
+	Default string
+}
+
+// WorkflowSources lists the sources the workflow's HTTP steps target,
+// in first-use order. Workflow-invoking and AsyncAPI steps send no
+// request, so they do not count.
+func WorkflowSources(wf model.Workflow, sources map[string]*Source) []SourceBase {
+	var out []SourceBase
+	index := map[string]int{}
+	for _, s := range wf.Steps {
+		if s.WorkflowID != "" || s.IsAsync() {
+			continue
+		}
+		name, ok := StepSource(s, sources)
+		if !ok {
+			continue
+		}
+		i, seen := index[name]
+		if !seen {
+			i = len(out)
+			index[name] = i
+			out = append(out, SourceBase{Name: name})
+		}
+		if out[i].Default == "" {
+			if op, ok := ResolveStepOperation(s, sources); ok {
+				out[i].Default = op.BaseURL
+			}
+		}
+	}
+	return out
+}
+
 // splitOperationRef recognises the two accepted forms of operationId:
 //
 //	"createOrder"                              -> short form

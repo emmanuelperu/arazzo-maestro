@@ -1455,3 +1455,38 @@ func TestGenerateTurnsSelfRetryIntoOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestGenerateUsesOneBaseURLPerSource(t *testing.T) {
+	sources := map[string]*oasresolver.Source{"shop-api": loadSource(t, shopSpec), "health": loadSource(t, noServerSpec)}
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "list", OperationID: "$sourceDescriptions.shop-api.listProducts"},
+		{StepID: "ping", OperationID: "$sourceDescriptions.health.ping"},
+		{StepID: "lost", OperationID: "$sourceDescriptions.health.nope"},
+	}}
+	out, err := Generate(wf, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, out, "# Base URLs (required, one per OpenAPI source): pass via `hurl --variable <name>=<endpoint>`\n"+
+		"#   - baseUrl_shop_api (source shop-api), default (OpenAPI servers): https://api.shop.test\n"+
+		"#   - baseUrl_health (source health)\n")
+	assertContains(t, out, "\nGET {{baseUrl_shop_api}}/products\n")
+	assertContains(t, out, "\nGET {{baseUrl_health}}/ping\n")
+	assertContains(t, out, "\nGET {{baseUrl_health}}/__unresolved__/$sourceDescriptions.health.nope\n")
+	assertNotContains(t, out, "{{baseUrl}}")
+
+	// One source among several declared keeps the single variable.
+	single := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "ping", OperationID: "$sourceDescriptions.health.ping"}}}
+	out, err = Generate(single, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, out, "\nGET {{baseUrl}}/ping\n")
+
+	// Two names that sanitise alike would silently share a host.
+	sources["shop_api"] = loadSource(t, noServerSpec)
+	wf.Steps[1].OperationID = "$sourceDescriptions.shop_api.ping"
+	if _, err := Generate(wf, sources); err == nil || !strings.Contains(err.Error(), "baseUrl_shop_api") {
+		t.Fatalf("want a collision error naming baseUrl_shop_api, got %v", err)
+	}
+}

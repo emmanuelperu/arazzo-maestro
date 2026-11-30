@@ -48,6 +48,8 @@
 // The request host is never hard-coded: every request line is prefixed
 // with the {{baseUrl}} Hurl variable, so the same .hurl file can run
 // against any environment by passing `hurl --variable baseUrl=<endpoint>`.
+// A workflow calling several OpenAPI sources gets one variable per
+// source instead, baseUrl_<source>, so each API can live on its own host.
 // The OpenAPI `servers:` URL, when present, is surfaced in the header as
 // the documented default rather than baked into the requests.
 package hurlgen
@@ -73,9 +75,18 @@ import (
 // empty map is accepted, in which case every step is rendered with an
 // unresolved placeholder.
 func Generate(wf model.Workflow, sources map[string]*oasresolver.Source) (string, error) {
+	bases, err := BaseURLVars(wf, sources)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
-	writeHeader(&b, wf, oasresolver.DefaultBaseURL(wf, sources))
+	writeHeader(&b, wf, bases)
 	tr := newTranslator(wf, sources)
+	tr.bases = make(map[string]string, len(bases))
+	for _, v := range bases {
+		tr.bases[v.Source] = v.Name
+	}
+	tr.fallbackBase = bases[0].Name
 	for i, step := range wf.Steps {
 		if i > 0 {
 			b.WriteString("\n")
@@ -83,6 +94,49 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source) (string
 		tr.writeStep(&b, step)
 	}
 	return b.String(), nil
+}
+
+// BaseURLVar is a Hurl variable a generated file reads a host from.
+type BaseURLVar struct {
+	Name    string // the Hurl variable
+	Source  string // its sourceDescriptions name, "" when no step resolves one
+	Default string // the OpenAPI servers URL, documentation only
+}
+
+// BaseURLVars returns the base-URL variables Generate emits: the single
+// baseUrl when the requests target at most one source, else one
+// baseUrl_<source> per source, so each API can run on its own host.
+func BaseURLVars(wf model.Workflow, sources map[string]*oasresolver.Source) ([]BaseURLVar, error) {
+	srcs := oasresolver.WorkflowSources(wf, sources)
+	if len(srcs) <= 1 {
+		single := BaseURLVar{Name: "baseUrl", Default: oasresolver.DefaultBaseURL(wf, sources)}
+		if len(srcs) == 1 {
+			single.Source = srcs[0].Name
+		}
+		return []BaseURLVar{single}, nil
+	}
+	out := make([]BaseURLVar, 0, len(srcs))
+	owner := map[string]string{}
+	for _, src := range srcs {
+		name := "baseUrl_" + sanitizeVar(src.Name)
+		if other, taken := owner[name]; taken {
+			return nil, fmt.Errorf("sources %q and %q both map to the Hurl variable %s; rename one", other, src.Name, name)
+		}
+		owner[name] = src.Name
+		out = append(out, BaseURLVar{Name: name, Source: src.Name, Default: src.Default})
+	}
+	return out, nil
+}
+
+// baseFor returns the base-URL placeholder of the step's source; a step
+// whose source is unknown falls back to the first variable.
+func (tr *translator) baseFor(s model.Step) string {
+	if name, ok := oasresolver.StepSource(s, tr.sources); ok {
+		if v, ok := tr.bases[name]; ok {
+			return "{{" + v + "}}"
+		}
+	}
+	return "{{" + tr.fallbackBase + "}}"
 }
 
 // derivedCapture is an extra capture emitted at the step producing an
@@ -106,6 +160,8 @@ type translator struct {
 	captured      map[string]map[string]string // stepID -> output name -> expression
 	derived       map[string]string            // trimmed raw expression -> derived capture name
 	derivedByStep map[string][]derivedCapture
+	bases         map[string]string // source name -> base-URL variable
+	fallbackBase  string
 }
 
 // newTranslator indexes the outputs that will get a [Captures] entry and
@@ -230,14 +286,25 @@ func nonStringInputs(inputs []model.InputProperty) map[string]bool {
 	return m
 }
 
-func writeHeader(b *strings.Builder, wf model.Workflow, defaultBase string) {
+func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar) {
 	fmt.Fprintf(b, "# Workflow: %s\n", wf.WorkflowID)
 	if wf.Summary != "" {
 		fmt.Fprintf(b, "# %s\n", wf.Summary)
 	}
-	b.WriteString("#\n# Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`\n")
-	if defaultBase != "" {
-		fmt.Fprintf(b, "#   default (OpenAPI servers): %s\n", defaultBase)
+	if len(bases) == 1 {
+		b.WriteString("#\n# Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`\n")
+		if bases[0].Default != "" {
+			fmt.Fprintf(b, "#   default (OpenAPI servers): %s\n", bases[0].Default)
+		}
+	} else {
+		b.WriteString("#\n# Base URLs (required, one per OpenAPI source): pass via `hurl --variable <name>=<endpoint>`\n")
+		for _, v := range bases {
+			fmt.Fprintf(b, "#   - %s (source %s)", v.Name, v.Source)
+			if v.Default != "" {
+				fmt.Fprintf(b, ", default (OpenAPI servers): %s", v.Default)
+			}
+			b.WriteString("\n")
+		}
 	}
 	if checked, total := criteriaCounts(wf.Steps); total > 0 {
 		fmt.Fprintf(b, "#\n# Success criteria: %d of %d checked", checked, total)
@@ -318,10 +385,10 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 			// The raw reference carries JSON-pointer escapes and braces, so
 			// the placeholder URL names the step instead; escaping keeps the
 			// request line one URL token whatever the stepId contains.
-			url = "{{baseUrl}}/__unresolved__/" + neturl.PathEscape(s.StepID)
+			url = tr.baseFor(s) + "/__unresolved__/" + neturl.PathEscape(s.StepID)
 		} else {
 			fmt.Fprintf(b, "# unresolved operationId: %s\n", s.OperationID)
-			url = "{{baseUrl}}/__unresolved__/" + s.OperationID
+			url = tr.baseFor(s) + "/__unresolved__/" + s.OperationID
 		}
 	}
 	if qs := tr.querystringValue(s.Parameters); qs != "" {
@@ -731,9 +798,10 @@ func (tr *translator) resolveRequestLine(s model.Step) (op oasresolver.Operation
 	if !ok {
 		return oasresolver.Operation{}, "", "", false
 	}
-	// Always {{baseUrl}}, never op.BaseURL: requests stay environment-agnostic.
+	// Always a base-URL variable, never op.BaseURL: requests stay
+	// environment-agnostic.
 	path := tr.substitutePathParams(op.Path, s.Parameters)
-	return op, op.Method, "{{baseUrl}}" + path, true
+	return op, op.Method, tr.baseFor(s) + path, true
 }
 
 func (tr *translator) substitutePathParams(path string, params []model.Parameter) string {

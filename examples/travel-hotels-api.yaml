@@ -1,0 +1,83 @@
+openapi: "3.1.0"
+info:
+  title: Hotels API
+  version: "1.0.0"
+  description: Reserves hotel rooms. Runs on its own host, apart from the flights API in travel-flights-api.yaml.
+servers:
+  - url: https://hotels.example.com/v2
+tags:
+  - name: reservations
+    description: Reserving rooms.
+paths:
+  /reservations:
+    post:
+      operationId: reserveRoom
+      summary: Reserve a room in a city
+      tags: [reservations]
+      requestBody:
+        description: City, guest and the flight booking the stay is tied to.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomRequest"
+            # Named examples drive mock servers (Microcks), see travel-flights-api.yaml.
+            examples:
+              success:
+                value:
+                  city: Lisbon
+                  guest: Ada Lovelace
+                  flightBookingId: fl-501
+                  nights: 3
+      responses:
+        "201":
+          description: Room reserved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+              examples:
+                success:
+                  value:
+                    reservationId: ht-77
+                    status: confirmed
+        "404":
+          description: No hotel in this city
+components:
+  schemas:
+    RoomRequest:
+      type: object
+      description: A room request.
+      required: [city, guest, nights]
+      properties:
+        city:
+          type: string
+          description: City to stay in.
+          example: Lisbon
+        guest:
+          type: string
+          description: Full name of the guest.
+          example: Ada Lovelace
+        flightBookingId:
+          type: string
+          description: Flight booking the stay is tied to, if any.
+          example: fl-501
+        nights:
+          type: integer
+          minimum: 1
+          description: Number of nights.
+          example: 3
+    Reservation:
+      type: object
+      description: A reserved room.
+      required: [reservationId, status]
+      properties:
+        reservationId:
+          type: string
+          description: Reservation reference.
+          example: ht-77
+        status:
+          type: string
+          enum: [confirmed, pending]
+          description: Reservation state.
+          example: confirmed

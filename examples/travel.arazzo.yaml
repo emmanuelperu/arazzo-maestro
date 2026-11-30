@@ -1,0 +1,63 @@
+arazzo: "1.0.1"
+info:
+  title: Trip booking across two APIs
+  version: "1.0.0"
+  summary: A flight on one host, then a hotel on another
+  description: >
+    Books a flight with the flights API, then reserves a room in the
+    arrival city with the hotels API. Each API has its own host, so the
+    generated tests read one base URL per source.
+sourceDescriptions:
+  - name: flights
+    url: ./travel-flights-api.yaml
+    type: openapi
+  - name: hotels
+    url: ./travel-hotels-api.yaml
+    type: openapi
+workflows:
+  - workflowId: book-trip
+    summary: Book a flight, then a room where it lands
+    inputs:
+      type: object
+      properties:
+        flightNumber:
+          type: string
+          default: AF1234
+        traveller:
+          type: string
+          default: Ada Lovelace
+        nights:
+          type: integer
+          default: 3
+    steps:
+      - stepId: bookFlight
+        description: Book the seat; the response names the arrival city.
+        operationId: $sourceDescriptions.flights.bookFlight
+        requestBody:
+          contentType: application/json
+          payload:
+            flightNumber: $inputs.flightNumber
+            passenger: $inputs.traveller
+        successCriteria:
+          - condition: $statusCode == 201
+          - condition: $response.body#/status == 'confirmed'
+        outputs:
+          bookingId: $response.body#/bookingId
+          city: $response.body#/arrivalCity
+      - stepId: reserveRoom
+        description: Reserve a room in the arrival city, tied to the flight booking.
+        operationId: $sourceDescriptions.hotels.reserveRoom
+        requestBody:
+          contentType: application/json
+          payload:
+            city: $steps.bookFlight.outputs.city
+            guest: $inputs.traveller
+            flightBookingId: $steps.bookFlight.outputs.bookingId
+            nights: $inputs.nights
+        successCriteria:
+          - condition: $statusCode == 201
+        outputs:
+          reservationId: $response.body#/reservationId
+    outputs:
+      flightBookingId: $steps.bookFlight.outputs.bookingId
+      reservationId: $steps.reserveRoom.outputs.reservationId

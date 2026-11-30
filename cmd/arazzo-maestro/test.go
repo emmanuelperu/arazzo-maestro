@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -272,7 +273,7 @@ func newTestRunCmd() *cobra.Command {
 }
 
 type testRunE2EOptions struct {
-	baseURL    string
+	baseURLs   []string
 	reportHTML string
 	workflowID string
 	format     string
@@ -310,6 +311,14 @@ expects:
     --variable productId=p-001 --variable orderId=ord-1 \
     --variable acceptLanguage=en
 
+A workflow calling several OpenAPI sources reads one base URL per source.
+Name each one after its sourceDescriptions entry; a bare URL serves the
+sources left unnamed (one gateway in front of every API):
+
+  arazzo-maestro test run e2e travel.arazzo.yaml \
+    --base-url flights=https://flights.staging.example.com \
+    --base-url hotels=https://hotels.staging.example.com
+
 The process exit status mirrors hurl: non-zero when any test fails. When
 --report-html is set the report is written even on failure.`,
 		Args: cobra.ExactArgs(1),
@@ -317,7 +326,7 @@ The process exit status mirrors hurl: non-zero when any test fails. When
 			return runTestRunE2E(cmd, args[0], opts)
 		},
 	}
-	cmd.Flags().StringVar(&opts.baseURL, "base-url", "", "Target endpoint, e.g. https://staging.example.com/api/v1 (required)")
+	cmd.Flags().StringArrayVar(&opts.baseURLs, "base-url", nil, "Target endpoint, e.g. https://staging.example.com/api/v1 (required); repeat as <source>=<url> to give each OpenAPI source its own host")
 	cmd.Flags().StringVar(&opts.reportHTML, "report-html", "", "Also write a Hurl HTML report to this directory")
 	cmd.Flags().StringVar(&opts.workflowID, "workflow", "", "Only run this workflow (default: all)")
 	cmd.Flags().StringVar(&opts.format, "format", "hurl", "Test format (currently only 'hurl')")
@@ -331,7 +340,7 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 	if opts.format != "hurl" {
 		return fmt.Errorf("unsupported format %q (supported: hurl)", opts.format)
 	}
-	if err := validateBaseURL(opts.baseURL); err != nil {
+	if _, err := hurlBaseURLArgs(opts.baseURLs, nil); err != nil {
 		return err
 	}
 	remote, err := opts.remote.options(cmd)
@@ -351,7 +360,7 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 
-	files, err := generateE2EFiles(e2eGenSpec{
+	files, bases, err := generateE2EFiles(e2eGenSpec{
 		output:     tmp,
 		workflowID: opts.workflowID,
 		format:     opts.format,
@@ -365,7 +374,11 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 		return nil
 	}
 
-	hurlArgs := []string{"--test", "--variable", "baseUrl=" + opts.baseURL}
+	baseArgs, err := hurlBaseURLArgs(opts.baseURLs, bases)
+	if err != nil {
+		return err
+	}
+	hurlArgs := append([]string{"--test"}, baseArgs...)
 	for _, v := range opts.variables {
 		hurlArgs = append(hurlArgs, "--variable", v)
 	}
@@ -385,6 +398,69 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 		return fmt.Errorf("hurl reported test failures: %w", runErr)
 	}
 	return nil
+}
+
+// namedBaseURL matches a --base-url entry of the form <source>=<url>; a
+// bare URL cannot match, since its scheme puts a ':' before any '='.
+var namedBaseURL = regexp.MustCompile(`^([A-Za-z0-9_-]+)=(.+)$`)
+
+// hurlBaseURLArgs maps the --base-url entries onto the base-URL variables
+// the generated files read, as hurl --variable arguments: a
+// <source>=<url> entry serves that source, the bare URL every other one.
+// With no variables it only validates the entries.
+func hurlBaseURLArgs(entries []string, vars []hurlgen.BaseURLVar) ([]string, error) {
+	plain := ""
+	named := map[string]string{}
+	for _, e := range entries {
+		if m := namedBaseURL.FindStringSubmatch(e); m != nil {
+			if err := validateBaseURL(m[2]); err != nil {
+				return nil, err
+			}
+			named[m[1]] = m[2]
+			continue
+		}
+		if err := validateBaseURL(e); err != nil {
+			return nil, err
+		}
+		if plain != "" && plain != e {
+			return nil, fmt.Errorf("--base-url takes one bare URL; name the others <source>=<url>")
+		}
+		plain = e
+	}
+	if vars == nil {
+		return nil, nil
+	}
+	used := map[string]bool{}
+	values := map[string]string{}
+	var args, missing []string
+	for _, v := range vars {
+		val, ok := named[v.Source]
+		if ok {
+			used[v.Source] = true
+		} else {
+			val = plain
+		}
+		switch prev, seen := values[v.Name]; {
+		case val == "" && v.Source == "":
+			missing = append(missing, "<url>")
+		case val == "":
+			missing = append(missing, v.Source+"=<url>")
+		case seen && prev != val:
+			return nil, fmt.Errorf("the workflows need different values for %s; run them one at a time with --workflow", v.Name)
+		case !seen:
+			values[v.Name] = val
+			args = append(args, "--variable", v.Name+"="+val)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("missing base URL: pass --base-url %s", strings.Join(missing, " --base-url "))
+	}
+	for src := range named {
+		if !used[src] {
+			return nil, fmt.Errorf("--base-url %s=...: the workflows send no request to a source named %q", src, src)
+		}
+	}
+	return args, nil
 }
 
 // validateBaseURL rejects an endpoint that is not an absolute http(s)
@@ -409,7 +485,7 @@ func runTestGenE2E(cmd *cobra.Command, path string, opts *testGenE2EOptions) err
 	if err != nil {
 		return err
 	}
-	files, err := generateE2EFiles(e2eGenSpec{
+	files, _, err := generateE2EFiles(e2eGenSpec{
 		output:     opts.output,
 		workflowID: opts.workflowID,
 		format:     opts.format,
@@ -443,42 +519,48 @@ type e2eGenSpec struct {
 // and writes one test file per selected workflow under
 // <output>/e2e/<format>/<arazzo-name>/. It returns the paths written, or
 // an empty slice when the file declares no (matching) workflow.
-func generateE2EFiles(spec e2eGenSpec, path string) ([]string, error) {
+func generateE2EFiles(spec e2eGenSpec, path string) ([]string, []hurlgen.BaseURLVar, error) {
 	if spec.format != "hurl" {
-		return nil, fmt.Errorf("unsupported format %q (supported: hurl)", spec.format)
+		return nil, nil, fmt.Errorf("unsupported format %q (supported: hurl)", spec.format)
 	}
 	doc, err := parser.ParseFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse %s: %w", path, err)
+		return nil, nil, fmt.Errorf("failed to parse %s: %w", path, err)
 	}
 	sources, err := loadArazzoSources(doc, filepath.Dir(path), spec.remote)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	workflows, err := selectWorkflows(doc, spec.workflowID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(workflows) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	outDir := filepath.Join(spec.output, "e2e", spec.format, arazzoBaseName(path))
 	if err := os.MkdirAll(outDir, 0o750); err != nil {
-		return nil, fmt.Errorf("failed to create %s: %w", outDir, err)
+		return nil, nil, fmt.Errorf("failed to create %s: %w", outDir, err)
 	}
 	var files []string
+	var bases []hurlgen.BaseURLVar
 	for _, wf := range workflows {
+		vars, err := hurlgen.BaseURLVars(wf, sources)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to generate workflow %q: %w", wf.WorkflowID, err)
+		}
+		bases = append(bases, vars...)
 		body, err := hurlgen.Generate(wf, sources)
 		if err != nil {
-			return nil, fmt.Errorf("failed to generate workflow %q: %w", wf.WorkflowID, err)
+			return nil, nil, fmt.Errorf("failed to generate workflow %q: %w", wf.WorkflowID, err)
 		}
 		outPath := filepath.Join(outDir, wf.WorkflowID+".hurl")
 		if err := os.WriteFile(outPath, []byte(body), 0o644); err != nil {
-			return nil, fmt.Errorf("failed to write %s: %w", outPath, err)
+			return nil, nil, fmt.Errorf("failed to write %s: %w", outPath, err)
 		}
 		files = append(files, outPath)
 	}
-	return files, nil
+	return files, bases, nil
 }
 
 // selectWorkflows returns all workflows, or just the one matching

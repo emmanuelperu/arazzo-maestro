@@ -26,6 +26,7 @@
 - [x] AsyncAPI steps (Arazzo 1.1): `channelPath`, `action`, `correlationId`, `timeout` and step `dependsOn` parsed, linted and rendered, an event-driven example (`order-events.arazzo.yaml`), message steps skipped by the generators with a named comment ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75))
 - [x] Generated tests assert the success criteria: simple conditions on `$statusCode`, `$response.body` and `$response.header` become Hurl asserts and k6 checks (case-insensitive strings, per the spec), the rest stays a counted `not checked:` comment ([#132](https://github.com/emmanuelperu/arazzo-maestro/issues/132), part 1)
 - [x] `onFailure: retry` on the step itself becomes polling: Hurl `[Options] retry` / `retry-interval`, a k6 loop that checks only the last attempt ([#132](https://github.com/emmanuelperu/arazzo-maestro/issues/132), part 2)
+- [x] One base URL per OpenAPI source for multi-API workflows: `{{baseUrl_<source>}}` / `BASE_URL_<source>`, repeatable `--base-url <source>=<url>`, a two-host example `travel.arazzo.yaml` ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128))
 
 ## Planned
 
@@ -36,7 +37,6 @@
 - [ ] PNG / WebP export (pure-Go layout pass, no headless browser) ([#26](https://github.com/emmanuelperu/arazzo-maestro/issues/26))
 - [ ] Deterministic caching of HTTPS sources (fetching itself shipped behind `--allow-remote`)
 - [ ] Watch mode (`--watch`) using `fsnotify`
-- [ ] Test generation: one base URL per OpenAPI source for multi-API workflows ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128))
 - [ ] Test generation: wire authentication from OpenAPI `securitySchemes` ([#45](https://github.com/emmanuelperu/arazzo-maestro/issues/45))
 - [ ] Hurl generation: literal double braces in request bodies collide with Hurl templating ([#33](https://github.com/emmanuelperu/arazzo-maestro/issues/33))
 - [ ] AsyncAPI: resolve the AsyncAPI document (channels, operations, `action` matching) ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75); the async step fields, an example and their rendering shipped)

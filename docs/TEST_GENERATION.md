@@ -26,6 +26,8 @@ The generator delegates `operationId` and `operationPath` resolution to the Open
 
 The request host is never hard-coded. Every request line is prefixed with the `{{baseUrl}}` Hurl variable, so the **same** `.hurl` file runs unchanged against staging, pre-production or a local mock by passing the endpoint at run time. The OpenAPI `servers:` URL, when present, is surfaced in the file header as the documented default.
 
+A workflow whose requests target several OpenAPI sources gets one variable per source instead, named after its `sourceDescriptions` entry: `{{baseUrl_flights}}`, `{{baseUrl_hotels}}` (k6: `BASE_URL_flights`, `BASE_URL_hotels`), so each API can run on its own host. A single-source workflow keeps `{{baseUrl}}` and `BASE_URL`. [`travel.arazzo.yaml`](../examples/travel.arazzo.yaml) books a flight and a hotel on two hosts.
+
 Arazzo step features translated:
 
 | Arazzo                     | Hurl                                          |
@@ -97,7 +99,7 @@ arazzo-maestro test run e2e examples/shop.arazzo.yaml \
 # → open dist/hurl-report/index.html
 ```
 
-`--base-url` sets the `{{baseUrl}}` variable; `--variable name=value` (repeatable) supplies the workflow inputs listed in each generated file's header. The process exit status mirrors Hurl (non-zero on any failure), and with `--report-html` the report is written even when tests fail, so CI can publish it as an artifact. Hurl must be on `PATH` ([install](https://hurl.dev/docs/installation.html), e.g. `brew install hurl`); prefer `test gen e2e` when you only want the files.
+`--base-url` sets the `{{baseUrl}}` variable. For a workflow calling several sources, repeat it as `--base-url <source>=<url>` (`--base-url flights=https://flights.staging.example.com --base-url hotels=https://hotels.staging.example.com`); a bare URL serves every source left unnamed, for APIs behind one gateway. A missing or misspelled source stops the run before Hurl starts; `--variable name=value` (repeatable) supplies the workflow inputs listed in each generated file's header. The process exit status mirrors Hurl (non-zero on any failure), and with `--report-html` the report is written even when tests fail, so CI can publish it as an artifact. Hurl must be on `PATH` ([install](https://hurl.dev/docs/installation.html), e.g. `brew install hurl`); prefer `test gen e2e` when you only want the files.
 
 ## perf: `--format=k6`
 
