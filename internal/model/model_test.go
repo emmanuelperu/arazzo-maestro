@@ -56,3 +56,28 @@ func TestInlineValuesWithoutBody(t *testing.T) {
 		t.Errorf("len(InlineValues) = %d, want 1 (no body slot)", len(got))
 	}
 }
+
+func TestStepSelfRetry(t *testing.T) {
+	cases := []struct {
+		name      string
+		actions   []FailureAction
+		wantLimit int
+		wantOK    bool
+	}{
+		{"none", nil, 0, false},
+		{"no stepId defaults to one retry", []FailureAction{{Type: "retry"}}, 1, true},
+		{"own stepId with explicit limit", []FailureAction{{Type: "retry", StepID: "poll", RetryLimit: 5, RetryLimitSet: true}}, 5, true},
+		{"explicit zero", []FailureAction{{Type: "retry", RetryLimit: 0, RetryLimitSet: true}}, 0, true},
+		{"other step is skipped", []FailureAction{{Type: "retry", StepID: "other"}}, 0, false},
+		{"other workflow is skipped", []FailureAction{{Type: "retry", WorkflowID: "wf"}}, 0, false},
+		{"first self retry wins", []FailureAction{{Type: "end"}, {Type: "retry", RetryLimit: 3, RetryLimitSet: true}, {Type: "retry"}}, 3, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, limit, ok := Step{StepID: "poll", OnFailure: c.actions}.SelfRetry()
+			if ok != c.wantOK || limit != c.wantLimit {
+				t.Fatalf("SelfRetry() = %d, %v; want %d, %v", limit, ok, c.wantLimit, c.wantOK)
+			}
+		})
+	}
+}

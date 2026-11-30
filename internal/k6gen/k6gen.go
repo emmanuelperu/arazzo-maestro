@@ -13,6 +13,7 @@
 //	parameters in=path        -> substituted into the request URL
 //	parameters in=cookie      -> the request cookies object
 //	parameters in=querystring -> appended to the request URL
+//	onFailure retry on itself -> a polling loop around the request
 //
 // Operation resolution goes through the oasresolver package, exactly as
 // the e2e generator does: callers pass a map of source-description name
@@ -53,6 +54,7 @@ import (
 	"fmt"
 	neturl "net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/expr"
@@ -81,7 +83,7 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source, opts Op
 	ids := declareInputs(wf.Inputs)
 	var b strings.Builder
 	writeHeader(&b, wf, base)
-	writeImports(&b)
+	writeImports(&b, anyRetryLoop(wf.Steps))
 	writeBaseURL(&b, base)
 	writeInputs(&b, wf.Inputs, ids, subAccessedInputs(wf, ids))
 	if needsCriteriaHelpers(wf.Steps) {
@@ -118,8 +120,12 @@ func writeHeader(b *strings.Builder, wf model.Workflow, defaultBase string) {
 	b.WriteString("\n")
 }
 
-func writeImports(b *strings.Builder) {
+func writeImports(b *strings.Builder, sleep bool) {
 	b.WriteString("import http from 'k6/http';\n")
+	if sleep {
+		b.WriteString("import { check, sleep } from 'k6';\n\n")
+		return
+	}
 	b.WriteString("import { check } from 'k6';\n\n")
 }
 
@@ -357,11 +363,68 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 		reqParams += ", cookies: " + c
 	}
 	reqParams += " }"
-	fmt.Fprintf(b, "  const %s = http.request('%s', `%s`, %s, %s);\n",
-		resVar, method, url, bodyArg, reqParams)
-
-	writeChecks(b, resVar, s.StepID, s.SuccessCriteria)
+	request := fmt.Sprintf("http.request('%s', `%s`, %s, %s)", method, url, bodyArg, reqParams)
+	entries, unchecked := checkEntries(s.StepID, s.SuccessCriteria)
+	if a, limit, ok := s.SelfRetry(); ok && limit > 0 {
+		if len(entries) > 0 {
+			writeRetryLoop(b, resVar, request, a, limit, entries, unchecked)
+			writeCaptures(b, resVar, s.StepID, s.Outputs, ids)
+			return
+		}
+		fmt.Fprintf(b, "  // not retried: onFailure %q, no success criterion is checked\n", a.Name)
+	}
+	fmt.Fprintf(b, "  const %s = %s;\n", resVar, request)
+	writeUnchecked(b, unchecked)
+	if len(entries) > 0 {
+		fmt.Fprintf(b, "  check(%s, {\n%s  });\n", resVar, strings.Join(entries, ""))
+	}
 	writeCaptures(b, resVar, s.StepID, s.Outputs, ids)
+}
+
+// writeRetryLoop polls the request until its checks pass, the retry's
+// own criteria stop holding, or the limit is reached. Only the last
+// response is checked, so intermediate attempts do not skew the rate.
+func writeRetryLoop(b *strings.Builder, resVar, request string, a model.FailureAction, limit int, entries, unchecked []string) {
+	checksVar := strings.TrimSuffix(resVar, "Res") + "Checks"
+	fmt.Fprintf(b, "  const %s = {\n%s  };\n", checksVar, strings.Join(entries, ""))
+	stop := fmt.Sprintf("Object.values(%s).every((f) => f(%s))", checksVar, resVar)
+	if len(a.Criteria) > 0 {
+		var preds, conds []string
+		for _, c := range a.Criteria {
+			conds = append(conds, c.Describe())
+			if cond, ok := translatable(c); ok {
+				preds = append(preds, predicate(cond))
+			}
+		}
+		if len(preds) == len(a.Criteria) {
+			stop += fmt.Sprintf(" || !((r) => %s)(%s)", strings.Join(preds, " && "), resVar)
+		} else {
+			fmt.Fprintf(b, "  // retry approximated: retries on any failed check, Arazzo only when %s\n", strings.Join(conds, " and "))
+		}
+	}
+	fmt.Fprintf(b, "  let %s;\n", resVar)
+	fmt.Fprintf(b, "  for (let attempt = 0; ; attempt++) {\n")
+	fmt.Fprintf(b, "    %s = %s;\n", resVar, request)
+	fmt.Fprintf(b, "    if (attempt === %d || %s) break;\n", limit, stop)
+	fmt.Fprintf(b, "    sleep(%s);\n", strconv.FormatFloat(a.RetryAfter, 'f', -1, 64))
+	b.WriteString("  }\n")
+	writeUnchecked(b, unchecked)
+	fmt.Fprintf(b, "  check(%s, %s);\n", resVar, checksVar)
+}
+
+// anyRetryLoop reports whether a step polls, which needs k6's sleep.
+func anyRetryLoop(steps []model.Step) bool {
+	for _, s := range steps {
+		if s.WorkflowID != "" || s.IsAsync() {
+			continue
+		}
+		if _, limit, ok := s.SelfRetry(); ok && limit > 0 {
+			if entries, _ := checkEntries(s.StepID, s.SuccessCriteria); len(entries) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // writeBody declares the request body constant when the step has one and
@@ -496,36 +559,25 @@ func bodyExprSentinel(base string, i int) string {
 	return fmt.Sprintf("%s%d__", base, i)
 }
 
-// writeChecks emits a single check() call grouping the step's success
-// criteria. Simple conditions against a literal become real predicates;
-// anything else is emitted as a comment rather than guessed at, so the
-// script never asserts something it did not actually translate.
-func writeChecks(b *strings.Builder, resVar, stepID string, crits []model.SuccessCriterion) {
-	if len(crits) == 0 {
-		return
-	}
-	var predicates []string
-	var unsupported []string
+// checkEntries splits the step's success criteria into check() entries
+// (simple conditions against a literal) and the rest, which stay
+// comments rather than guesses, so the script never asserts something it
+// did not actually translate.
+func checkEntries(stepID string, crits []model.SuccessCriterion) (entries, unchecked []string) {
 	for _, c := range crits {
 		if cond, ok := translatable(c); ok {
-			predicates = append(predicates, fmt.Sprintf("    %s: (r) => %s,",
-				jsString(stepID+": "+c.Condition), predicate(cond)))
+			entries = append(entries, fmt.Sprintf("    %s: (r) => %s,\n", jsString(stepID+": "+c.Condition), predicate(cond)))
 		} else {
-			unsupported = append(unsupported, c.Describe())
+			unchecked = append(unchecked, c.Describe())
 		}
 	}
-	for _, u := range unsupported {
+	return entries, unchecked
+}
+
+func writeUnchecked(b *strings.Builder, unchecked []string) {
+	for _, u := range unchecked {
 		fmt.Fprintf(b, "  // not checked: %s\n", u)
 	}
-	if len(predicates) == 0 {
-		return
-	}
-	fmt.Fprintf(b, "  check(%s, {\n", resVar)
-	for _, p := range predicates {
-		b.WriteString(p)
-		b.WriteString("\n")
-	}
-	b.WriteString("  });\n")
 }
 
 // writeCaptures declares one constant per output, namespaced by step id
@@ -756,7 +808,11 @@ func needsCriteriaHelpers(steps []model.Step) bool {
 		if s.WorkflowID != "" || s.IsAsync() {
 			continue
 		}
-		for _, c := range s.SuccessCriteria {
+		crits := s.SuccessCriteria
+		if a, _, ok := s.SelfRetry(); ok {
+			crits = append(crits[:len(crits):len(crits)], a.Criteria...)
+		}
+		for _, c := range crits {
 			if cond, ok := translatable(c); ok && cond.Subject != expr.SubjectStatus {
 				return true
 			}

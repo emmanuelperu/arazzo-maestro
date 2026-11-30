@@ -76,7 +76,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `requestBody.contentType` / `payload` | ✅ | ✅ | ✅ | ✅ | ✅ | Whole-string and embedded `{$expr}` substitution; an omitted `contentType` defers to the operation's declared type, and a real `Content-Type` header reaches the request (#66) |
 | `requestBody.replacements` | ✅ | 😶 schema-only | ✅ shown | ✅ applied | ✅ | JSON-pointer target applied to the payload before expression substitution; unresolved targets flagged (#55) |
 | `successCriteria` | ✅ | ✅ | ✅ | ✅ | ✅ | `context` and `type` carried through, incl. the Expression Type Object in both its flat (official schema) and nested (spec prose) forms; rendered as badges, named in generator comments, `context` references linted (#51) |
-| `onSuccess` / `onFailure` | ✅ | ✅ targets + criteria | ✅ | n/a | 🟡 | Mutual exclusivity stepId/workflowId only schema-checked; generators do not emit retry/goto logic |
+| `onSuccess` / `onFailure` | ✅ | ✅ targets + criteria | ✅ | n/a | 🟡 | Mutual exclusivity stepId/workflowId only schema-checked; generators poll a step on a `retry` targeting itself (Hurl `[Options] retry`, k6 loop; retry `criteria` honoured in k6, approximated in Hurl) (#132); `goto`/`end` and retries on another step are not generated |
 | `outputs` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 
 ## Criteria and actions

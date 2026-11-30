@@ -12,7 +12,7 @@
 //   - productId (integer)
 
 import http from 'k6/http';
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://orders.example.com/api/v1";
 
@@ -56,11 +56,17 @@ export default function () {
   // warning: outputs paymentId are not captured; later references to them stay unresolved
 
   // Step: getOrder
-  // Read the order back once the payment is captured.
-  const getOrderRes = http.request('GET', `${BASE_URL}/orders/${placeOrder_orderId}`, null, { headers: {} });
-  check(getOrderRes, {
+  // Read the order back, polling while the payment is still being recorded.
+  const getOrderChecks = {
     "getOrder: $statusCode == 200": (r) => r.status === 200,
     "getOrder: $response.body#/status == 'paid'": (r) => sameText(bodyAt(r, "status"), "paid"),
-  });
+  };
+  let getOrderRes;
+  for (let attempt = 0; ; attempt++) {
+    getOrderRes = http.request('GET', `${BASE_URL}/orders/${placeOrder_orderId}`, null, { headers: {} });
+    if (attempt === 5 || Object.values(getOrderChecks).every((f) => f(getOrderRes)) || !((r) => sameText(bodyAt(r, "status"), "awaiting-payment"))(getOrderRes)) break;
+    sleep(1);
+  }
+  check(getOrderRes, getOrderChecks);
   const getOrder_status = getOrderRes.json("status");
 }

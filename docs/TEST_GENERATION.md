@@ -62,6 +62,17 @@ Simple conditions comparing the response with a literal become real checks, in H
 
 String comparisons are case-insensitive and numeric strings are coerced for ordering operators, as the Arazzo spec requires. String literals use single quotes (`'OK'`, `''` escapes a quote); double quotes are tolerated. Anything else (`&&`, `||`, grouping, an expression on the right-hand side, a typed `regex`/`jsonpath`/`xpath` criterion, an exponent literal in Hurl) stays a `not checked:` comment, and each generated file's header says how many criteria are checked, so a partial translation is visible.
 
+### Retry: polling a step
+
+An `onFailure` action of `type: retry` on the step itself (no `stepId`, or its own) repeats the request until its checks pass, the classic `202 Accepted` then poll-the-status pattern. `retryLimit` defaults to 1 per the spec and an omitted `retryAfter` means no wait.
+
+| Arazzo | Hurl | k6 |
+|---|---|---|
+| `retryLimit: 5`, `retryAfter: 1` | `[Options]` with `retry: 5` and `retry-interval: 1000` | a loop of at most 6 attempts with `sleep(1)` between them; only the last response goes through `check()`, so the pass rate is not skewed |
+| retry `criteria` (retry only while `status == 'awaiting-payment'`) | not expressible: Hurl retries on any failed assert, flagged by a `# retry approximated:` comment | the loop also stops as soon as the criteria no longer hold (`// retry approximated:` when they are not translatable) |
+
+A retry targeting another step (`goto`-like), and `goto` / `end` actions, are not generated. A step with no checked criterion is not retried, since nothing would fail; a `not retried:` comment names the action. [`order-events.arazzo.yaml`](../examples/order-events.arazzo.yaml) polls `getOrder` while the payment is being recorded.
+
 `$inputs.foo#/x` stays flagged as untranslated in Hurl: a variable
 cannot be sub-accessed at render time (member access on a structured
 value is unrenderable and placeholder filters are silently ignored,
