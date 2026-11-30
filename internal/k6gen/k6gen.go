@@ -41,7 +41,9 @@
 // The host is never hard-coded: every request is prefixed with the
 // BASE_URL constant, read from `__ENV.BASE_URL` so the same script runs
 // against any environment via `k6 run -e BASE_URL=<endpoint>`. The
-// OpenAPI `servers:` URL, when present, is the documented default.
+// OpenAPI `servers:` URL, when present, is the documented default. A
+// workflow calling several OpenAPI sources gets one BASE_URL_<source>
+// constant per source instead, so each API can live on its own host.
 //
 // The load profile (virtual users, duration) and thresholds are not part
 // of Arazzo; they are supplied by the caller through Options and written
@@ -79,30 +81,88 @@ type Options struct {
 // map is accepted, in which case every step is rendered with an
 // unresolved placeholder.
 func Generate(wf model.Workflow, sources map[string]*oasresolver.Source, opts Options) (string, error) {
-	base := oasresolver.DefaultBaseURL(wf, sources)
-	ids := declareInputs(wf.Inputs)
+	bases, err := baseURLConsts(wf, sources)
+	if err != nil {
+		return "", err
+	}
+	reserved := make([]string, len(bases))
+	bySource := make(map[string]string, len(bases))
+	for i, c := range bases {
+		reserved[i] = c.name
+		bySource[c.source] = c.name
+	}
+	baseFor := func(s model.Step) string {
+		if name, ok := oasresolver.StepSource(s, sources); ok {
+			if c, ok := bySource[name]; ok {
+				return "${" + c + "}"
+			}
+		}
+		return "${" + bases[0].name + "}"
+	}
+	ids := declareInputs(wf.Inputs, reserved...)
 	var b strings.Builder
-	writeHeader(&b, wf, base)
+	writeHeader(&b, wf, bases)
 	writeImports(&b, anyRetryLoop(wf.Steps))
-	writeBaseURL(&b, base)
+	for _, c := range bases {
+		fmt.Fprintf(&b, "const %s = __ENV.%s || %s;\n", c.name, c.name, jsString(c.def))
+	}
+	b.WriteString("\n")
 	writeInputs(&b, wf.Inputs, ids, subAccessedInputs(wf, ids))
 	if needsCriteriaHelpers(wf.Steps) {
 		b.WriteString(criteriaHelpers)
 	}
 	writeOptions(&b, opts)
-	writeDefaultFunc(&b, wf, sources, ids)
+	writeDefaultFunc(&b, wf, sources, ids, baseFor)
 	return b.String(), nil
 }
 
-func writeHeader(b *strings.Builder, wf model.Workflow, defaultBase string) {
+// baseURLConst is a constant a script reads a host from, overridable by
+// the environment variable of the same name.
+type baseURLConst struct {
+	name, source, def string
+}
+
+// baseURLConsts returns the single BASE_URL when the requests target at
+// most one source, else one BASE_URL_<source> per source, so each API
+// can run on its own host.
+func baseURLConsts(wf model.Workflow, sources map[string]*oasresolver.Source) ([]baseURLConst, error) {
+	srcs := oasresolver.WorkflowSources(wf, sources)
+	if len(srcs) <= 1 {
+		return []baseURLConst{{name: "BASE_URL", def: oasresolver.DefaultBaseURL(wf, sources)}}, nil
+	}
+	out := make([]baseURLConst, 0, len(srcs))
+	owner := map[string]string{}
+	for _, src := range srcs {
+		name := "BASE_URL_" + jsIdent(src.Name)
+		if other, taken := owner[name]; taken {
+			return nil, fmt.Errorf("sources %q and %q both map to the k6 constant %s; rename one", other, src.Name, name)
+		}
+		owner[name] = src.Name
+		out = append(out, baseURLConst{name: name, source: src.Name, def: src.Default})
+	}
+	return out, nil
+}
+
+func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst) {
 	fmt.Fprintf(b, "// Workflow: %s\n", wf.WorkflowID)
 	if wf.Summary != "" {
 		fmt.Fprintf(b, "// %s\n", wf.Summary)
 	}
 	b.WriteString("//\n// k6 performance test generated from an Arazzo workflow.\n")
-	b.WriteString("// Base URL: override with `k6 run -e BASE_URL=<endpoint> <file>`.\n")
-	if defaultBase != "" {
-		fmt.Fprintf(b, "//   default (OpenAPI servers): %s\n", defaultBase)
+	if len(bases) == 1 {
+		b.WriteString("// Base URL: override with `k6 run -e BASE_URL=<endpoint> <file>`.\n")
+		if bases[0].def != "" {
+			fmt.Fprintf(b, "//   default (OpenAPI servers): %s\n", bases[0].def)
+		}
+	} else {
+		b.WriteString("// Base URLs, one per OpenAPI source: override each with `k6 run -e <name>=<endpoint> <file>`.\n")
+		for _, c := range bases {
+			fmt.Fprintf(b, "//   - %s (source %s)", c.name, c.source)
+			if c.def != "" {
+				fmt.Fprintf(b, ", default (OpenAPI servers): %s", c.def)
+			}
+			b.WriteString("\n")
+		}
 	}
 	if checked, total := criteriaCounts(wf.Steps); total > 0 {
 		fmt.Fprintf(b, "//\n// Success criteria: %d of %d checked", checked, total)
@@ -127,10 +187,6 @@ func writeImports(b *strings.Builder, sleep bool) {
 		return
 	}
 	b.WriteString("import { check } from 'k6';\n\n")
-}
-
-func writeBaseURL(b *strings.Builder, defaultBase string) {
-	fmt.Fprintf(b, "const BASE_URL = __ENV.BASE_URL || %s;\n\n", jsString(defaultBase))
 }
 
 // identTable assigns each declarable Arazzo name (workflow input, step
@@ -179,8 +235,11 @@ func stepOutputKey(stepID, output string) string {
 
 // declareInputs registers every workflow input, in declaration order, so
 // the input constants and their references agree on the identifiers.
-func declareInputs(inputs []model.InputProperty) *identTable {
+func declareInputs(inputs []model.InputProperty, reserved ...string) *identTable {
 	t := newIdentTable()
+	for _, r := range reserved {
+		t.taken[r] = true
+	}
 	for _, in := range inputs {
 		t.declare(inputKey(in.Name), jsIdent(in.Name))
 	}
@@ -264,18 +323,18 @@ func writeOptions(b *strings.Builder, opts Options) {
 	b.WriteString("};\n\n")
 }
 
-func writeDefaultFunc(b *strings.Builder, wf model.Workflow, sources map[string]*oasresolver.Source, ids *identTable) {
+func writeDefaultFunc(b *strings.Builder, wf model.Workflow, sources map[string]*oasresolver.Source, ids *identTable, baseFor func(model.Step) string) {
 	b.WriteString("export default function () {\n")
 	for i, step := range wf.Steps {
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		writeStep(b, step, sources, ids)
+		writeStep(b, step, sources, ids, baseFor)
 	}
 	b.WriteString("}\n")
 }
 
-func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver.Source, ids *identTable) {
+func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver.Source, ids *identTable, baseFor func(model.Step) string) {
 	fmt.Fprintf(b, "  // Step: %s\n", s.StepID)
 	if s.Description != "" {
 		for _, line := range strings.Split(strings.TrimSpace(s.Description), "\n") {
@@ -325,7 +384,8 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 		fmt.Fprintf(b, "  // unsupported expression (not translated): %s\n", e)
 	}
 
-	op, method, url, ok := resolveRequestLine(s, sources, ids)
+	op, method, path, ok := resolveRequestLine(s, sources, ids)
+	url := baseFor(s) + path
 	if !ok {
 		method = "GET"
 		if s.OperationPath != "" {
@@ -333,10 +393,10 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 			// The raw reference carries JSON-pointer escapes and braces, so
 			// the placeholder URL names the step instead; escaping keeps the
 			// stepId from breaking the backtick URL literal.
-			url = "${BASE_URL}/__unresolved__/" + neturl.PathEscape(s.StepID)
+			url = baseFor(s) + "/__unresolved__/" + neturl.PathEscape(s.StepID)
 		} else {
 			fmt.Fprintf(b, "  // unresolved operationId: %s\n", s.OperationID)
-			url = "${BASE_URL}/__unresolved__/" + s.OperationID
+			url = baseFor(s) + "/__unresolved__/" + s.OperationID
 		}
 	}
 	url += queryString(s.Parameters, ids)
@@ -590,16 +650,17 @@ func writeCaptures(b *strings.Builder, resVar, stepID string, outs []model.Outpu
 	}
 }
 
-// resolveRequestLine returns the HTTP method and URL template (a JS
-// backtick-literal body, BASE_URL-prefixed) for the step, or ok=false
-// when its operation reference could not be resolved.
-func resolveRequestLine(s model.Step, sources map[string]*oasresolver.Source, ids *identTable) (op oasresolver.Operation, method, url string, ok bool) {
+// resolveRequestLine returns the HTTP method and path template (a JS
+// backtick-literal body, without the base URL) for the step, or
+// ok=false when its operation reference could not be resolved.
+func resolveRequestLine(s model.Step, sources map[string]*oasresolver.Source, ids *identTable) (op oasresolver.Operation, method, path string, ok bool) {
 	op, ok = oasresolver.ResolveStepOperation(s, sources)
 	if !ok {
 		return oasresolver.Operation{}, "", "", false
 	}
-	// Always BASE_URL, never op.BaseURL: requests stay environment-agnostic.
-	return op, op.Method, "${BASE_URL}" + substitutePathParams(op.Path, s.Parameters, ids), true
+	// The caller prefixes a base-URL constant, never op.BaseURL: requests
+	// stay environment-agnostic.
+	return op, op.Method, substitutePathParams(op.Path, s.Parameters, ids), true
 }
 
 func substitutePathParams(path string, params []model.Parameter, ids *identTable) string {

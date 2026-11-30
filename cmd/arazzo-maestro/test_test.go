@@ -3,8 +3,11 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/emmanuelperu/arazzo-maestro/internal/hurlgen"
 )
 
 func TestGenE2EAgainstShopExample(t *testing.T) {
@@ -352,5 +355,50 @@ func TestGenE2EHelpAdvertisesFormatsAndPerf(t *testing.T) {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("'test gen e2e --help' should mention %q, got:\n%s", want, stdout)
 		}
+	}
+}
+
+func TestHurlBaseURLArgs(t *testing.T) {
+	single := []hurlgen.BaseURLVar{{Name: "baseUrl", Source: "shop"}}
+	multi := []hurlgen.BaseURLVar{{Name: "baseUrl_flights", Source: "flights"}, {Name: "baseUrl_hotels", Source: "hotels"}}
+	tests := []struct {
+		name    string
+		entries []string
+		vars    []hurlgen.BaseURLVar
+		want    []string
+		err     string
+	}{
+		{"bare URL, single source", []string{"https://a.test"}, single, []string{"--variable", "baseUrl=https://a.test"}, ""},
+		{"named entry, single source", []string{"shop=https://a.test"}, single, []string{"--variable", "baseUrl=https://a.test"}, ""},
+		{"no source resolves", []string{"https://a.test"}, []hurlgen.BaseURLVar{{Name: "baseUrl"}}, []string{"--variable", "baseUrl=https://a.test"}, ""},
+		{"one host per source", []string{"flights=https://f.test", "hotels=https://h.test"}, multi,
+			[]string{"--variable", "baseUrl_flights=https://f.test", "--variable", "baseUrl_hotels=https://h.test"}, ""},
+		{"bare URL fills the unnamed sources", []string{"hotels=https://h.test", "https://gw.test"}, multi,
+			[]string{"--variable", "baseUrl_flights=https://gw.test", "--variable", "baseUrl_hotels=https://h.test"}, ""},
+		{"bare URL with a query is not a named entry", []string{"https://a.test/x?k=v"}, single, []string{"--variable", "baseUrl=https://a.test/x?k=v"}, ""},
+		{"missing source", []string{"flights=https://f.test"}, multi, nil, "pass --base-url hotels=<url>"},
+		{"missing bare URL", nil, []hurlgen.BaseURLVar{{Name: "baseUrl"}}, nil, "pass --base-url <url>"},
+		{"unknown source", []string{"https://gw.test", "hotel=https://h.test"}, multi, nil, `no request to a source named "hotel"`},
+		{"two bare URLs", []string{"https://a.test", "https://b.test"}, single, nil, "one bare URL"},
+		{"invalid named URL", []string{"flights=ftp://f.test"}, multi, nil, "http(s) URL"},
+		{"conflicting workflows", []string{"shop=https://a.test", "pay=https://b.test"},
+			[]hurlgen.BaseURLVar{{Name: "baseUrl", Source: "shop"}, {Name: "baseUrl", Source: "pay"}}, nil, "--workflow"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := hurlBaseURLArgs(tt.entries, tt.vars)
+			if tt.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.err) {
+					t.Fatalf("err = %v, want it to contain %q", err, tt.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("args = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

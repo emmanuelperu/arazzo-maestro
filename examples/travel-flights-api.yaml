@@ -1,0 +1,79 @@
+openapi: "3.1.0"
+info:
+  title: Flights API
+  version: "1.0.0"
+  description: Books seats on scheduled flights. Runs on its own host, apart from the hotels API in travel-hotels-api.yaml.
+servers:
+  - url: https://flights.example.com/v1
+tags:
+  - name: bookings
+    description: Booking seats.
+paths:
+  /bookings:
+    post:
+      operationId: bookFlight
+      summary: Book a seat on a flight
+      tags: [bookings]
+      requestBody:
+        description: Flight and passenger to book.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlightRequest"
+            # Named examples drive mock servers (Microcks): a request example
+            # and the response example with the SAME name form one mockable
+            # exchange.
+            examples:
+              success:
+                value:
+                  flightNumber: AF1234
+                  passenger: Ada Lovelace
+      responses:
+        "201":
+          description: Seat booked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlightBooking"
+              examples:
+                success:
+                  value:
+                    bookingId: fl-501
+                    arrivalCity: Lisbon
+                    status: confirmed
+        "409":
+          description: The flight is full
+components:
+  schemas:
+    FlightRequest:
+      type: object
+      description: A seat request.
+      required: [flightNumber, passenger]
+      properties:
+        flightNumber:
+          type: string
+          description: Airline flight number.
+          example: AF1234
+        passenger:
+          type: string
+          description: Full name of the passenger.
+          example: Ada Lovelace
+    FlightBooking:
+      type: object
+      description: A booked seat.
+      required: [bookingId, arrivalCity, status]
+      properties:
+        bookingId:
+          type: string
+          description: Booking reference.
+          example: fl-501
+        arrivalCity:
+          type: string
+          description: City the flight lands in.
+          example: Lisbon
+        status:
+          type: string
+          enum: [confirmed, waitlisted]
+          description: Booking state.
+          example: confirmed

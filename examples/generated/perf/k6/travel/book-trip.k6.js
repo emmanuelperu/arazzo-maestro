@@ -1,0 +1,68 @@
+// Workflow: book-trip
+// Book a flight, then a room where it lands
+//
+// k6 performance test generated from an Arazzo workflow.
+// Base URLs, one per OpenAPI source: override each with `k6 run -e <name>=<endpoint> <file>`.
+//   - BASE_URL_flights (source flights), default (OpenAPI servers): https://flights.example.com/v1
+//   - BASE_URL_hotels (source hotels), default (OpenAPI servers): https://hotels.example.com/v2
+//
+// Success criteria: 3 of 3 checked
+//
+// Inputs: override each with `-e <name>=<value>`.
+//   - flightNumber (string)
+//   - traveller (string)
+//   - nights (integer)
+
+import http from 'k6/http';
+import { check } from 'k6';
+
+const BASE_URL_flights = __ENV.BASE_URL_flights || "https://flights.example.com/v1";
+const BASE_URL_hotels = __ENV.BASE_URL_hotels || "https://hotels.example.com/v2";
+
+const flightNumber = __ENV["flightNumber"] || "AF1234";
+const traveller = __ENV["traveller"] || "Ada Lovelace";
+const nights = __ENV["nights"] || 3;
+
+// Success-criteria helpers: Arazzo compares strings case-insensitively
+// and coerces numeric strings for ordering operators.
+function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }
+function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }
+function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
+function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }
+
+export const options = {
+  vus: 1,
+  duration: "30s",
+};
+
+export default function () {
+  // Step: bookFlight
+  // Book the seat; the response names the arrival city.
+  // requestBody content-type: application/json
+  const bookFlightBody = {
+    "flightNumber": flightNumber,
+    "passenger": traveller
+  };
+  const bookFlightRes = http.request('POST', `${BASE_URL_flights}/bookings`, JSON.stringify(bookFlightBody), { headers: { "Content-Type": "application/json" } });
+  check(bookFlightRes, {
+    "bookFlight: $statusCode == 201": (r) => r.status === 201,
+    "bookFlight: $response.body#/status == 'confirmed'": (r) => sameText(bodyAt(r, "status"), "confirmed"),
+  });
+  const bookFlight_bookingId = bookFlightRes.json("bookingId");
+  const bookFlight_city = bookFlightRes.json("arrivalCity");
+
+  // Step: reserveRoom
+  // Reserve a room in the arrival city, tied to the flight booking.
+  // requestBody content-type: application/json
+  const reserveRoomBody = {
+    "city": bookFlight_city,
+    "flightBookingId": bookFlight_bookingId,
+    "guest": traveller,
+    "nights": nights
+  };
+  const reserveRoomRes = http.request('POST', `${BASE_URL_hotels}/reservations`, JSON.stringify(reserveRoomBody), { headers: { "Content-Type": "application/json" } });
+  check(reserveRoomRes, {
+    "reserveRoom: $statusCode == 201": (r) => r.status === 201,
+  });
+  const reserveRoom_reservationId = reserveRoomRes.json("reservationId");
+}

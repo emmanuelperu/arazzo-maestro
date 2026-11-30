@@ -1348,3 +1348,30 @@ func TestGenerateTurnsSelfRetryIntoPollingLoop(t *testing.T) {
 		})
 	}
 }
+
+func TestGenerateUsesOneBaseURLPerSource(t *testing.T) {
+	sources := map[string]*oasresolver.Source{"shop-api": loadSource(t, shopSpec), "health": loadSource(t, noServerSpec)}
+	wf := model.Workflow{WorkflowID: "wf",
+		Inputs: []model.InputProperty{{Name: "BASE_URL_health", Type: "string"}},
+		Steps: []model.Step{
+			{StepID: "list", OperationID: "$sourceDescriptions.shop-api.listProducts"},
+			{StepID: "ping", OperationID: "$sourceDescriptions.health.ping"},
+			{StepID: "lost", OperationID: "$sourceDescriptions.health.nope"},
+		}}
+	out := gen(t, wf, sources, defaultOpts())
+	assertContains(t, out, "// Base URLs, one per OpenAPI source: override each with `k6 run -e <name>=<endpoint> <file>`.\n"+
+		"//   - BASE_URL_shop_api (source shop-api), default (OpenAPI servers): https://api.shop.test\n"+
+		"//   - BASE_URL_health (source health)\n")
+	assertContains(t, out, "const BASE_URL_shop_api = __ENV.BASE_URL_shop_api || \"https://api.shop.test\";\nconst BASE_URL_health = __ENV.BASE_URL_health || \"\";\n")
+	assertContains(t, out, "http.request('GET', `${BASE_URL_shop_api}/products`")
+	assertContains(t, out, "http.request('GET', `${BASE_URL_health}/ping`")
+	assertContains(t, out, "`${BASE_URL_health}/__unresolved__/$sourceDescriptions.health.nope`")
+	assertContains(t, out, "const BASE_URL_health_2 = __ENV[\"BASE_URL_health\"]")
+	assertNotContains(t, out, "${BASE_URL}")
+
+	sources["shop_api"] = loadSource(t, noServerSpec)
+	wf.Steps[1].OperationID = "$sourceDescriptions.shop_api.ping"
+	if _, err := Generate(wf, sources, defaultOpts()); err == nil || !strings.Contains(err.Error(), "BASE_URL_shop_api") {
+		t.Fatalf("want a collision error naming BASE_URL_shop_api, got %v", err)
+	}
+}

@@ -126,6 +126,9 @@ examples/                    Naming convention:
 ├── order-events.arazzo.yaml Sample Arazzo 1.1, HTTP calls + AsyncAPI send/receive steps
 ├── order-events-api.yaml    OpenAPI contract for order-events.arazzo.yaml
 ├── order-events-asyncapi.yaml  AsyncAPI 3.0 contract for order-events.arazzo.yaml
+├── travel.arazzo.yaml       Sample Arazzo, two OpenAPI sources on their own hosts
+├── travel-flights-api.yaml  OpenAPI contract (flights) for travel.arazzo.yaml
+├── travel-hotels-api.yaml   OpenAPI contract (hotels) for travel.arazzo.yaml
 └── generated/               `make hurl` / `make perf` output (checked in)
 docs/                        Deep guides: ROADMAP, SPEC_COMPLIANCE,
                              TEST_GENERATION, RECIPES
@@ -166,8 +169,9 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | Test gen: e2e → Hurl (`test gen/run e2e`) | ✅ done (#21, merged) | `internal/hurlgen/` |
 | Test gen: perf → k6 (`test gen perf`) | ✅ done (#22, merged) | `internal/k6gen/` |
 | Success criteria → Hurl asserts / k6 checks, self-retry → polling | ✅ done (#132) | `internal/expr/condition.go`, `Step.SelfRetry` |
+| One base URL per OpenAPI source (multi-API workflows) | ✅ done (#128) | `oasresolver.WorkflowSources`, `hurlgen.BaseURLVars` |
 | AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); document resolution and message tests not yet | `internal/linter/`, `internal/renderer/` |
-| Test coverage | 🟡 ≥80 % on every package except `oasresolver` (79 %) and `model` (~54 %, plain data types) | `*_test.go` |
+| Test coverage | 🟡 ≥80 % on every package except `model` (~61 %, plain data types) | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
 | CI (GitHub Actions) | ✅ done | `.github/workflows/ci.yml` |
 | Releases (goreleaser, cosign-signed, SBOM) | ✅ shipped (latest v0.8.0) | `.github/workflows/release.yml` |
