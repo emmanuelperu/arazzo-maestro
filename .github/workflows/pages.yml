@@ -21,6 +21,7 @@ on:
     paths:
       - "docs/index.html"
       - "docs/screenshots/**"
+      - "docs/og-image.png"
       - ".github/workflows/pages.yml"
       - "scripts/landing-sync.sh"
   workflow_dispatch:
@@ -65,6 +66,7 @@ jobs:
           mkdir -p _site
           cp docs/index.html _site/index.html
           cp -r docs/screenshots _site/screenshots
+          cp docs/og-image.png _site/og-image.png
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
