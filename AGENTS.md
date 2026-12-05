@@ -97,7 +97,7 @@ internal/
 │   ├── linter.go            Semantic rules (uniqueness, $steps refs)
 │   ├── crossfile.go         sourceDescriptions checks (operationId
 │   │                        exists?), built on internal/oasresolver
-│   └── schemas/arazzo-1.0.json   Embedded schema (patched at load)
+│   └── schemas/arazzo-1.{0,1}.json Embedded official schemas (1.0 & 1.1)
 ├── oasresolver/             OpenAPI source loader (pb33f/libopenapi):
 │                            operationId → method/path/server/params;
 │                            local files, HTTPS behind --allow-remote

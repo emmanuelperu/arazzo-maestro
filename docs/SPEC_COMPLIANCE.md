@@ -9,8 +9,8 @@ is closed.
 
 How to read the columns: **Parse** is the typed model the renderer and
 the test generators consume; **Lint** distinguishes the embedded
-official JSON Schema pass (1.0, version-patched) from the hand-rolled
-semantic passes; **Render** is the `view` output, primarily the HTML
+official JSON Schema pass (1.0 and 1.1 embedded, selected by `arazzo`
+version) from the hand-rolled semantic passes; **Render** is the `view`
 pages (the `--format mermaid` flowchart is a second, theme-agnostic
 target); **TestGen** covers both the Hurl and k6 generators. Verdicts:
 
@@ -38,7 +38,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 
 | Element | Parse | Lint | Render | TestGen | Verdict | Notes |
 |---|---|---|---|---|---|---|
-| `arazzo` version 1.0.x / 1.1.x | ✅ | ✅ | n/a | n/a | ✅ | Version pattern patched at schema load |
+| `arazzo` version 1.0.x / 1.1.x | ✅ | ✅ | n/a | n/a | ✅ | Selects embedded official 1.0 or 1.1 schema |
 | `$self` (1.1) | ❌ | 😶 accepted | ❌ | ❌ | 😶 | Accepted structurally since #47; no base-URI / identity-based reference resolution |
 | `info` | ✅ | ✅ | 🟡 | n/a | 🟡 | `description` and `version` parsed but never rendered |
 | `sourceDescriptions` | ✅ | ✅ | ❌ | 🟡 | 🟡 | Never rendered; `type: arazzo` sources accepted but never resolved; `type: asyncapi` sources have their local file checked, their content is not parsed; HTTPS URLs fetched only with the opt-in `--allow-remote` ([#106](https://github.com/emmanuelperu/arazzo-maestro/issues/106)), plain HTTP always rejected; generated tests read one base URL per `openapi` source when a workflow calls several ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128)) |
@@ -108,6 +108,32 @@ AsyncAPI steps are parsed, linted for form and rendered (see
 [`order-events.arazzo.yaml`](../examples/order-events.arazzo.yaml)); the
 AsyncAPI document itself is not resolved and no message is generated
 ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)).
+
+## Embedded 1.1 schema overrides
+
+The embedded Arazzo 1.1 JSON Schema (`2026-04-15`) has open upstream
+discrepancies with the 1.1 specification text. `internal/linter/schema.go`
+applies minimal load-time overrides where the schema would otherwise reject
+spec-valid documents, so each can be removed once fixed upstream:
+
+- [OAI/Arazzo-Specification#558](https://github.com/OAI/Arazzo-Specification/issues/558):
+  `expression-type-object` drops `version` from `required` so it remains
+  optional with a type-based default as specified.
+- [OAI/Arazzo-Specification#559](https://github.com/OAI/Arazzo-Specification/issues/559):
+  `parameter-object.value` restores `object` alongside primitive types and
+  `selector-object` (via `anyOf`).
+- [OAI/Arazzo-Specification#612](https://github.com/OAI/Arazzo-Specification/issues/612):
+  `payload-replacement-object.value` widens literal types to any JSON value
+  alongside `selector-object` (via `anyOf`).
+- [OAI/Arazzo-Specification#611](https://github.com/OAI/Arazzo-Specification/issues/611):
+  `parameter-object.in` in the published 1.1 schema includes `channel` in
+  addition to the five spec-listed locations (`path`, `query`, `querystring`,
+  `header`, `cookie`); no override is needed because it does not reject any
+  spec-valid value.
+- Go RE2 compatibility: `step-object-base.properties.dependsOn` uses the
+  ECMA-262 negative lookahead `^(?!\$).+$`, which Go's stdlib `regexp`
+  rejects; `patchArazzo11Schema` rewrites it at load time to the equivalent
+  RE2 pattern `^[^$\n].*$` while keeping the embedded JSON verbatim.
 
 ## Out of scope by design
 
