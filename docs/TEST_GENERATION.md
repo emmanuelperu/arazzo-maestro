@@ -166,5 +166,5 @@ Three layers, demonstrated by [`auth.arazzo.yaml`](../examples/auth.arazzo.yaml)
    | `http` `bearer`, `oauth2`, `openIdConnect` | `Authorization: Bearer {{scheme}}` (obtaining an OAuth token is not generated) |
    | `http` `basic` | `Authorization: Basic {{scheme}}`, the input holding `base64(user:password)` |
    | `apiKey` in `header` / `query` / `cookie` | that header, query parameter or cookie |
-   | anything else (`mutualTLS`, `http digest`, undeclared scheme) | nothing, a `credential not sent:` comment names it |
+   | anything else (`mutualTLS`, `http digest`, undeclared scheme, or a scheme name that is not a valid variable name such as `api-key`) | nothing, a `credential not sent:` comment names it |
 3. **Self-provisioned data.** Values that must exist server-side are derived from earlier responses (the order id comes from the listing step), so the scenario carries its own fixtures to any environment.

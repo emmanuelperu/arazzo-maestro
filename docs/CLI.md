@@ -1,0 +1,132 @@
+# CLI reference
+
+```text
+arazzo-maestro lint <file>...                Check schema, rules, operations
+arazzo-maestro view <file> [flags]           Render to HTML or Mermaid
+arazzo-maestro test gen e2e  <file> [flags]  Generate e2e tests (Hurl)
+arazzo-maestro test run e2e  <file> [flags]  Generate and run e2e tests
+arazzo-maestro test gen perf <file> [flags]  Generate load tests (k6)
+arazzo-maestro --version                     Print the version
+arazzo-maestro completion <shell>            Shell completion script
+```
+
+Every command prints its full help with `--help`.
+
+## lint
+
+```bash
+arazzo-maestro lint <file>... [flags]
+```
+
+Runs three passes on each file:
+
+1. **JSON Schema**: the official Arazzo schema (1.0 or 1.1, picked by the document's `arazzo` version): types, required fields, enums, patterns.
+2. **Semantic rules**: unique `workflowId` and `stepId`, `$steps.<id>.outputs.<name>` references that resolve, no reference to a later step.
+3. **Cross-file**: loads every OpenAPI document listed under `sourceDescriptions` and checks that each `operationId` (short or `$sourceDescriptions.<name>.<op>`) and `operationPath` points at an operation that exists.
+
+Output is one line per finding, prefixed `[error]` or `[warning]`. With several files, each line is prefixed with its file, so a pre-commit hook can pass every staged file at once.
+
+**Exit status**: 1 as soon as one file has an error; warnings alone exit 0.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--allow-remote` | off | Fetch HTTPS `sourceDescriptions` URLs (plain HTTP is always refused) |
+| `--remote-max-size` | `2MiB` | Maximum size of a fetched source, in bytes or with a KiB/MiB suffix |
+| `--remote-timeout` | `5s` | Timeout for fetching one source |
+| `--remote-max-redirects` | `2` | Redirects followed when fetching a source (0 follows none) |
+
+The remote flags are the same on every `test` command.
+
+## view
+
+```bash
+arazzo-maestro view <file> [flags]
+```
+
+Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-o`, `--output` | `dist` | Output directory |
+| `--workflow` | all | Only render this workflow (no `index.html` then) |
+| `--no-index` | off | Skip `index.html` |
+| `--format` | `html` | `html` or `mermaid` |
+| `--layout` | `portrait` | Diagram orientation: `portrait` or `landscape` |
+| `--theme` | `light` | Theme name, or the `default:` of `./themes.yml` |
+| `--themes` | | Path to a themes file (bypasses `./themes.yml` discovery) |
+| `--list-themes` | | List available themes and exit |
+
+### Themes
+
+Three themes are built in: `light` (default), `dark` and `pb33f`. All pass WCAG 2.2 AA contrast.
+
+To change the default for a project, drop a `themes.yml` next to where you run the command:
+
+```yaml
+default: dark
+```
+
+The same file can define your own themes (colours, `sans` / `serif` / `mono` font, rounded or square shapes). A custom theme that falls below WCAG AA contrast prints a warning at load time. The annotated template is [`themes.yml.example`](../themes.yml.example).
+
+## test gen e2e
+
+```bash
+arazzo-maestro test gen e2e <file> [flags]
+```
+
+Writes one Hurl file per workflow under `<output>/e2e/hurl/<arazzo-name>/<workflowId>.hurl`. Every request is prefixed with the `{{baseUrl}}` variable (`{{baseUrl_<source>}}` per source when the workflow calls several OpenAPI sources), so the same file runs against any environment. A step whose operation cannot be resolved gets a placeholder request and a comment naming the missing id: the file stays valid Hurl that you can patch.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-o`, `--output` | `dist` | Output directory |
+| `--workflow` | all | Only generate this workflow |
+| `--format` | `hurl` | Output format (only `hurl` today) |
+
+## test run e2e
+
+```bash
+arazzo-maestro test run e2e <file> --base-url <url> [flags]
+```
+
+Generates the Hurl tests to a temporary directory and runs them with `hurl`, which must be on your `PATH`. The exit status mirrors Hurl: non-zero when any test fails.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--base-url` | required | Target endpoint. Repeat as `<source>=<url>` to give each OpenAPI source its own host |
+| `--variable` | | Value for a workflow input, as `name=value` (repeatable) |
+| `--report-html` | | Also write Hurl's HTML report to this directory, even on failure |
+| `--workflow` | all | Only run this workflow |
+| `--format` | `hurl` | Test format (only `hurl` today) |
+
+The header of each generated file lists the inputs the workflow expects, including the credential of any OpenAPI `securitySchemes` entry the operations require (an input named after the scheme, e.g. `--variable bearerAuth=<token>`). A workflow that calls two APIs takes one base URL per source:
+
+```bash
+arazzo-maestro test run e2e examples/travel.arazzo.yaml \
+  --base-url flights=https://flights.staging.example.com \
+  --base-url hotels=https://hotels.staging.example.com \
+  --variable flightNumber=AF1234 --variable traveller='Ada Lovelace' \
+  --variable nights=3
+```
+
+## test gen perf
+
+```bash
+arazzo-maestro test gen perf <file> [flags]
+```
+
+Writes one k6 script per workflow under `<output>/perf/k6/<arazzo-name>/<workflowId>.k6.js`. Arazzo says nothing about load, so the profile comes from flags and is written into the script's `options`. The script reads its target from the `BASE_URL` environment variable (`BASE_URL_<source>` per source when the workflow calls several OpenAPI sources; default: the OpenAPI `servers` URL) and each workflow input from a variable of the same name, credentials included (`-e bearerAuth=<token>`). A credential left unset is sent empty, not refused:
+
+```bash
+k6 run -e BASE_URL=https://staging.example.com -e productId=p-001 out.k6.js
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-o`, `--output` | `dist` | Output directory |
+| `--workflow` | all | Only generate this workflow |
+| `--format` | `k6` | Output format (only `k6` today) |
+| `--vus` | `1` | Concurrent virtual users |
+| `--duration` | `30s` | Test duration (e.g. `30s`, `5m`) |
+| `--threshold` | | k6 threshold as `metric=expression` (repeatable); a bare expression applies to `http_req_duration` |
+
+How each Arazzo construct is translated, and where test data comes from: [Test generation](TEST_GENERATION.md).

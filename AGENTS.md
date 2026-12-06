@@ -83,7 +83,9 @@ Originally a Python POC (now removed), migrated to Go in May 2026.
   (standalone CLI, only needed to regenerate) and embedded: rendered
   pages make no network request (eco-design rule R8)
 
-No JS framework. No Node. No cgo. No Python.
+No JS framework. No Node. No cgo. No Python. (The one exception is the
+documentation site under `website/`, Astro Starlight built in the Pages
+workflow only; the CLI, its tests and its Docker image never touch it.)
 
 ### Repository layout
 
@@ -108,7 +110,8 @@ internal/
 ├── hurlgen/                 model.Workflow + oasresolver → .hurl e2e
 │                            tests ([Captures], [Asserts], {{baseUrl}})
 ├── k6gen/                   model.Workflow + oasresolver → .k6.js perf
-│                            tests (http.request, check, BASE_URL env)
+│                            tests (http.request, check, BASE_URL or
+│                            BASE_URL_<source> env)
 ├── theme/                   Theme registry, validation, WCAG audit
 │   └── themes/builtin.yml   Built-in light, dark, pb33f themes
 ├── renderer/                model + theme → standalone HTML
@@ -131,9 +134,13 @@ examples/                    Naming convention:
 ├── travel-flights-api.yaml  OpenAPI contract (flights) for travel.arazzo.yaml
 ├── travel-hotels-api.yaml   OpenAPI contract (hotels) for travel.arazzo.yaml
 └── generated/               `make hurl` / `make perf` output (checked in)
-docs/                        Deep guides: ROADMAP, SPEC_COMPLIANCE,
-                             TEST_GENERATION, RECIPES
+docs/                        Guides: GETTING_STARTED, CLI,
+                             TEST_GENERATION, RECIPES, SPEC_COMPLIANCE,
+                             ROADMAP (all but ROADMAP published under /docs/)
 mocking/                     Local Microcks mock server for the examples
+website/                     Documentation site (Astro Starlight, served
+                             under /docs/); `make site`. Its pages are the
+                             docs/ guides, copied at build time: edit docs/
 .agents/rules/               Non-negotiable rules (see above)
 themes.yml.example           Annotated theme template
 Makefile                     `make help` lists targets
@@ -169,8 +176,10 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | HTTPS sources (opt-in `--allow-remote`) | ✅ done (#106) | `internal/oasresolver/remote.go` |
 | Test gen: e2e → Hurl (`test gen/run e2e`) | ✅ done (#21, merged) | `internal/hurlgen/` |
 | Test gen: perf → k6 (`test gen perf`) | ✅ done (#22, merged) | `internal/k6gen/` |
-| Success criteria → Hurl asserts / k6 checks, self-retry → polling | ✅ done (#132) | `internal/expr/condition.go`, `Step.SelfRetry` |
+| Success criteria → Hurl asserts / k6 checks (incl. `&&`, regex, jsonpath), self-retry → polling | ✅ done (#132, #148) | `internal/expr/condition.go`, `Step.SelfRetry` |
 | One base URL per OpenAPI source (multi-API workflows) | ✅ done (#128) | `oasresolver.WorkflowSources`, `hurlgen.BaseURLVars` |
+| Official Arazzo 1.1 schema for 1.1 documents | ✅ done (#150) | `internal/linter/schema.go` |
+| Credentials from OpenAPI `securitySchemes` in generated tests | ✅ done (#152) | `internal/oasresolver/security.go` |
 | AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); document resolution and message tests not yet | `internal/linter/`, `internal/renderer/` |
 | Test coverage | 🟡 ≥80 % on every package except `model` (~61 %, plain data types) | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
@@ -196,6 +205,8 @@ make vet                             # go vet ./...
 make lint                            # arazzo-maestro lint examples/*.arazzo.yaml
 make dist                            # render every example into dist/<example>/{light,dark,pb33f}/
 make css TAILWIND=<path>             # regenerate the embedded Tailwind CSS after a template changes its classes
+make site                            # build the documentation site (website/, needs Node) into website/dist/
+make landing-check                   # fail when docs lag behind the latest release or go.mod
 make hurl                            # generate Hurl e2e tests under examples/generated/e2e/hurl/
 make perf                            # generate k6 perf tests under examples/generated/perf/k6/
 make clean                           # rm -rf dist bin examples/generated

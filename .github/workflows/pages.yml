@@ -1,5 +1,6 @@
 # Deploy the promotional landing page (docs/index.html, static) and its
-# screenshots to GitHub Pages. The only build step stamps the release-bound
+# screenshots to GitHub Pages, with the documentation site (website/,
+# Astro Starlight, built from the docs/ guides) served under /docs/. The only build step stamps the release-bound
 # facts (version, banner, Go minor, dependency count) from the latest
 # release and go.mod, so a new release refreshes the page without a commit:
 # the release workflow dispatches this one once goreleaser is done (a
@@ -22,6 +23,8 @@ on:
       - "docs/index.html"
       - "docs/screenshots/**"
       - "docs/og-image.png"
+      - "docs/*.md"
+      - "website/**"
       - ".github/workflows/pages.yml"
       - "scripts/landing-sync.sh"
   workflow_dispatch:
@@ -60,6 +63,29 @@ jobs:
           echo "index.html: ${raw} B raw / ${gz} B gzipped"
           exit $fail
 
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Build the documentation site
+        working-directory: website
+        run: |
+          npm ci --no-fund --no-audit
+          npm run build
+
+      - name: Guard, the documentation site loads local assets only
+        run: |
+          if grep -rEl --include='*.html' '(src|href)="https?://[^"]+\.(css|js|woff2?)"' website/dist; then
+            echo "::error::external stylesheet, script or font referenced in the documentation site"; exit 1
+          fi
+          if grep -rl --include='*.css' '@font-face' website/dist; then
+            echo "::error::@font-face found, the documentation site must use system font stacks"; exit 1
+          fi
+          du -sh website/dist
+
       - name: Stage site
         run: |
           rm -rf _site
@@ -67,6 +93,7 @@ jobs:
           cp docs/index.html _site/index.html
           cp -r docs/screenshots _site/screenshots
           cp docs/og-image.png _site/og-image.png
+          cp -r website/dist _site/docs
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

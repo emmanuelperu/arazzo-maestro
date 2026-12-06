@@ -1,0 +1,85 @@
+/* Landing page palette (docs/index.html): navy night for dark, the
+   tapestries' linen and ink for light. Grays in light are mixes of the two. */
+:root {
+	--sl-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+	--sl-font-mono: ui-monospace, 'SF Mono', Menlo, 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+	--sl-hue-green: 172;
+	--sl-hue-purple: 255;
+	--sl-hue-blue: 213;
+	--sl-hue-orange: 27;
+	--brand-yarn: linear-gradient(90deg, #2dd4bf, #a78bfa, #60a5fa, #fb923c);
+	--brand-focus: #fde047;
+}
+
+:root,
+::backdrop {
+	--sl-color-white: #ffffff;
+	--sl-color-gray-1: #eef1fb;
+	--sl-color-gray-2: #eef1fb;
+	--sl-color-gray-3: #a6b0cc;
+	--sl-color-gray-4: #a6b0cc;
+	--sl-color-gray-5: #263259;
+	--sl-color-gray-6: #121a36;
+	--sl-color-black: #0c1226;
+	--sl-color-accent-low: #263259;
+	--sl-color-accent: #60a5fa;
+	--sl-color-accent-high: #60a5fa;
+	--sl-color-bg-accent: #fde047;
+	--sl-color-text-invert: #0c1226;
+	--brand-current: #fde047;
+}
+
+:root[data-theme='light'],
+[data-theme='light'] ::backdrop {
+	--sl-color-white: #1b2340;
+	--sl-color-gray-1: #1b2340;
+	--sl-color-gray-2: #1b2340;
+	--sl-color-gray-3: #4a4234;
+	--sl-color-gray-4: #4a4234;
+	--sl-color-gray-5: color-mix(in srgb, #efe5cf 70%, #1b2340);
+	--sl-color-gray-6: color-mix(in srgb, #efe5cf 88%, #1b2340);
+	--sl-color-gray-7: color-mix(in srgb, #efe5cf 94%, #1b2340);
+	--sl-color-black: #efe5cf;
+	/* lighter than gray-6 so links in inline code keep 4.5:1 (4.78) */
+	--sl-color-bg-inline-code: var(--sl-color-gray-7);
+	--sl-color-accent-low: color-mix(in srgb, #efe5cf 80%, #1d4ed8);
+	--sl-color-accent: #1d4ed8;
+	--sl-color-accent-high: #1b2340;
+	--sl-color-bg-accent: #1b2340;
+	--sl-color-text-invert: #efe5cf;
+	--brand-focus: #1b2340;
+	--brand-current: #1b2340;
+}
+
+/* Current sidebar page: the landing's yellow pill (ink on linen in light). */
+.sidebar-content a[aria-current='page'] {
+	background-color: var(--brand-current);
+}
+
+/* The landing's yarn strip, as a rule under the page header. */
+header.header {
+	border-bottom: 3px solid transparent;
+	border-image: var(--brand-yarn) 1;
+}
+
+.site-title {
+	color: var(--sl-color-white);
+	font-weight: 850;
+	letter-spacing: -0.02em;
+}
+
+:focus-visible {
+	outline: 3px solid var(--brand-focus);
+	outline-offset: 3px;
+	border-radius: 4px;
+}
+
+/* Tables sit in a focusable scroll wrapper (scripts/sync-docs.mjs), so
+   they keep their natural column widths and scroll inside it. */
+.sl-markdown-content .table-scroll {
+	overflow-x: auto;
+}
+.sl-markdown-content .table-scroll table {
+	display: table;
+	overflow: visible;
+}

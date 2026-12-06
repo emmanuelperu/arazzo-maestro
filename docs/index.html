@@ -657,6 +657,7 @@
         <a href="#how">How it works</a>
         <a href="#commands">Commands</a>
         <a href="#specs">Specs</a>
+        <a href="/docs/">Docs</a>
         <a href="https://github.com/emmanuelperu/arazzo-maestro">GitHub</a>
         <a class="pill" href="#install">Get started</a>
       </nav>
@@ -994,7 +995,7 @@ Failed files:      0 (0.0%)</pre>
     lint workflow.arazzo.yaml</pre>
             <div>
               <p>A <code>FROM scratch</code> image of about 20 MB: no shell, no libc, nothing but the binary. It runs <code>lint</code>, <code>view</code> and <code>test gen</code>; <code>test run e2e</code> needs <code>hurl</code>, which the image does not ship.</p>
-              <p>The multi-arch manifests are signed with cosign. No CA certificates inside: mount the host's (<code>-v /etc/ssl/certs:/etc/ssl/certs:ro</code>) before using <code>--allow-remote</code>. More in the <a href="https://github.com/emmanuelperu/arazzo-maestro/blob/main/docs/RECIPES.md#docker">Docker recipe</a>.</p>
+              <p>The multi-arch manifests are signed with cosign. No CA certificates inside: mount the host's (<code>-v /etc/ssl/certs:/etc/ssl/certs:ro</code>) before using <code>--allow-remote</code>. More in the <a href="/docs/recipes/#docker">Docker recipe</a>.</p>
             </div>
           </div>
           <div class="tab-panel in-bin">
@@ -1045,7 +1046,7 @@ Failed files:      0 (0.0%)</pre>
         files: '\.arazzo\.ya?ml$'</pre>
           </figure>
         </div>
-        <p class="intro">Copy-paste versions in the <a href="https://github.com/emmanuelperu/arazzo-maestro/blob/main/docs/RECIPES.md">recipes</a>, including the two extra jobs that publish the rendered pages to GitHub Pages.</p>
+        <p class="intro">Copy-paste versions in the <a href="/docs/recipes/">recipes</a>, including the two extra jobs that publish the rendered pages to GitHub Pages.</p>
       </div>
     </section>
 
@@ -1054,7 +1055,7 @@ Failed files:      0 (0.0%)</pre>
         <p class="kicker" style="--c: var(--violet)">Specs</p>
         <h2 id="specs-title">Under the hood.</h2>
         <dl class="sheet">
-          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7.3 8.2l3.4 7.6M16.7 8.2l-3.4 7.6"/></svg>Arazzo</dt><dd>1.0, and 1.1 in part. Every rule is mapped in the <a href="https://github.com/emmanuelperu/arazzo-maestro/blob/main/docs/SPEC_COMPLIANCE.md">spec compliance matrix</a>.</dd></div>
+          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7M7.3 8.2l3.4 7.6M16.7 8.2l-3.4 7.6"/></svg>Arazzo</dt><dd>1.0, and 1.1 in part. Every rule is mapped in the <a href="/docs/spec-compliance/">spec compliance matrix</a>.</dd></div>
           <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>Sources</dt><dd>Local OpenAPI files. HTTPS on <code>--allow-remote</code>, by default 2 MiB, 5 s and 2 redirects, each adjustable; plain HTTP always refused.</dd></div>
           <div class="c-lint"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>lint</dt><dd>Official JSON Schema, reference and flow rules inside the file, then <code>operationId</code> resolution against the contract. Every rule always on: errors exit 1, warnings do not.</dd></div>
           <div class="c-view"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>view</dt><dd>HTML or Mermaid. Light, dark and pb33f themes, or your own <code>themes.yml</code>, contrast-audited at load. Portrait or landscape.</dd></div>
@@ -1099,9 +1100,11 @@ Failed files:      0 (0.0%)</pre>
           <p class="foot-title" id="foot-docs">Docs</p>
           <ul>
             <li><a href="https://github.com/emmanuelperu/arazzo-maestro#readme">README</a></li>
-            <li><a href="https://github.com/emmanuelperu/arazzo-maestro/blob/main/docs/TEST_GENERATION.md">Test generation</a></li>
-            <li><a href="https://github.com/emmanuelperu/arazzo-maestro/blob/main/docs/RECIPES.md">Recipes</a></li>
-            <li><a href="https://github.com/emmanuelperu/arazzo-maestro/blob/main/docs/SPEC_COMPLIANCE.md">Spec compliance</a></li>
+            <li><a href="/docs/getting-started/">Getting started</a></li>
+            <li><a href="/docs/cli/">CLI reference</a></li>
+            <li><a href="/docs/test-generation/">Test generation</a></li>
+            <li><a href="/docs/recipes/">Recipes</a></li>
+            <li><a href="/docs/spec-compliance/">Spec compliance</a></li>
           </ul>
         </nav>
         <nav aria-labelledby="foot-project">
