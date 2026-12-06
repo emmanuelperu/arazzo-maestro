@@ -1,14 +1,16 @@
 # CLI reference
 
-```text
-arazzo-maestro lint <file>...                Check schema, rules, operations
-arazzo-maestro view <file> [flags]           Render to HTML or Mermaid
-arazzo-maestro test gen e2e  <file> [flags]  Generate e2e tests (Hurl)
-arazzo-maestro test run e2e  <file> [flags]  Generate and run e2e tests
-arazzo-maestro test gen perf <file> [flags]  Generate load tests (k6)
-arazzo-maestro --version                     Print the version
-arazzo-maestro completion <shell>            Shell completion script
-```
+Every `arazzo-maestro` command with its flags, defaults and exit status.
+
+| Command | What it does |
+|---|---|
+| `arazzo-maestro lint <file>...` | Check schema, semantic rules and OpenAPI operations |
+| `arazzo-maestro view <file> [flags]` | Render each workflow to HTML or Mermaid |
+| `arazzo-maestro test gen e2e <file> [flags]` | Generate end-to-end tests (Hurl) |
+| `arazzo-maestro test run e2e <file> [flags]` | Generate and run them against an endpoint |
+| `arazzo-maestro test gen perf <file> [flags]` | Generate load tests (k6) |
+| `arazzo-maestro --version` | Print the version |
+| `arazzo-maestro completion <shell>` | Shell completion script (bash, zsh, fish, powershell) |
 
 Every command prints its full help with `--help`.
 
