@@ -30,3 +30,11 @@ REMARQUES.md
 
 # Local-only working notes (not versioned)
 /docs/ISSUES_SPEC_COMPLIANCE.md
+
+# Documentation site (website/): npm deps, build output, and the guides
+# copied from docs/ at build time (only the docs home page is tracked)
+/website/node_modules/
+/website/dist/
+/website/.astro/
+/website/src/content/docs/*
+!/website/src/content/docs/index.md

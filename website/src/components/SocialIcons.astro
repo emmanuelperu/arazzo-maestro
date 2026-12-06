@@ -1,0 +1,19 @@
+---
+import Default from '@astrojs/starlight/components/SocialIcons.astro';
+---
+
+<a href="/" class="home-link">Home</a>
+<Default />
+
+<style>
+	.home-link {
+		color: var(--sl-color-gray-3);
+		font-weight: 650;
+		text-decoration: none;
+		padding: 0.5em;
+		margin: -0.5em 0.25em -0.5em -0.5em;
+	}
+	.home-link:hover {
+		color: var(--sl-color-white);
+	}
+</style>

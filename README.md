@@ -344,6 +344,10 @@ Core (parse, lint, render, themes, e2e + perf test generation, landscape and Mer
 
 ## Documentation
 
+Published at [arazzo-maestro.dev/docs](https://arazzo-maestro.dev/docs/).
+
+- [`GETTING_STARTED.md`](./docs/GETTING_STARTED.md), why use it, install, a first tour of `lint`, `view` and `test`
+- [`CLI.md`](./docs/CLI.md), every command and flag
 - [`TEST_GENERATION.md`](./docs/TEST_GENERATION.md), the full e2e (Hurl) + perf (k6) generation guide, translation tables and test-data model
 - [`RECIPES.md`](./docs/RECIPES.md), CI, pre-commit and Docker integrations
 - [`ROADMAP.md`](./docs/ROADMAP.md), shipped milestones and what's planned next
@@ -354,7 +358,7 @@ Core (parse, lint, render, themes, e2e + perf test generation, landscape and Mer
 - [`.agents/rules/`](./.agents/rules/), eco-design, accessibility, and code-style rules
 - [`themes.yml.example`](./themes.yml.example), annotated theme template
 - [`examples/`](./examples/), `*.arazzo.yaml` (Arazzo files, picked up by `make dist` / `make lint`) + their referenced OpenAPI contracts
-- [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|css|landing-sync|landing-check|clean` targets
+- [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|css|site|landing-sync|landing-check|clean` targets
 - [`Dockerfile`](./Dockerfile), multi-stage `FROM scratch` build, accepts `--build-arg VERSION=…`
 
 ## Metrics

@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Tells whether a pull request touches anything besides docs/ and
-  # Markdown. Pushes to main always count as code changes, and so does
+  # Tells whether a pull request touches anything besides docs/,
+  # website/ and Markdown. Pushes to main always count as code changes, and so does
   # any failure to list the files.
   changes:
     name: changes
@@ -51,7 +51,7 @@ jobs:
           if ! files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename'); then
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if printf '%s\n' "$files" | grep -qvE '^docs/|\.md$'; then code=true; else code=false; fi
+          if printf '%s\n' "$files" | grep -qvE '^docs/|^website/|\.md$'; then code=true; else code=false; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
   test:

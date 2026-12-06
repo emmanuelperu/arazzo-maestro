@@ -83,7 +83,9 @@ Originally a Python POC (now removed), migrated to Go in May 2026.
   (standalone CLI, only needed to regenerate) and embedded: rendered
   pages make no network request (eco-design rule R8)
 
-No JS framework. No Node. No cgo. No Python.
+No JS framework. No Node. No cgo. No Python. (The one exception is the
+documentation site under `website/`, Astro Starlight built in the Pages
+workflow only; the CLI, its tests and its Docker image never touch it.)
 
 ### Repository layout
 
@@ -131,9 +133,13 @@ examples/                    Naming convention:
 ├── travel-flights-api.yaml  OpenAPI contract (flights) for travel.arazzo.yaml
 ├── travel-hotels-api.yaml   OpenAPI contract (hotels) for travel.arazzo.yaml
 └── generated/               `make hurl` / `make perf` output (checked in)
-docs/                        Deep guides: ROADMAP, SPEC_COMPLIANCE,
-                             TEST_GENERATION, RECIPES
+docs/                        Guides: GETTING_STARTED, CLI,
+                             TEST_GENERATION, RECIPES, SPEC_COMPLIANCE,
+                             ROADMAP (all but ROADMAP published under /docs/)
 mocking/                     Local Microcks mock server for the examples
+website/                     Documentation site (Astro Starlight, served
+                             under /docs/); `make site`. Its pages are the
+                             docs/ guides, copied at build time: edit docs/
 .agents/rules/               Non-negotiable rules (see above)
 themes.yml.example           Annotated theme template
 Makefile                     `make help` lists targets
