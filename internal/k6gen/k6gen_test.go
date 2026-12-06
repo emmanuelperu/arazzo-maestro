@@ -1409,3 +1409,23 @@ func TestGenerateUsesOneBaseURLPerSource(t *testing.T) {
 		t.Fatalf("want a collision error naming BASE_URL_shop_api, got %v", err)
 	}
 }
+
+const securedSpec = `
+openapi: "3.1.0"
+info: { title: Secured, version: "1.0.0" }
+security: [ { bearerAuth: [] } ]
+paths:
+  /orders:
+    get: { operationId: listOrders, responses: { "200": { description: ok } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+`
+
+func TestGenerateSendsCredentialsFromSecuritySchemes(t *testing.T) {
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "list", OperationID: "listOrders"}}}
+	out := gen(t, wf, map[string]*oasresolver.Source{"api": loadSource(t, securedSpec)}, defaultOpts())
+	assertContains(t, out, `const bearerAuth = __ENV["bearerAuth"]`)
+	assertContains(t, out, "  // credential: Authorization from security scheme bearerAuth (http bearer), input bearerAuth\n")
+	assertContains(t, out, "\"Authorization\": `Bearer ${bearerAuth}`")
+}

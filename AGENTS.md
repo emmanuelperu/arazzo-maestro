@@ -99,7 +99,8 @@ internal/
 │   │                        exists?), built on internal/oasresolver
 │   └── schemas/arazzo-1.{0,1}.json  Official schemas, picked by version
 ├── oasresolver/             OpenAPI source loader (pb33f/libopenapi):
-│                            operationId → method/path/server/params;
+│                            operationId → method/path/server/params,
+│                            security → credentials for the generators;
 │                            local files, HTTPS behind --allow-remote
 ├── expr/                    Arazzo runtime-expression parser shared by
 │                            the linter and the generators
