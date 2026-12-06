@@ -4,6 +4,7 @@
 
 - [x] Bootstrap, parser, renderer, CLI
 - [x] Theme system (light/dark + user `themes.yml` + WCAG audit)
+- [x] Workflow page refresh: HTTP method and path resolved for every step, denser layout, criteria and routing restyled, `maestro` (default) and `maestro-linen` themes matched to the landing page ([#149](https://github.com/emmanuelperu/arazzo-maestro/issues/149))
 - [x] Linter: JSON Schema + semantic rules + cross-file resolution
 - [x] Visual identity: "Blueprint" (faint grid, navy + amber accent, schematic frames)
 - [x] `onSuccess` / `onFailure` (incl. `retry` with `retryAfter` / `retryLimit`)

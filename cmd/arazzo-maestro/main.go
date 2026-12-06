@@ -21,6 +21,7 @@ import (
 	"github.com/emmanuelperu/arazzo-maestro/internal/linter"
 	"github.com/emmanuelperu/arazzo-maestro/internal/mermaidgen"
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
+	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
 	"github.com/emmanuelperu/arazzo-maestro/internal/parser"
 	"github.com/emmanuelperu/arazzo-maestro/internal/renderer"
 	"github.com/emmanuelperu/arazzo-maestro/internal/theme"
@@ -150,7 +151,7 @@ func newViewCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&opts.output, "output", "o", "dist", "Output directory")
 	cmd.Flags().StringVar(&opts.workflowID, "workflow", "", "Only generate this workflow (default: all)")
 	cmd.Flags().BoolVar(&opts.noIndex, "no-index", false, "Skip generating index.html")
-	cmd.Flags().StringVar(&opts.themeName, "theme", "", "Theme name (default: built-in 'light', or 'default:' from ./themes.yml)")
+	cmd.Flags().StringVar(&opts.themeName, "theme", "", "Theme name (default: built-in 'maestro', or 'default:' from ./themes.yml)")
 	cmd.Flags().StringVar(&opts.themesFile, "themes", "", "Path to a themes YAML file (bypasses ./themes.yml auto-discovery)")
 	cmd.Flags().BoolVar(&opts.listThemes, "list-themes", false, "List available themes and exit")
 	cmd.Flags().StringVar(&opts.layout, "layout", "portrait", "Workflow diagram orientation: portrait or landscape")
@@ -227,11 +228,27 @@ func runView(cmd *cobra.Command, path string, opts *viewOptions) error {
 	if format == formatMermaid {
 		return writeMermaid(cmd, workflows, opts.output)
 	}
-	return writeHTML(cmd, doc, workflows, opts)
+	return writeHTML(cmd, doc, workflows, opts, viewSources(cmd, doc, filepath.Dir(path)))
+}
+
+// viewSources loads the local OpenAPI sources so each page can show its
+// steps' HTTP method and path. A source that does not load only costs
+// those lines, so it is a warning, never a failure; remote URLs are not
+// fetched (view has no --allow-remote).
+func viewSources(cmd *cobra.Command, doc *model.ArazzoDocument, basePath string) map[string]*oasresolver.Source {
+	sources := make(map[string]*oasresolver.Source, len(doc.SourceDescriptions))
+	for _, r := range oasresolver.LoadAll(doc.SourceDescriptions, basePath, oasresolver.RemoteOptions{}) {
+		if r.Err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: source %q not loaded, its steps render without their HTTP method and path: %v\n", r.Name, r.Err)
+			continue
+		}
+		sources[r.Name] = r.Source
+	}
+	return sources
 }
 
 // writeHTML renders the themed Blueprint pages plus the index.
-func writeHTML(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.Workflow, opts *viewOptions) error {
+func writeHTML(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.Workflow, opts *viewOptions, sources map[string]*oasresolver.Source) error {
 	layout, err := parseLayout(opts.layout)
 	if err != nil {
 		return err
@@ -246,7 +263,7 @@ func writeHTML(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.
 	}
 
 	for _, wf := range workflows {
-		out, err := renderer.WriteWorkflow(wf, opts.output, selected, layout)
+		out, err := renderer.WriteWorkflow(wf, opts.output, selected, layout, sources)
 		if err != nil {
 			return fmt.Errorf("failed to write workflow %q: %w", wf.WorkflowID, err)
 		}

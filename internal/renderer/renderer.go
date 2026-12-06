@@ -178,6 +178,32 @@ type workflowView struct {
 	Workflow  model.Workflow
 	Theme     *theme.Theme
 	Landscape bool
+	HTTP      map[string]*httpCall // step id -> the HTTP call it makes; pointers so a missing step is nil in the template
+	Sources   []string             // loaded sources the workflow calls, in first-use order
+}
+
+// httpCall is the method and path template of a step's operation.
+type httpCall struct {
+	Method, Path string
+}
+
+// stepCalls resolves each HTTP step's operation against the loaded
+// sources, the same resolution the linter and the test generators use.
+// An operationPath still decodes to its method and path when its source
+// is not loaded; an operationId does not, so it shows no HTTP line.
+func stepCalls(wf model.Workflow, sources map[string]*oasresolver.Source) map[string]*httpCall {
+	calls := make(map[string]*httpCall, len(wf.Steps))
+	for _, s := range wf.Steps {
+		if s.WorkflowID != "" || s.IsAsync() {
+			continue
+		}
+		if op, ok := oasresolver.ResolveStepOperation(s, sources); ok {
+			calls[s.StepID] = &httpCall{Method: op.Method, Path: op.Path}
+		} else if method, path, ok := oasresolver.OperationPathTarget(s.OperationPath); ok {
+			calls[s.StepID] = &httpCall{Method: method, Path: path}
+		}
+	}
+	return calls
 }
 
 type indexView struct {
@@ -223,15 +249,6 @@ func buildTemplate() (*template.Template, error) {
 		"add1": func(i int) int { return i + 1 },
 		// tailwindCSS is trusted, build-time generated CSS.
 		"tailwindCSS": func() template.CSS { return template.CSS(tailwindCSS) },
-		// opPathTarget decodes an operationPath reference into a short
-		// "METHOD /path" label, or "" when the reference is not the
-		// canonical spec form (the raw string is shown instead).
-		"opPathTarget": func(ref string) string {
-			if method, path, ok := oasresolver.OperationPathTarget(ref); ok {
-				return method + " " + path
-			}
-			return ""
-		},
 		// channelTarget decodes a channelPath reference into the channel
 		// name, or "" when the reference is not the spec form.
 		"channelTarget": func(ref string) string {
@@ -280,8 +297,10 @@ func resolveTheme(t *theme.Theme) (*theme.Theme, error) {
 
 // RenderWorkflow renders a single workflow to a standalone HTML string.
 // A nil theme falls back to the built-in default. The layout selects the
-// diagram orientation; an empty value renders portrait.
-func RenderWorkflow(wf model.Workflow, th *theme.Theme, layout Layout) (string, error) {
+// diagram orientation; an empty value renders portrait. sources, keyed by
+// sourceDescription name, supply each step's HTTP method and path; nil
+// renders without them.
+func RenderWorkflow(wf model.Workflow, th *theme.Theme, layout Layout, sources map[string]*oasresolver.Source) (string, error) {
 	th, err := resolveTheme(th)
 	if err != nil {
 		return "", err
@@ -291,7 +310,10 @@ func RenderWorkflow(wf model.Workflow, th *theme.Theme, layout Layout) (string, 
 		return "", err
 	}
 	var buf bytes.Buffer
-	view := workflowView{Workflow: wf, Theme: th, Landscape: layout == LayoutLandscape}
+	view := workflowView{Workflow: wf, Theme: th, Landscape: layout == LayoutLandscape, HTTP: stepCalls(wf, sources)}
+	for _, src := range oasresolver.WorkflowSources(wf, sources) {
+		view.Sources = append(view.Sources, src.Name)
+	}
 	if err := tpl.ExecuteTemplate(&buf, "workflow.html", view); err != nil {
 		return "", err
 	}
@@ -300,11 +322,11 @@ func RenderWorkflow(wf model.Workflow, th *theme.Theme, layout Layout) (string, 
 
 // WriteWorkflow renders a workflow and writes it to
 // `<outputDir>/<workflowId>.html`, creating the directory if needed.
-func WriteWorkflow(wf model.Workflow, outputDir string, th *theme.Theme, layout Layout) (string, error) {
+func WriteWorkflow(wf model.Workflow, outputDir string, th *theme.Theme, layout Layout, sources map[string]*oasresolver.Source) (string, error) {
 	if err := os.MkdirAll(outputDir, 0o750); err != nil {
 		return "", err
 	}
-	content, err := RenderWorkflow(wf, th, layout)
+	content, err := RenderWorkflow(wf, th, layout, sources)
 	if err != nil {
 		return "", err
 	}

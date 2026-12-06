@@ -12,7 +12,7 @@
 # system; do not re-introduce gradient fields.
 
 # Make 'dark' the default for this project, overrides the built-in
-# default of 'light'. Comment out to keep 'light'.
+# default of 'maestro'. Comment out to keep 'maestro'.
 default: dark
 
 # themes:

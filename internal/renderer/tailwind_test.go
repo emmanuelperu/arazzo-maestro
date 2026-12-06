@@ -14,7 +14,7 @@ func TestRenderedPagesMakeNoRequest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
-	page, err := RenderWorkflow(doc.Workflows[0], loadTheme(t, "light"), LayoutPortrait)
+	page, err := RenderWorkflow(doc.Workflows[0], loadTheme(t, "light"), LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}

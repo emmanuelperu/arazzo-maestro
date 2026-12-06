@@ -54,13 +54,13 @@ Writes one page per workflow plus an `index.html` linking them. HTML pages are s
 | `--no-index` | off | Skip `index.html` |
 | `--format` | `html` | `html` or `mermaid` |
 | `--layout` | `portrait` | Diagram orientation: `portrait` or `landscape` |
-| `--theme` | `light` | Theme name, or the `default:` of `./themes.yml` |
+| `--theme` | `maestro` | Theme name, or the `default:` of `./themes.yml` |
 | `--themes` | | Path to a themes file (bypasses `./themes.yml` discovery) |
 | `--list-themes` | | List available themes and exit |
 
 ### Themes
 
-Three themes are built in: `light` (default), `dark` and `pb33f`. All pass WCAG 2.2 AA contrast.
+Five themes are built in: `maestro` (default) and `maestro-linen`, matched to the project's landing page, plus the neutral `light` and `dark`, and `pb33f`. All pass WCAG 2.2 AA contrast.
 
 To change the default for a project, drop a `themes.yml` next to where you run the command:
 

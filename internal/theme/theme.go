@@ -16,7 +16,7 @@ import (
 )
 
 // BuiltinDefault is the fallback theme name; the embedded YAML must define it.
-const BuiltinDefault = "light"
+const BuiltinDefault = "maestro"
 
 // Custom fonts (Google Fonts, @font-face) are intentionally excluded; see
 // .agents/rules/eco-design.md.
