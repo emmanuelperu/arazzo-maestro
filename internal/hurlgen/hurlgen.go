@@ -487,10 +487,11 @@ func (tr *translator) writeBody(b *strings.Builder, body *model.RequestBody, eff
 	for _, u := range unresolved {
 		fmt.Fprintf(b, "# warning: replacement target %q did not resolve in the payload\n", u)
 	}
-	if payloadHasLiteralBraces(effective) {
+	text, bracesEscaped := tr.serialiseBody(effective, ct)
+	if !bracesEscaped && payloadHasLiteralBraces(effective) {
 		b.WriteString("# warning: literal '{{' in the body is interpreted by Hurl templating at run time\n")
 	}
-	fmt.Fprintf(b, "```\n%s\n```\n", tr.serialiseBody(effective, ct))
+	fmt.Fprintf(b, "```\n%s\n```\n", text)
 }
 
 // compactValue renders a replacement value for a comment: JSON when it
@@ -516,8 +517,9 @@ func hasHeaderParam(params []model.Parameter, name string) bool {
 }
 
 // payloadHasLiteralBraces reports whether any string in the payload
-// contains '{{' before translation: Hurl has no escape for literal
-// moustaches, so such data collides with templating at run time.
+// contains '{{' before translation: outside a JSON body Hurl has no
+// escape for literal moustaches, so such data collides with templating
+// at run time.
 func payloadHasLiteralBraces(v any) bool {
 	switch t := v.(type) {
 	case string:
@@ -540,16 +542,18 @@ func payloadHasLiteralBraces(v any) bool {
 
 // serialiseBody turns the requestBody payload into the text of the Hurl
 // body block, with runtime expressions translated to Hurl templates.
-func (tr *translator) serialiseBody(payload any, ct string) string {
+// bracesEscaped reports whether literal '{{' were escaped, which only a
+// structured JSON body allows.
+func (tr *translator) serialiseBody(payload any, ct string) (text string, bracesEscaped bool) {
 	if s, ok := payload.(string); ok {
-		return tr.renderValue(s)
+		return tr.renderValue(s), false
 	}
 	if strings.Contains(ct, "json") {
 		if out, err := tr.jsonBodyWithTemplates(payload); err == nil {
-			return out
+			return out, true
 		}
 	}
-	return fmt.Sprintf("%v", tr.translateBodyExprs(payload))
+	return fmt.Sprintf("%v", tr.translateBodyExprs(payload)), false
 }
 
 // jsonBodyWithTemplates marshals the payload with expressions swapped
@@ -574,7 +578,24 @@ func (tr *translator) jsonBodyWithTemplates(payload any) (string, error) {
 	for i, repl := range repls {
 		out = strings.Replace(out, fmt.Sprintf("%q", fmt.Sprintf("%s%d__", base, i)), repl, 1)
 	}
-	return out, nil
+	// A literal '{' opening '{{' becomes the JSON escape \u007b: Hurl
+	// sends the text as is, so it no longer reads as a template, and the
+	// server decodes the same string.
+	return strings.ReplaceAll(out, base+"lbrace__", `\u007b`), nil
+}
+
+// markLiteralBraces replaces each '{' followed by another '{' with the
+// sentinel, before embedded expressions are translated into templates.
+func markLiteralBraces(s, sentinel string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '{' && i+1 < len(s) && s[i+1] == '{' {
+			b.WriteString(sentinel)
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func (tr *translator) swapBodyExprs(v any, base string, repls *[]string) any {
@@ -585,7 +606,7 @@ func (tr *translator) swapBodyExprs(v any, base string, repls *[]string) any {
 			// Not a whole-string expression: translate the spec's
 			// embedded {$expr} occurrences in place; the result stays
 			// a plain string.
-			out, _ := tr.translateEmbedded(t)
+			out, _ := tr.translateEmbedded(markLiteralBraces(t, base+"lbrace__"))
 			return out
 		}
 		repl := `"` + tpl + `"`
@@ -597,7 +618,7 @@ func (tr *translator) swapBodyExprs(v any, base string, repls *[]string) any {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, val := range t {
-			out[k] = tr.swapBodyExprs(val, base, repls)
+			out[markLiteralBraces(k, base+"lbrace__")] = tr.swapBodyExprs(val, base, repls)
 		}
 		return out
 	case []any:
