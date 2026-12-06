@@ -110,7 +110,8 @@ internal/
 ├── hurlgen/                 model.Workflow + oasresolver → .hurl e2e
 │                            tests ([Captures], [Asserts], {{baseUrl}})
 ├── k6gen/                   model.Workflow + oasresolver → .k6.js perf
-│                            tests (http.request, check, BASE_URL env)
+│                            tests (http.request, check, BASE_URL or
+│                            BASE_URL_<source> env)
 ├── theme/                   Theme registry, validation, WCAG audit
 │   └── themes/builtin.yml   Built-in light, dark, pb33f themes
 ├── renderer/                model + theme → standalone HTML
@@ -175,8 +176,10 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | HTTPS sources (opt-in `--allow-remote`) | ✅ done (#106) | `internal/oasresolver/remote.go` |
 | Test gen: e2e → Hurl (`test gen/run e2e`) | ✅ done (#21, merged) | `internal/hurlgen/` |
 | Test gen: perf → k6 (`test gen perf`) | ✅ done (#22, merged) | `internal/k6gen/` |
-| Success criteria → Hurl asserts / k6 checks, self-retry → polling | ✅ done (#132) | `internal/expr/condition.go`, `Step.SelfRetry` |
+| Success criteria → Hurl asserts / k6 checks (incl. `&&`, regex, jsonpath), self-retry → polling | ✅ done (#132, #148) | `internal/expr/condition.go`, `Step.SelfRetry` |
 | One base URL per OpenAPI source (multi-API workflows) | ✅ done (#128) | `oasresolver.WorkflowSources`, `hurlgen.BaseURLVars` |
+| Official Arazzo 1.1 schema for 1.1 documents | ✅ done (#150) | `internal/linter/schema.go` |
+| Credentials from OpenAPI `securitySchemes` in generated tests | ✅ done (#152) | `internal/oasresolver/security.go` |
 | AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); document resolution and message tests not yet | `internal/linter/`, `internal/renderer/` |
 | Test coverage | 🟡 ≥80 % on every package except `model` (~61 %, plain data types) | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
@@ -202,6 +205,8 @@ make vet                             # go vet ./...
 make lint                            # arazzo-maestro lint examples/*.arazzo.yaml
 make dist                            # render every example into dist/<example>/{light,dark,pb33f}/
 make css TAILWIND=<path>             # regenerate the embedded Tailwind CSS after a template changes its classes
+make site                            # build the documentation site (website/, needs Node) into website/dist/
+make landing-check                   # fail when docs lag behind the latest release or go.mod
 make hurl                            # generate Hurl e2e tests under examples/generated/e2e/hurl/
 make perf                            # generate k6 perf tests under examples/generated/perf/k6/
 make clean                           # rm -rf dist bin examples/generated

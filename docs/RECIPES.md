@@ -119,4 +119,6 @@ by `--rm`. On Linux the container runs as root unless `--user` is set,
 so files it writes on the host would otherwise be owned by root.
 
 The image is `FROM scratch` (~20 MB): no shell, no libc, no package
-manager. The binary is the entire userland.
+manager. The binary is the entire userland. It ships no CA certificates
+either: mount the host's (`-v /etc/ssl/certs:/etc/ssl/certs:ro`) before
+using `--allow-remote`.

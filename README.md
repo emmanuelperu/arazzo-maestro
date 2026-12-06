@@ -56,8 +56,8 @@
 ```text
 *.arazzo.yaml (Arazzo) ────┐                       ┌─►  lint   →  exit 0/1 + structured findings
                            ├──►  arazzo-maestro  ──┼─►  view   →  dist/*.html  (standalone)
-*-openapi.yaml / *-api.yaml ┤                       ├─►  test e2e  →  dist/e2e/hurl/<source>/*.hurl  (+ run / HTML report)
-themes.yml (opt.)        ──┘                       └─►  test perf →  dist/perf/k6/<source>/*.k6.js
+*-openapi.yaml / *-api.yaml ┤                       ├─►  test e2e  →  dist/e2e/hurl/<arazzo-name>/*.hurl  (+ run / HTML report)
+themes.yml (opt.)        ──┘                       └─►  test perf →  dist/perf/k6/<arazzo-name>/*.k6.js
 ```
 
 ## Why it exists
@@ -151,8 +151,8 @@ $ arazzo-maestro lint examples/shop.arazzo.yaml
 OK: examples/shop.arazzo.yaml, no issues found
 
 $ arazzo-maestro lint broken.yaml
-[error] arazzo: value does not match expected pattern '^1\\.[01]\\.\\d+(-.+)?$'
-[error] workflows[checkout].steps[create-order].operationId: operation "createOrder" not found in source "shop-api"
+[error] arazzo: value does not match expected pattern '^1\\.0\\.\\d+(-.+)?$'
+[error] workflows[happy-path-checkout].steps[list-catalog].operationId: operation "createOrder" not found in source "shop-api"
 Error: 2 issue(s) found
 ```
 
@@ -214,11 +214,10 @@ The short version:
   limitations, flagged in the generated file); `#/json-pointer`
   sub-access on `$steps` outputs IS translated in both generators
   (derived captures in Hurl, value navigation in k6), and `$inputs`
-  sub-access is translated in k6. The embedded schema is the official
-  **1.0**
-  one with the 1.1 structural additions (`$self`, the AsyncAPI step
-  fields, `in: querystring`, AsyncAPI sources, expression versions)
-  grafted on at load time, so 1.1 documents lint. AsyncAPI steps are
+  sub-access is translated in k6. Each document is linted against the
+  official schema of its version (1.0 or 1.1, both embedded), the 1.1
+  one with a few documented load-time overrides (see
+  [`SPEC_COMPLIANCE.md`](./docs/SPEC_COMPLIANCE.md#embedded-11-schema-overrides)). AsyncAPI steps are
   linted and rendered, but the AsyncAPI document is not resolved and no
   message is generated.
 
@@ -233,7 +232,7 @@ arazzo-maestro test gen perf <file> [flags]      Load / performance tests (k6)
 ```
 
 - **`e2e --format=hurl`** (default): one `.hurl` per workflow, every request prefixed with the `{{baseUrl}}` variable (one per OpenAPI source when a workflow calls several APIs) so the same file runs against staging, pre-prod or a local mock. `test run e2e` generates and executes them with [Hurl](https://hurl.dev), with an optional HTML report.
-- **`perf --format=k6`**: one k6 script per workflow; load profile and thresholds from `--vus` / `--duration` / `--threshold`, target from the `BASE_URL` env var.
+- **`perf --format=k6`**: one k6 script per workflow; load profile and thresholds from `--vus` / `--duration` / `--threshold`, target from the `BASE_URL` env var (`BASE_URL_<source>` when a workflow calls several OpenAPI sources).
 
 Parameters, outputs, success criteria and runtime expressions (including the embedded `{$expr}` form) are translated per format; unresolvable parts degrade to comments rather than guesses, and secrets stay out of the YAML (run-time inputs, captured outputs, self-provisioned data).
 
@@ -340,7 +339,7 @@ Ready-to-copy recipes for **CI** (GitHub Actions + Pages), a **pre-commit hook**
 
 ## Roadmap
 
-Core (parse, lint, render, themes, e2e + perf test generation, landscape and Mermaid `view` outputs) is shipped, as are opt-in HTTPS sources (`--allow-remote`) and the spec-compliance wave (components, workflow-level defaults and `dependsOn`, `operationPath`, criterion `context`/`type`, JSON-pointer sub-access). What's next: the OpenSSF `passing` badge, binary-size shrink, nested workflow execution, SVG/PNG export. Full checklist of done and planned items in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
+Core (parse, lint, render, themes, e2e + perf test generation, landscape and Mermaid `view` outputs) is shipped, as are opt-in HTTPS sources (`--allow-remote`) and the spec-compliance wave (components, workflow-level defaults and `dependsOn`, `operationPath`, criterion `context`/`type`, JSON-pointer sub-access). What's next: the OpenSSF `passing` badge, binary-size shrink, nested workflow execution, PNG/WebP export. Full checklist of done and planned items in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
 
 ## Documentation
 
@@ -370,7 +369,7 @@ Published at [arazzo-maestro.dev/docs](https://arazzo-maestro.dev/docs/).
 | Binary size (`-s -w -trimpath`) | ~20 MB |
 | Docker image (`FROM scratch`) | ~20 MB |
 | Direct dependencies | 4 (`cobra`, `yaml.v3`, `jsonschema`, `libopenapi`) |
-| Lines of Go (excl. tests) | ~7,000 |
+| Lines of Go (excl. tests) | ~7,800 |
 | Test coverage | parser 86 %, linter 88 %, oasresolver 88 %, hurlgen 97 %, k6gen 98 %, expr 90 %, payload 86 %, mermaidgen 92 %, theme 86 %, renderer 82 %, cmd 83 % |
 | Built-in themes WCAG AA conformance | 100 % on critical pairs (11/11, incl. `jsonRuntime` on `jsonBg`) |
 
