@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
+	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
 	"github.com/emmanuelperu/arazzo-maestro/internal/parser"
 	"github.com/emmanuelperu/arazzo-maestro/internal/theme"
 )
@@ -134,7 +135,7 @@ func TestRenderWorkflowContainsExpectedSections(t *testing.T) {
 	var html string
 	for _, w := range doc.Workflows {
 		if w.WorkflowID == "happy-path-checkout" {
-			h, err := RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait)
+			h, err := RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait, nil)
 			if err != nil {
 				t.Fatalf("RenderWorkflow: %v", err)
 			}
@@ -214,7 +215,7 @@ func TestRenderWorkflowShowsRetryLoopWhenStepIDOmitted(t *testing.T) {
 			}},
 		}},
 	}
-	html, err := RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait)
+	html, err := RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -238,7 +239,7 @@ func TestRenderWorkflowShowsRetryAction(t *testing.T) {
 	var html string
 	for _, w := range doc.Workflows {
 		if w.WorkflowID == "payment-refused-path" {
-			html, err = RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait)
+			html, err = RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait, nil)
 			if err != nil {
 				t.Fatalf("RenderWorkflow: %v", err)
 			}
@@ -272,7 +273,7 @@ func TestRenderWorkflowShowsRetryAction(t *testing.T) {
 // return as template.CSS; this test guards against the regression.
 func TestRenderWorkflowFontStackNotEscaped(t *testing.T) {
 	doc, _ := parser.ParseFile(examplesShopYAML(t))
-	html, err := RenderWorkflow(doc.Workflows[0], loadTheme(t, "light"), LayoutPortrait)
+	html, err := RenderWorkflow(doc.Workflows[0], loadTheme(t, "light"), LayoutPortrait, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +291,7 @@ func TestRenderWorkflowDarkThemeInjectsDarkColors(t *testing.T) {
 		t.Fatalf("ParseFile: %v", err)
 	}
 	dark := loadTheme(t, "dark")
-	html, err := RenderWorkflow(doc.Workflows[0], dark, LayoutPortrait)
+	html, err := RenderWorkflow(doc.Workflows[0], dark, LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -306,7 +307,7 @@ func TestRenderWorkflowDarkThemeInjectsDarkColors(t *testing.T) {
 
 func TestRenderWorkflowNilThemeFallsBackToLight(t *testing.T) {
 	doc, _ := parser.ParseFile(examplesShopYAML(t))
-	html, err := RenderWorkflow(doc.Workflows[0], nil, LayoutPortrait)
+	html, err := RenderWorkflow(doc.Workflows[0], nil, LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow(nil): %v", err)
 	}
@@ -322,7 +323,7 @@ func TestRenderWorkflowLandscapeTogglesLayoutClass(t *testing.T) {
 	}
 	wf := doc.Workflows[0]
 
-	portrait, err := RenderWorkflow(wf, loadTheme(t, "light"), LayoutPortrait)
+	portrait, err := RenderWorkflow(wf, loadTheme(t, "light"), LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow(portrait): %v", err)
 	}
@@ -332,7 +333,7 @@ func TestRenderWorkflowLandscapeTogglesLayoutClass(t *testing.T) {
 		t.Errorf("portrait output must not carry the landscape body class")
 	}
 
-	landscape, err := RenderWorkflow(wf, loadTheme(t, "light"), LayoutLandscape)
+	landscape, err := RenderWorkflow(wf, loadTheme(t, "light"), LayoutLandscape, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow(landscape): %v", err)
 	}
@@ -350,7 +351,7 @@ func TestWriteWorkflowWritesFile(t *testing.T) {
 		t.Fatalf("ParseFile: %v", err)
 	}
 	tmp := t.TempDir()
-	path, err := WriteWorkflow(doc.Workflows[0], tmp, loadTheme(t, "light"), LayoutPortrait)
+	path, err := WriteWorkflow(doc.Workflows[0], tmp, loadTheme(t, "light"), LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("WriteWorkflow: %v", err)
 	}
@@ -417,7 +418,7 @@ func TestRenderWorkflowShowsRequestBodyReplacements(t *testing.T) {
 			},
 		}},
 	}
-	html, err := RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait)
+	html, err := RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -436,14 +437,14 @@ func TestRenderWorkflowShowsOperationPathTarget(t *testing.T) {
 			{StepID: "opaque", OperationPath: "not-the-spec-form"},
 		},
 	}
-	html, err := RenderWorkflow(wf, nil, LayoutPortrait)
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
 	// A canonical reference is decoded to method + path; anything else is
 	// shown raw so the reader still sees what the document declares.
-	if !strings.Contains(html, "GET /pet/findByStatus") {
-		t.Error("expected the decoded operationPath target")
+	if !strings.Contains(html, `<span class="step-http-method">GET</span>/pet/findByStatus`) {
+		t.Error("expected the decoded operationPath target as the step's HTTP line")
 	}
 	if !strings.Contains(html, "not-the-spec-form") {
 		t.Error("expected the raw operationPath fallback")
@@ -461,7 +462,7 @@ func TestRenderWorkflowTagsWorkflowSteps(t *testing.T) {
 			{StepID: "external", WorkflowID: "$sourceDescriptions.other.cleanup"},
 		},
 	}
-	html, err := RenderWorkflow(wf, nil, LayoutPortrait)
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -492,7 +493,7 @@ func TestRenderWorkflowShowsAsyncSteps(t *testing.T) {
 			{StepID: "opaque", ChannelPath: "not-the-spec-form"},
 		},
 	}
-	html, err := RenderWorkflow(wf, nil, LayoutPortrait)
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -524,7 +525,7 @@ func TestRenderWorkflowShowsComponentParameters(t *testing.T) {
 			OnSuccess: []model.SuccessAction{{Reference: "$components.successActions.ghost"}},
 		}},
 	}
-	html, err := RenderWorkflow(wf, nil, LayoutPortrait)
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -560,7 +561,7 @@ func TestRenderWorkflowShowsDependsOnAndInheritedBadges(t *testing.T) {
 			},
 		}},
 	}
-	html, err := RenderWorkflow(wf, nil, LayoutPortrait)
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -597,7 +598,7 @@ func TestRenderWorkflowShowsCriterionTypeAndRequiredInputs(t *testing.T) {
 			},
 		}},
 	}
-	html, err := RenderWorkflow(wf, nil, LayoutPortrait)
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -622,7 +623,7 @@ func TestRenderWorkflowDoesNotFabricateContentType(t *testing.T) {
 			RequestBody: &model.RequestBody{Payload: map[string]any{"a": 1}},
 		}},
 	}
-	html, err := RenderWorkflow(wf, loadTheme(t, "light"), LayoutPortrait)
+	html, err := RenderWorkflow(wf, loadTheme(t, "light"), LayoutPortrait, nil)
 	if err != nil {
 		t.Fatalf("RenderWorkflow: %v", err)
 	}
@@ -634,5 +635,50 @@ func TestRenderWorkflowDoesNotFabricateContentType(t *testing.T) {
 	}
 	if !strings.Contains(html, "content type per the operation") {
 		t.Errorf("missing honest omitted-contentType label")
+	}
+}
+
+func TestRenderWorkflowShowsResolvedHTTPCall(t *testing.T) {
+	spec := filepath.Join(t.TempDir(), "shop.yaml")
+	if err := os.WriteFile(spec, []byte(`
+openapi: "3.1.0"
+info: { title: Shop, version: "1.0.0" }
+paths:
+  /orders/{orderId}/payment:
+    post: { operationId: processPayment, responses: { "200": { description: ok } } }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src, err := oasresolver.Load(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "pay", OperationID: "processPayment"},
+		{StepID: "ghost", OperationID: "missing"},
+		{StepID: "nested", WorkflowID: "other"},
+	}}
+
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, map[string]*oasresolver.Source{"shop": src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, `<p class="step-http"><span class="step-http-method">POST</span>/orders/{orderId}/payment</p>`) {
+		t.Error("expected the resolved HTTP call of the operationId step")
+	}
+	if got := strings.Count(html, `<p class="step-http">`); got != 1 {
+		t.Errorf("only the resolvable step gets an HTTP line, got %d", got)
+	}
+	if !strings.Contains(html, "source <b>shop</b> · 3 steps") {
+		t.Error("expected the header facts naming the loaded source")
+	}
+
+	// Without sources an operationId cannot be resolved: no HTTP line.
+	html, err = RenderWorkflow(wf, nil, LayoutPortrait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(html, `<p class="step-http">`) || !strings.Contains(html, "3 steps") {
+		t.Error("without sources: no HTTP line, step count still shown")
 	}
 }

@@ -12,6 +12,77 @@
 # hot pink and electric blue on near-black, monospace, square. WCAG AA.
 
 themes:
+  # The product's own themes, matched to the landing page (docs/index.html):
+  # its night-blue page, its thread colours (teal lint, violet view, yellow
+  # core) and its linen tapestries. maestro is the default.
+  - name: maestro
+    font: sans
+    shape: rounded
+    colors:
+      bg: "#0c1226"             # landing page night blue
+      bgGrid: "#141c3a"         # faint grid, one step above bg
+      text: "#eef1fb"           # landing text (>= 16:1 on bg)
+      textMuted: "#a6b0cc"      # landing muted (>= 8:1 on bg)
+      heading: "#ffffff"
+      cardBg: "#121a36"         # landing raised surface
+      cardBorder: "#263259"     # landing hairline
+      cardHeaderBg: "#121a36"
+      runtime: "#fde047"        # landing core yellow (>= 13:1 on cards)
+      apiLink: "#60a5fa"        # landing e2e blue (>= 6:1 on cards)
+      startBg: "#121a36"
+      startBorder: "#2dd4bf"    # landing lint teal
+      startText: "#2dd4bf"
+      startMuted: "#c9d0e6"
+      endBg: "#efe5cf"          # landing linen tapestry
+      endBorder: "#efe5cf"
+      endText: "#1b2340"        # tapestry ink (>= 12:1 on linen)
+      endMuted: "#4a4234"       # tapestry ink-2 (>= 7:1 on linen)
+      jsonBg: "#080c1b"         # landing terminal
+      jsonText: "#eef1fb"
+      jsonRuntime: "#fde047"
+      successBg: "#121a36"
+      successBorder: "#2dd4bf"  # criteria check, lint teal
+      successText: "#2dd4bf"
+      rail: "#a78bfa"           # landing view violet: the renderer's thread
+      badgeBg: "#121a36"
+      badgeBorder: "#a78bfa"
+      badgeText: "#c4b5fd"
+      footer: "#a6b0cc"
+
+  - name: maestro-linen
+    font: sans
+    shape: rounded
+    colors:
+      bg: "#efe5cf"             # landing linen tapestry
+      bgGrid: "#e5d9bd"
+      text: "#1b2340"           # tapestry ink (>= 12:1 on linen)
+      textMuted: "#4a4234"      # tapestry ink-2 (>= 7:1 on linen)
+      heading: "#10162b"
+      cardBg: "#fbf5e8"         # tapestry node fill
+      cardBorder: "#b9a77d"
+      cardHeaderBg: "#fbf5e8"
+      runtime: "#a3360a"        # dark orange thread (>= 6:1 on cards)
+      apiLink: "#1d4ed8"        # dark blue thread
+      startBg: "#fbf5e8"
+      startBorder: "#0b6b62"    # dark teal thread
+      startText: "#0b6b62"
+      startMuted: "#4a4234"
+      endBg: "#0c1226"          # landing night blue
+      endBorder: "#0c1226"
+      endText: "#eef1fb"
+      endMuted: "#a6b0cc"
+      jsonBg: "#121a36"
+      jsonText: "#eef1fb"
+      jsonRuntime: "#fde047"
+      successBg: "#fbf5e8"
+      successBorder: "#0b6b62"
+      successText: "#0b6b62"
+      rail: "#5b21b6"           # dark violet thread
+      badgeBg: "#fbf5e8"
+      badgeBorder: "#5b21b6"
+      badgeText: "#5b21b6"
+      footer: "#4a4234"
+
   - name: light
     font: sans
     shape: rounded

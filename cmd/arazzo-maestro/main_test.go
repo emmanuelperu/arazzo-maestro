@@ -228,8 +228,8 @@ func TestListThemes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--list-themes failed: %v", err)
 	}
-	if !strings.Contains(out, "light (default)") {
-		t.Errorf("expected 'light (default)' in output, got %q", out)
+	if !strings.Contains(out, "maestro (default)") {
+		t.Errorf("expected 'maestro (default)' in output, got %q", out)
 	}
 	if !strings.Contains(out, "dark") {
 		t.Errorf("expected 'dark' in output, got %q", out)
