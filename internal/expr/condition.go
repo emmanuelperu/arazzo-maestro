@@ -66,6 +66,54 @@ func ParseCondition(cond string) (Condition, bool) {
 	return c, true
 }
 
+// ParseConjunction recognises one simple condition or several joined by
+// a top-level &&, each operand following ParseCondition. A criterion is
+// either fully parsed or rejected, so callers never assert half of it.
+func ParseConjunction(cond string) ([]Condition, bool) {
+	parts := splitAnd(cond)
+	out := make([]Condition, 0, len(parts))
+	for _, p := range parts {
+		c, ok := ParseCondition(p)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, c)
+	}
+	return out, true
+}
+
+// splitAnd splits on && outside single- or double-quoted literals. A
+// doubled single quote toggles twice, so escaped quotes need no special case.
+func splitAnd(s string) []string {
+	var parts []string
+	var quote byte
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch ch := s[i]; {
+		case quote != 0:
+			if ch == quote {
+				quote = 0
+			}
+		case ch == '\'' || ch == '"':
+			quote = ch
+		case ch == '&' && i+1 < len(s) && s[i+1] == '&':
+			parts = append(parts, s[start:i])
+			start = i + 2
+			i++
+		}
+	}
+	return append(parts, s[start:])
+}
+
+// ParseSubject recognises a criterion context ($statusCode,
+// $response.body[#/pointer] or $response.header.<name>) and returns it
+// as a Condition with only the subject fields set.
+func ParseSubject(s string) (Condition, bool) {
+	var c Condition
+	ok := parseSubject(strings.TrimSpace(s), &c)
+	return c, ok
+}
+
 func parseSubject(s string, c *Condition) bool {
 	switch e := Parse(s); {
 	case e.Kind == KindStatusCode:

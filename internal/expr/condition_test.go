@@ -44,3 +44,57 @@ func TestParseCondition(t *testing.T) {
 		})
 	}
 }
+
+func TestParseConjunction(t *testing.T) {
+	status200 := Condition{Subject: SubjectStatus, Op: "==", Kind: LiteralNumber, Value: "200"}
+	tests := []struct {
+		in   string
+		want []Condition
+	}{
+		{"$statusCode == 200", []Condition{status200}},
+		{"$statusCode == 200 && $response.body != null", []Condition{status200, {Subject: SubjectBody, Op: "!=", Kind: LiteralNull, Value: "null"}}},
+		{"$response.body#/a == 'x && y'&&$statusCode == 200", []Condition{{Subject: SubjectBody, Pointer: "a", Op: "==", Kind: LiteralString, Value: "x && y"}, status200}},
+		{"$response.body#/a == 'it''s && ok' && $statusCode == 200", []Condition{{Subject: SubjectBody, Pointer: "a", Op: "==", Kind: LiteralString, Value: "it's && ok"}, status200}},
+
+		{"$statusCode == 200 || $statusCode == 201", nil},
+		{"$statusCode == 200 && ($response.body != null)", nil},
+		{"$statusCode == 200 && !$response.body", nil},
+		{"$statusCode == 200 &&", nil},
+		{"$statusCode == 200 && $response.body#/id == $inputs.id", nil},
+		{"", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, ok := ParseConjunction(tt.in)
+			if ok != (tt.want != nil) || len(got) != len(tt.want) {
+				t.Fatalf("ParseConjunction(%q) = %+v, %v; want %+v", tt.in, got, ok, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Errorf("operand %d = %+v; want %+v", i, got[i], tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestParseSubject(t *testing.T) {
+	tests := []struct {
+		in   string
+		want Condition
+		ok   bool
+	}{
+		{"$statusCode", Condition{Subject: SubjectStatus}, true},
+		{" $response.body ", Condition{Subject: SubjectBody}, true},
+		{"$response.body#/a/0", Condition{Subject: SubjectBody, Pointer: "a/0"}, true},
+		{"$response.header.Content-Type", Condition{Subject: SubjectHeader, HeaderName: "Content-Type"}, true},
+		{"$inputs.x", Condition{}, false},
+		{"$response.header.", Condition{}, false},
+	}
+	for _, tt := range tests {
+		got, ok := ParseSubject(tt.in)
+		if ok != tt.ok || got != tt.want {
+			t.Errorf("ParseSubject(%q) = %+v, %v; want %+v, %v", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}

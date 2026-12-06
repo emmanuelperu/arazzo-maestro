@@ -8,8 +8,10 @@
 //	step.successCriteria      -> the status line and [Asserts]
 //	                             (simple conditions on $statusCode,
 //	                             $response.body and $response.header
-//	                             against a literal; anything else stays
-//	                             a `# not checked:` comment)
+//	                             against a literal, joined by &&;
+//	                             regex and RFC 9535 jsonpath criteria;
+//	                             anything else stays a `# not checked:`
+//	                             comment)
 //	parameters in=header      -> header lines
 //	parameters in=query       -> [QueryStringParams]
 //	parameters in=path        -> substituted into the request URL
@@ -655,27 +657,27 @@ func (tr *translator) translateBodyExprs(v any) any {
 
 // writeResponse emits the status line and the [Asserts] block. A single
 // `$statusCode == N` criterion becomes the `HTTP N` status line; every
-// other translatable criterion becomes an assert, and the rest stay
-// `# not checked:` comments so a partial translation is visible.
+// other translatable criterion becomes one or more asserts, and the rest
+// stay `# not checked:` comments so a partial translation is visible.
 func writeResponse(b *strings.Builder, crits []model.SuccessCriterion) {
 	status := "*"
 	var lines []string
 	statusEq := 0
 	for _, c := range crits {
-		if cond, ok := translatable(c); ok && cond.Subject == expr.SubjectStatus && cond.Op == "==" {
+		if _, ok := statusEquality(c); ok {
 			statusEq++
 		}
 	}
 	for _, c := range crits {
-		cond, ok := translatable(c)
-		switch {
-		case !ok:
-			lines = append(lines, "# not checked: "+c.Describe())
-		case statusEq == 1 && cond.Subject == expr.SubjectStatus && cond.Op == "==":
-			status = cond.Value
-		default:
-			lines = append(lines, hurlAssert(cond))
+		if code, ok := statusEquality(c); ok && statusEq == 1 {
+			status = code
+			continue
 		}
+		asserts, ok := criterionAsserts(c)
+		if !ok {
+			asserts = []string{"# not checked: " + c.Describe()}
+		}
+		lines = append(lines, asserts...)
 	}
 	fmt.Fprintf(b, "\nHTTP %s\n", status)
 	if len(lines) == 0 {
@@ -698,7 +700,7 @@ func writeRetry(b *strings.Builder, s model.Step) {
 	}
 	checked := false
 	for _, c := range s.SuccessCriteria {
-		if _, ok := translatable(c); ok {
+		if _, ok := criterionAsserts(c); ok {
 			checked = true
 		}
 	}
@@ -716,29 +718,132 @@ func writeRetry(b *strings.Builder, s model.Step) {
 	fmt.Fprintf(b, "[Options]\nretry: %d\nretry-interval: %d\n", limit, int(math.Round(a.RetryAfter*1000)))
 }
 
-// translatable parses a criterion and reports whether it maps to a Hurl
-// assert: simple type only, and Hurl literals have no exponent form and
-// no ordering on strings, booleans or null.
-func translatable(c model.SuccessCriterion) (expr.Condition, bool) {
+// statusEquality reports the code of a criterion that is exactly one
+// `$statusCode == N`, the form Hurl expresses as the status line.
+func statusEquality(c model.SuccessCriterion) (string, bool) {
 	if !c.IsSimple() {
-		return expr.Condition{}, false
+		return "", false
 	}
 	cond, ok := expr.ParseCondition(c.Condition)
-	if !ok {
-		return expr.Condition{}, false
+	if !ok || cond.Subject != expr.SubjectStatus || cond.Op != "==" || !translatable(cond) {
+		return "", false
 	}
+	return cond.Value, true
+}
+
+// criterionAsserts translates a criterion into the Hurl assert lines that
+// together check it, or ok=false when any part of it has no faithful
+// Hurl form, so a criterion is never half-checked.
+func criterionAsserts(c model.SuccessCriterion) ([]string, bool) {
+	switch {
+	case c.IsSimple():
+		conds, ok := expr.ParseConjunction(c.Condition)
+		if !ok {
+			return nil, false
+		}
+		lines := make([]string, len(conds))
+		for i, cond := range conds {
+			if !translatable(cond) {
+				return nil, false
+			}
+			lines[i] = hurlAssert(cond)
+		}
+		return lines, true
+	case c.Type == "regex":
+		return regexAsserts(c)
+	case c.Type == "jsonpath":
+		return jsonpathAssert(c)
+	}
+	return nil, false
+}
+
+// translatable reports whether a simple condition maps to a Hurl assert:
+// Hurl literals have no exponent form and no ordering on strings,
+// booleans or null.
+func translatable(cond expr.Condition) bool {
 	ordering := cond.Op != "==" && cond.Op != "!="
 	switch {
 	case cond.Kind == expr.LiteralNumber && strings.ContainsAny(cond.Value, "eE"):
-		return expr.Condition{}, false
+		return false
 	case ordering && cond.Kind != expr.LiteralNumber:
-		return expr.Condition{}, false
-	case cond.Subject == expr.SubjectBody:
-		if _, ok := jsonPointerToJSONPath(cond.Pointer); cond.Pointer != "" && !ok {
-			return expr.Condition{}, false
+		return false
+	case cond.Subject == expr.SubjectBody && cond.Pointer != "":
+		_, ok := jsonPointerToJSONPath(cond.Pointer)
+		return ok
+	}
+	return true
+}
+
+// regexAsserts checks a regex criterion with Hurl's unanchored `matches`,
+// as the spec applies the pattern to the context value. Hurl uses the
+// Rust regex syntax, which like Go's RE2 has no lookaround or
+// backreference, so a pattern Go cannot compile stays a comment instead
+// of failing the run with a parse error. Embedded {$...} expressions are
+// left untranslated: Hurl does not template inside a regex literal.
+func regexAsserts(c model.SuccessCriterion) ([]string, bool) {
+	if strings.Contains(c.Condition, "{$") {
+		return nil, false
+	}
+	if _, err := regexp.Compile(c.Condition); err != nil {
+		return nil, false
+	}
+	subj, ok := expr.ParseSubject(c.Context)
+	if !ok {
+		return nil, false
+	}
+	re := "/" + escapeRegexSlashes(c.Condition) + "/"
+	switch {
+	case subj.Subject == expr.SubjectStatus:
+		return []string{"status toString matches " + re}, true
+	case subj.Subject == expr.SubjectHeader:
+		return []string{fmt.Sprintf("header %q matches %s", subj.HeaderName, re)}, true
+	case subj.Pointer == "":
+		return []string{"body matches " + re}, true
+	}
+	path, ok := jsonPointerToJSONPath(subj.Pointer)
+	if !ok {
+		return nil, false
+	}
+	// toString renders null as "null", but the spec fails a null context,
+	// hence the explicit guard.
+	return []string{
+		fmt.Sprintf("jsonpath %q != null", path),
+		fmt.Sprintf("jsonpath %q toString matches %s", path, re),
+	}, true
+}
+
+// jsonpathAssert checks a jsonpath criterion with `exists`, which passes
+// on a non-empty nodelist (a node holding null or false included) and
+// fails on an empty one, the spec's truthiness rule. Hurl implements
+// RFC 9535, so other JSONPath variants stay comments, and only the whole
+// response body is a context Hurl can query.
+func jsonpathAssert(c model.SuccessCriterion) ([]string, bool) {
+	if c.TypeVersion != "" && c.TypeVersion != "rfc9535" {
+		return nil, false
+	}
+	query := strings.TrimSpace(c.Condition)
+	if strings.TrimSpace(c.Context) != "$response.body" || !strings.HasPrefix(query, "$") || strings.Contains(query, "{$") {
+		return nil, false
+	}
+	return []string{fmt.Sprintf("jsonpath %q exists", query)}, true
+}
+
+// escapeRegexSlashes escapes the unescaped slashes of a pattern so it
+// fits a Hurl /.../ regex literal.
+func escapeRegexSlashes(p string) string {
+	var b strings.Builder
+	for i := 0; i < len(p); i++ {
+		switch {
+		case p[i] == '\\' && i+1 < len(p):
+			b.WriteString(p[i : i+2])
+			i++
+		case p[i] == '/':
+			b.WriteString(`\/`)
+		default:
+			b.WriteByte(p[i])
 		}
 	}
-	return cond, true
+	return b.String()
 }
 
 // hurlAssert renders a translatable condition as one assert line. Strings
@@ -783,7 +888,7 @@ func criteriaCounts(steps []model.Step) (checked, total int) {
 		}
 		for _, c := range s.SuccessCriteria {
 			total++
-			if _, ok := translatable(c); ok {
+			if _, ok := criterionAsserts(c); ok {
 				checked++
 			}
 		}

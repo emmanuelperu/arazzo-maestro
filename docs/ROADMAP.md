@@ -28,6 +28,7 @@
 - [x] `onFailure: retry` on the step itself becomes polling: Hurl `[Options] retry` / `retry-interval`, a k6 loop that checks only the last attempt ([#132](https://github.com/emmanuelperu/arazzo-maestro/issues/132), part 2)
 - [x] Official Arazzo 1.1 JSON Schema embedded next to the 1.0 one and picked by version, with documented overrides for upstream schema gaps ([#112](https://github.com/emmanuelperu/arazzo-maestro/issues/112))
 - [x] Hurl generation: literal `{{` in a JSON request body is escaped as `\u007b{`, so it no longer collides with Hurl templating; other bodies keep a warning comment ([#33](https://github.com/emmanuelperu/arazzo-maestro/issues/33))
+- [x] Compound and typed success criteria checked: top-level `&&`, `regex` (Hurl and k6) and RFC 9535 `jsonpath` (Hurl) ([#147](https://github.com/emmanuelperu/arazzo-maestro/issues/147))
 - [x] One base URL per OpenAPI source for multi-API workflows: `{{baseUrl_<source>}}` / `BASE_URL_<source>`, repeatable `--base-url <source>=<url>`, a two-host example `travel.arazzo.yaml` ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128))
 
 ## Planned

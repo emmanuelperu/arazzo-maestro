@@ -61,8 +61,11 @@ Simple conditions comparing the response with a literal become real checks, in H
 | `$response.body#/total > 0` | `jsonpath "$.total" toFloat > 0` | `asNumber(bodyAt(r, "total")) > 0` |
 | `$response.body#/paid == true`, `... != null` | `jsonpath "$.paid" == true` | `bodyAt(r, "paid") === true` |
 | `$response.header.X-Id == 'a'` | `header "X-Id" matches /(?i)^a$/` | `sameText(headerOf(r, "X-Id"), "a")` |
+| `$statusCode == 200 && $response.body#/page == 0` | one assert per operand | `r.status === 200 && bodyAt(r, "page") === 0` |
+| `type: regex`, `context: $response.header.X-Id`, `^a\d+$` | `header "X-Id" matches /^a\d+$/` | `matchesRe(headerOf(r, "X-Id"), "^a\\d+$")` |
+| `type: jsonpath`, `context: $response.body`, `$.items[?@.price > 0]` | `jsonpath "$.items[?@.price > 0]" exists` | not checked (k6 has no JSONPath evaluator) |
 
-String comparisons are case-insensitive and numeric strings are coerced for ordering operators, as the Arazzo spec requires. String literals use single quotes (`'OK'`, `''` escapes a quote); double quotes are tolerated. Anything else (`&&`, `||`, grouping, an expression on the right-hand side, a typed `regex`/`jsonpath`/`xpath` criterion, an exponent literal in Hurl) stays a `not checked:` comment, and each generated file's header says how many criteria are checked, so a partial translation is visible.
+String comparisons are case-insensitive and numeric strings are coerced for ordering operators, as the Arazzo spec requires. String literals use single quotes (`'OK'`, `''` escapes a quote); double quotes are tolerated. A regex applies unanchored to its context (`$statusCode`, `$response.body[#/ptr]` or `$response.header.<name>`) and fails on a null or missing value; a pattern the target engine would read differently (lookaround in Hurl, inline flags, named groups or `\p` in k6) is left alone. A jsonpath criterion passes when its RFC 9535 query on the response body returns at least one node. Anything else (`||`, `!`, grouping, an expression on the right-hand side, embedded `{$...}` in a typed condition, `xpath`, an exponent literal in Hurl) stays a `not checked:` comment, and a criterion is translated whole or not at all. Each generated file's header says how many criteria are checked, so a partial translation is visible.
 
 ### Retry: polling a step
 
