@@ -39,6 +39,22 @@ function wrapTables(markdown) {
   return out.join('\n');
 }
 
+// The first prose paragraph, as plain text, becomes the page description
+// (meta description and social previews).
+function describe(markdown) {
+  const paragraph = markdown
+    .split(/\n\s*\n/)
+    .find((block) => /^[A-Za-z`*\[]/.test(block.trim()) && !block.trim().startsWith('```'));
+  if (!paragraph) return '';
+  const text = paragraph
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[`*]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/:$/, '.');
+  return text.length <= 160 ? text : `${text.slice(0, text.lastIndexOf(' ', 157))}...`;
+}
+
 for (const [source, slug] of Object.entries(guides)) {
   const markdown = await readFile(new URL(`../../docs/${source}`, import.meta.url), 'utf8');
   const heading = markdown.match(/^# (.+)\n/m);
@@ -51,6 +67,7 @@ for (const [source, slug] of Object.entries(guides)) {
       if (!guides[file]) throw new Error(`docs/${source}: link to ${file}, which is not published`);
       return `](../${guides[file]}/${anchor})`;
     });
-  const page = `---\ntitle: ${JSON.stringify(heading[1])}\n---\n${wrapTables(body)}`;
+  const description = describe(body);
+  const page = `---\ntitle: ${JSON.stringify(heading[1])}\ndescription: ${JSON.stringify(description)}\n---\n${wrapTables(body)}`;
   await writeFile(new URL(`../src/content/docs/${slug}.md`, import.meta.url), page);
 }

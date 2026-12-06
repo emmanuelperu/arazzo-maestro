@@ -23,6 +23,7 @@ on:
       - "docs/index.html"
       - "docs/screenshots/**"
       - "docs/og-image.png"
+      - "docs/favicon.svg"
       - "docs/*.md"
       - "website/**"
       - ".github/workflows/pages.yml"
@@ -93,7 +94,10 @@ jobs:
           cp docs/index.html _site/index.html
           cp -r docs/screenshots _site/screenshots
           cp docs/og-image.png _site/og-image.png
+          cp docs/favicon.svg _site/favicon.svg
           cp -r website/dist _site/docs
+          # GitHub Pages serves the site-root 404.html for any missing path.
+          cp website/dist/404.html _site/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
