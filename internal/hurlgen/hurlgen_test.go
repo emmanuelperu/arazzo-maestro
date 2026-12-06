@@ -821,7 +821,9 @@ func TestGenerateTranslatesSuccessCriteriaToAsserts(t *testing.T) {
 		{name: "boolean", crits: []string{"$response.body#/paid == true"}, asserts: []string{`jsonpath "$.paid" == true`}},
 		{name: "whole body null", crits: []string{"$response.body != null"}, asserts: []string{`jsonpath "$" != null`}},
 		{name: "header", crits: []string{"$response.header.Content-Type == 'application/json'"}, asserts: []string{`header "Content-Type" matches /(?i)^application\/json$/`}},
-		{name: "compound stays a comment", crits: []string{"$statusCode == 200 && $response.body != null"}, unchecked: []string{"# not checked: $statusCode == 200 && $response.body != null"}},
+		{name: "conjunction becomes one assert per operand", crits: []string{"$statusCode == 200 && $response.body#/status == 'OK'"}, asserts: []string{"status == 200", `jsonpath "$.status" matches /(?i)^OK$/`}},
+		{name: "disjunction stays a comment", crits: []string{"$statusCode == 200 || $statusCode == 201"}, unchecked: []string{"# not checked: $statusCode == 200 || $statusCode == 201"}},
+		{name: "conjunction with an untranslatable operand stays whole", crits: []string{"$statusCode == 200 && $response.body#/s > 'a'"}, unchecked: []string{"# not checked: $statusCode == 200 && $response.body#/s > 'a'"}},
 		{name: "array literal stays a comment", crits: []string{"$response.body#/items != []"}, unchecked: []string{"# not checked: $response.body#/items != []"}},
 		{name: "exponent stays a comment", crits: []string{"$response.body#/n > 1e3"}, unchecked: []string{"# not checked: $response.body#/n > 1e3"}},
 		{name: "string ordering stays a comment", crits: []string{"$response.body#/s > 'a'"}, unchecked: []string{"# not checked: $response.body#/s > 'a'"}},
@@ -1219,6 +1221,40 @@ func TestGenerateEmitsInheritedWorkflowParameters(t *testing.T) {
 	assertContains(t, out, "X-Api-Key: k-1")
 }
 
+func TestGenerateTranslatesTypedCriteria(t *testing.T) {
+	tests := []struct {
+		name string
+		crit model.SuccessCriterion
+		want []string // asserts; nil means the criterion stays a comment
+	}{
+		{name: "regex on status", crit: model.SuccessCriterion{Condition: `^2\d{2}$`, Context: "$statusCode", Type: "regex"}, want: []string{`status toString matches /^2\d{2}$/`}},
+		{name: "regex on header", crit: model.SuccessCriterion{Condition: "json", Context: "$response.header.Content-Type", Type: "regex"}, want: []string{`header "Content-Type" matches /json/`}},
+		{name: "regex on whole body escapes slashes", crit: model.SuccessCriterion{Condition: `a/b\/c`, Context: "$response.body", Type: "regex"}, want: []string{`body matches /a\/b\/c/`}},
+		{name: "regex on body pointer guards null", crit: model.SuccessCriterion{Condition: "^ok$", Context: "$response.body#/status", Type: "regex"}, want: []string{`jsonpath "$.status" != null`, `jsonpath "$.status" toString matches /^ok$/`}},
+		{name: "regex lookahead stays a comment", crit: model.SuccessCriterion{Condition: "^(?=a)", Context: "$response.body", Type: "regex"}},
+		{name: "regex embedded expression stays a comment", crit: model.SuccessCriterion{Condition: "^({$inputs.p})$", Context: "$response.body", Type: "regex"}},
+		{name: "regex unknown context stays a comment", crit: model.SuccessCriterion{Condition: "x", Context: "$inputs.p", Type: "regex"}},
+		{name: "jsonpath", crit: model.SuccessCriterion{Condition: "$.pets[?@.price > 0]", Context: "$response.body", Type: "jsonpath"}, want: []string{`jsonpath "$.pets[?@.price > 0]" exists`}},
+		{name: "jsonpath rfc9535", crit: model.SuccessCriterion{Condition: "$.pets[*]", Context: "$response.body", Type: "jsonpath", TypeVersion: "rfc9535"}, want: []string{`jsonpath "$.pets[*]" exists`}},
+		{name: "jsonpath goessner stays a comment", crit: model.SuccessCriterion{Condition: "$.pets[0]", Context: "$response.body", Type: "jsonpath", TypeVersion: "draft-goessner-dispatch-jsonpath-00"}},
+		{name: "jsonpath on a pointer context stays a comment", crit: model.SuccessCriterion{Condition: "$[0]", Context: "$response.body#/pets", Type: "jsonpath"}},
+		{name: "xpath stays a comment", crit: model.SuccessCriterion{Condition: "/root", Context: "$response.body", Type: "xpath"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "list", OperationID: "listProducts", SuccessCriteria: []model.SuccessCriterion{tt.crit}}}}
+			out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+			if tt.want == nil {
+				assertContains(t, out, "\n# not checked: "+tt.crit.Describe()+"\n")
+				assertContains(t, out, "# Success criteria: 0 of 1 checked")
+				return
+			}
+			assertContains(t, out, "[Asserts]\n"+strings.Join(tt.want, "\n")+"\n")
+			assertContains(t, out, "# Success criteria: 1 of 1 checked")
+		})
+	}
+}
+
 func TestGenerateDescribesTypedCriteriaAndRequiredInputs(t *testing.T) {
 	wf := model.Workflow{
 		WorkflowID: "wf",
@@ -1444,7 +1480,7 @@ func TestGenerateTurnsSelfRetryIntoOptions(t *testing.T) {
 		},
 		{
 			name:    "nothing checked means nothing to retry on",
-			crits:   []model.SuccessCriterion{{Condition: "$statusCode == 200 && $response.body != null"}},
+			crits:   []model.SuccessCriterion{{Condition: "$statusCode == 200 || $statusCode == 201"}},
 			actions: []model.FailureAction{{Name: "poll", Type: "retry"}},
 			want:    []string{`# not retried: onFailure "poll", no success criterion is checked`},
 			absent:  []string{"[Options]"},

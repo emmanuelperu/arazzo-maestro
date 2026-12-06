@@ -7,7 +7,8 @@
 //	step.outputs              -> const captures from the response
 //	step.successCriteria      -> check() entries (simple conditions on
 //	                             status, body and headers against a
-//	                             literal; others stay comments)
+//	                             literal, joined by &&, and regex
+//	                             criteria; others stay comments)
 //	parameters in=header      -> the request headers object
 //	parameters in=query       -> the request URL query string
 //	parameters in=path        -> substituted into the request URL
@@ -55,6 +56,7 @@ import (
 	"encoding/json"
 	"fmt"
 	neturl "net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -108,8 +110,12 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source, opts Op
 	}
 	b.WriteString("\n")
 	writeInputs(&b, wf.Inputs, ids, subAccessedInputs(wf, ids))
-	if needsCriteriaHelpers(wf.Steps) {
+	// Only a bare status comparison renders without a helper call.
+	if checksCall(wf.Steps, "(") {
 		b.WriteString(criteriaHelpers)
+	}
+	if checksCall(wf.Steps, "matchesRe(") {
+		b.WriteString(regexHelper)
 	}
 	writeOptions(&b, opts)
 	writeDefaultFunc(&b, wf, sources, ids, baseFor)
@@ -452,8 +458,8 @@ func writeRetryLoop(b *strings.Builder, resVar, request string, a model.FailureA
 		var preds, conds []string
 		for _, c := range a.Criteria {
 			conds = append(conds, c.Describe())
-			if cond, ok := translatable(c); ok {
-				preds = append(preds, predicate(cond))
+			if pred, ok := criterionPredicate(c); ok {
+				preds = append(preds, pred)
 			}
 		}
 		if len(preds) == len(a.Criteria) {
@@ -625,8 +631,8 @@ func bodyExprSentinel(base string, i int) string {
 // did not actually translate.
 func checkEntries(stepID string, crits []model.SuccessCriterion) (entries, unchecked []string) {
 	for _, c := range crits {
-		if cond, ok := translatable(c); ok {
-			entries = append(entries, fmt.Sprintf("    %s: (r) => %s,\n", jsString(stepID+": "+c.Condition), predicate(cond)))
+		if pred, ok := criterionPredicate(c); ok {
+			entries = append(entries, fmt.Sprintf("    %s: (r) => %s,\n", jsString(stepID+": "+c.Condition), pred))
 		} else {
 			unchecked = append(unchecked, c.Describe())
 		}
@@ -803,17 +809,71 @@ func translateCaptureExpr(resVar, s string) string {
 	}
 }
 
-// translatable parses a criterion and reports whether it maps to a check
-// predicate: simple type only, and ordering operators only on numbers.
-func translatable(c model.SuccessCriterion) (expr.Condition, bool) {
-	if !c.IsSimple() {
-		return expr.Condition{}, false
+// criterionPredicate translates a criterion into one JS boolean over the
+// response r, or ok=false when any part of it has no faithful form, so a
+// criterion is never half-checked. JSONPath and XPath criteria stay
+// comments: k6 has no evaluator for either.
+func criterionPredicate(c model.SuccessCriterion) (string, bool) {
+	switch {
+	case c.IsSimple():
+		conds, ok := expr.ParseConjunction(c.Condition)
+		if !ok {
+			return "", false
+		}
+		preds := make([]string, len(conds))
+		for i, cond := range conds {
+			if !translatable(cond) {
+				return "", false
+			}
+			preds[i] = predicate(cond)
+		}
+		return strings.Join(preds, " && "), true
+	case c.Type == "regex":
+		return regexPredicate(c)
 	}
-	cond, ok := expr.ParseCondition(c.Condition)
-	if !ok || (cond.Op != "==" && cond.Op != "!=" && cond.Kind != expr.LiteralNumber) {
-		return expr.Condition{}, false
+	return "", false
+}
+
+// translatable reports whether a simple condition maps to a check
+// predicate: ordering operators only on numbers.
+func translatable(cond expr.Condition) bool {
+	return cond.Op == "==" || cond.Op == "!=" || cond.Kind == expr.LiteralNumber
+}
+
+// regexPredicate tests a regex criterion against the context value. The
+// pattern must read the same in Go's RE2 and in JavaScript: inline flags,
+// named groups, \A, \z and \p have no JS equivalent without flags, so
+// such patterns stay comments instead of being misread. Embedded {$...}
+// expressions are left untranslated.
+func regexPredicate(c model.SuccessCriterion) (string, bool) {
+	if strings.Contains(c.Condition, "{$") || !jsCompatibleRegex(c.Condition) {
+		return "", false
 	}
-	return cond, true
+	subj, ok := expr.ParseSubject(c.Context)
+	if !ok {
+		return "", false
+	}
+	var value string
+	switch {
+	case subj.Subject == expr.SubjectStatus:
+		value = "r.status"
+	case subj.Subject == expr.SubjectHeader:
+		value = fmt.Sprintf("headerOf(r, %s)", jsString(subj.HeaderName))
+	case subj.Pointer == "":
+		value = "r.body"
+	default:
+		value = fmt.Sprintf("bodyAt(r, %s)", jsString(jsonPointerToGJSON(subj.Pointer)))
+	}
+	return fmt.Sprintf("matchesRe(%s, %s)", value, jsString(c.Condition)), true
+}
+
+var jsIncompatibleRegexRe = regexp.MustCompile(`\(\?[^:]|\\[AzpP]`)
+
+func jsCompatibleRegex(p string) bool {
+	if _, err := regexp.Compile(p); err != nil {
+		return false
+	}
+	return !jsIncompatibleRegexRe.MatchString(p)
 }
 
 // predicate renders a translatable condition as a JS boolean over the
@@ -862,9 +922,14 @@ function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" 
 
 `
 
-// needsCriteriaHelpers reports whether any emitted check reads the body
-// or a header.
-func needsCriteriaHelpers(steps []model.Step) bool {
+// regexHelper fails a null, missing or structured context, as the spec
+// requires of a regex criterion.
+const regexHelper = `function matchesRe(v, src) { return (typeof v === "string" || typeof v === "number" || typeof v === "boolean") && new RegExp(src).test(String(v)); }
+
+`
+
+// checksCall reports whether any emitted check predicate contains call.
+func checksCall(steps []model.Step, call string) bool {
 	for _, s := range steps {
 		if s.WorkflowID != "" || s.IsAsync() {
 			continue
@@ -874,7 +939,7 @@ func needsCriteriaHelpers(steps []model.Step) bool {
 			crits = append(crits[:len(crits):len(crits)], a.Criteria...)
 		}
 		for _, c := range crits {
-			if cond, ok := translatable(c); ok && cond.Subject != expr.SubjectStatus {
+			if pred, ok := criterionPredicate(c); ok && strings.Contains(pred, call) {
 				return true
 			}
 		}
@@ -891,7 +956,7 @@ func criteriaCounts(steps []model.Step) (checked, total int) {
 		}
 		for _, c := range s.SuccessCriteria {
 			total++
-			if _, ok := translatable(c); ok {
+			if _, ok := criterionPredicate(c); ok {
 				checked++
 			}
 		}

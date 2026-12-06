@@ -642,6 +642,7 @@ func TestGenerateTranslatesBodyAndHeaderCriteria(t *testing.T) {
 		{"$response.body#/paid != true", `bodyAt(r, "paid") !== true`},
 		{"$response.body != null", `bodyAt(r, "") !== null`},
 		{"$response.header.Content-Type == 'application/json'", `sameText(headerOf(r, "Content-Type"), "application/json")`},
+		{"$statusCode == 200 && $response.body#/status == 'OK'", `r.status === 200 && sameText(bodyAt(r, "status"), "OK")`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cond, func(t *testing.T) {
@@ -1082,6 +1083,39 @@ func TestGenerateComponentParameters(t *testing.T) {
 	assertContains(t, out, "// unresolved component reference (parameter dropped): $components.parameters.ghost")
 }
 
+func TestGenerateTranslatesRegexCriteria(t *testing.T) {
+	tests := []struct {
+		name string
+		crit model.SuccessCriterion
+		want string // predicate; "" means the criterion stays a comment
+	}{
+		{name: "status", crit: model.SuccessCriterion{Condition: `^2\d{2}$`, Context: "$statusCode", Type: "regex"}, want: `matchesRe(r.status, "^2\\d{2}$")`},
+		{name: "header", crit: model.SuccessCriterion{Condition: "json", Context: "$response.header.Content-Type", Type: "regex"}, want: `matchesRe(headerOf(r, "Content-Type"), "json")`},
+		{name: "whole body", crit: model.SuccessCriterion{Condition: "a/b", Context: "$response.body", Type: "regex"}, want: `matchesRe(r.body, "a/b")`},
+		{name: "body pointer", crit: model.SuccessCriterion{Condition: "^ok$", Context: "$response.body#/items/0/status", Type: "regex"}, want: `matchesRe(bodyAt(r, "items.0.status"), "^ok$")`},
+		{name: "non-capturing group", crit: model.SuccessCriterion{Condition: "^(?:a|b)$", Context: "$response.body", Type: "regex"}, want: `matchesRe(r.body, "^(?:a|b)$")`},
+		{name: "inline flag stays a comment", crit: model.SuccessCriterion{Condition: "(?i)ok", Context: "$response.body", Type: "regex"}},
+		{name: "unicode class stays a comment", crit: model.SuccessCriterion{Condition: `\pL+`, Context: "$response.body", Type: "regex"}},
+		{name: "invalid pattern stays a comment", crit: model.SuccessCriterion{Condition: "(", Context: "$response.body", Type: "regex"}},
+		{name: "embedded expression stays a comment", crit: model.SuccessCriterion{Condition: "^{$inputs.p}$", Context: "$response.body", Type: "regex"}},
+		{name: "jsonpath stays a comment", crit: model.SuccessCriterion{Condition: "$.pets[*]", Context: "$response.body", Type: "jsonpath"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "list", OperationID: "listProducts", SuccessCriteria: []model.SuccessCriterion{tt.crit}}}}
+			out := gen(t, wf, shopSources(t), defaultOpts())
+			if tt.want == "" {
+				assertContains(t, out, "// not checked: "+tt.crit.Describe()+"\n")
+				assertNotContains(t, out, "function matchesRe")
+				return
+			}
+			assertContains(t, out, "(r) => "+tt.want+",")
+			assertContains(t, out, "function matchesRe(v, src)")
+			assertContains(t, out, "// Success criteria: 1 of 1 checked\n")
+		})
+	}
+}
+
 func TestGenerateTypedCriteriaAreNotTranslated(t *testing.T) {
 	wf := model.Workflow{
 		WorkflowID: "wf",
@@ -1093,14 +1127,14 @@ func TestGenerateTypedCriteriaAreNotTranslated(t *testing.T) {
 				{Condition: "$statusCode == 200", Type: "simple"},
 				// A typed criterion is another mini-language even when its
 				// condition superficially parses as a status check.
-				{Condition: "$statusCode == 200", Context: "$response.body", Type: "regex"},
+				{Condition: "$statusCode == 200", Context: "$response.body", Type: "xpath"},
 			},
 		}},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
 	assertContains(t, out, "- username (string, required)")
 	assertContains(t, out, `"list: $statusCode == 200": (r) => r.status === 200,`)
-	assertContains(t, out, "// not checked: [regex] $statusCode == 200  (context: $response.body)")
+	assertContains(t, out, "// not checked: [xpath] $statusCode == 200  (context: $response.body)")
 }
 
 func TestGenerateInputIdentCollisionIsSuffixed(t *testing.T) {
@@ -1322,7 +1356,7 @@ func TestGenerateTurnsSelfRetryIntoPollingLoop(t *testing.T) {
 		},
 		{
 			name:    "nothing checked means nothing to retry on",
-			crits:   []model.SuccessCriterion{{Condition: "$statusCode == 200 && $response.body != null"}},
+			crits:   []model.SuccessCriterion{{Condition: "$statusCode == 200 || $statusCode == 201"}},
 			actions: []model.FailureAction{{Name: "poll", Type: "retry"}},
 			want:    []string{`// not retried: onFailure "poll", no success criterion is checked`, "const listRes = http.request(", "import { check } from 'k6';"},
 			absent:  []string{"for (let attempt"},
