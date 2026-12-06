@@ -97,7 +97,7 @@ internal/
 │   ├── linter.go            Semantic rules (uniqueness, $steps refs)
 │   ├── crossfile.go         sourceDescriptions checks (operationId
 │   │                        exists?), built on internal/oasresolver
-│   └── schemas/arazzo-1.0.json   Embedded schema (patched at load)
+│   └── schemas/arazzo-1.{0,1}.json  Official schemas, picked by version
 ├── oasresolver/             OpenAPI source loader (pb33f/libopenapi):
 │                            operationId → method/path/server/params;
 │                            local files, HTTPS behind --allow-remote
@@ -225,8 +225,9 @@ go mod tidy                                                 # keep go.mod clean
 - ❌ **Don't replace Tailwind classes with inline styles** for theming
 , we use CSS custom properties driven by the theme; layout classes
   stay Tailwind
-- ❌ **Don't loosen the JSON Schema strictness**: the version-pattern
-  patch is explicit, documented, and the only one
+- ❌ **Don't loosen the JSON Schema strictness**: the 1.0 schema runs
+  unmodified; the 1.1 overrides are listed in `docs/SPEC_COMPLIANCE.md`,
+  each tied to the spec text or an upstream issue, and nothing else
 - ❌ **Don't add a flag to the linter for "skip cross-file"** unless
   asked, the current design is deliberately all-on (see Plan.md
   decision)

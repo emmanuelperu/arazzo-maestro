@@ -9,7 +9,7 @@ is closed.
 
 How to read the columns: **Parse** is the typed model the renderer and
 the test generators consume; **Lint** distinguishes the embedded
-official JSON Schema pass (1.0, version-patched) from the hand-rolled
+official JSON Schema pass (1.0 or 1.1, picked by the `arazzo` version) from the hand-rolled
 semantic passes; **Render** is the `view` output, primarily the HTML
 pages (the `--format mermaid` flowchart is a second, theme-agnostic
 target); **TestGen** covers both the Hurl and k6 generators. Verdicts:
@@ -26,9 +26,11 @@ These actively reject or corrupt spec-valid documents, ranked by impact:
 
 | Gap | Issue |
 |---|---|
+| The published 1.1 schema requires `action` on a `channelPath` step, although the spec does not mark it REQUIRED; not overridden | upstream schema |
+| The published 1.1 schema refuses `operationPath` together with `action`, the form of the spec's own AsyncAPI example; not overridden | [OAI#657](https://github.com/OAI/Arazzo-Specification/issues/657) |
 | Dotted names translate in k6 but are declined in Hurl: hurl reads `{{a.b}}` as member access, so a dotted name cannot become a Hurl variable (tool limitation, noted in the generated header) | [#49](https://github.com/emmanuelperu/arazzo-maestro/issues/49), closed: Hurl limitation |
 
-Resolved non-compliances: 1.1 structural schema rejections (#47),
+Resolved non-compliances: 1.1 structural schema rejections (#47, then the official 1.1 schema in #112),
 `retryAfter` unit and `retryLimit` default (#41), cookie and
 querystring parameters omitted from generated tests (#48), whole-body
 `$response.body` capture (#49), untranslatable inline expressions now
@@ -38,7 +40,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 
 | Element | Parse | Lint | Render | TestGen | Verdict | Notes |
 |---|---|---|---|---|---|---|
-| `arazzo` version 1.0.x / 1.1.x | ✅ | ✅ | n/a | n/a | ✅ | Version pattern patched at schema load |
+| `arazzo` version 1.0.x / 1.1.x | ✅ | ✅ | n/a | n/a | ✅ | Picks the embedded official 1.0 or 1.1 schema (#112), see [1.1 schema overrides](#embedded-11-schema-overrides) |
 | `$self` (1.1) | ❌ | 😶 accepted | ❌ | ❌ | 😶 | Accepted structurally since #47; no base-URI / identity-based reference resolution |
 | `info` | ✅ | ✅ | 🟡 | n/a | 🟡 | `description` and `version` parsed but never rendered |
 | `sourceDescriptions` | ✅ | ✅ | ❌ | 🟡 | 🟡 | Never rendered; `type: arazzo` sources accepted but never resolved; `type: asyncapi` sources have their local file checked, their content is not parsed; HTTPS URLs fetched only with the opt-in `--allow-remote` ([#106](https://github.com/emmanuelperu/arazzo-maestro/issues/106)), plain HTTP always rejected; generated tests read one base URL per `openapi` source when a workflow calls several ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128)) |
@@ -75,7 +77,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `parameters` | ✅ | ✅ schema | ✅ | ✅ | 🟡 | All five `in` locations emitted (cookie as `[Cookies]`/`cookies:`, querystring appended to the URL); Reusable entries inlined at parse time (#52); `in` conditional rule unvalidated |
 | `requestBody.contentType` / `payload` | ✅ | ✅ | ✅ | ✅ | ✅ | Whole-string and embedded `{$expr}` substitution; an omitted `contentType` defers to the operation's declared type, and a real `Content-Type` header reaches the request (#66) |
 | `requestBody.replacements` | ✅ | 😶 schema-only | ✅ shown | ✅ applied | ✅ | JSON-pointer target applied to the payload before expression substitution; unresolved targets flagged (#55) |
-| `successCriteria` | ✅ | ✅ | ✅ | ✅ | ✅ | `context` and `type` carried through, incl. the Expression Type Object in both its flat (official schema) and nested (spec prose) forms; rendered as badges, named in generator comments, `context` references linted (#51) |
+| `successCriteria` | ✅ | ✅ | ✅ | ✅ | ✅ | `context` and `type` carried through, incl. the Expression Type Object in the 1.1 nested form and the 1.0 schema's flat form (`version` next to `type`, rejected by the 1.1 schema, which has no criterion-level `version`); rendered as badges, named in generator comments, `context` references linted (#51) |
 | `onSuccess` / `onFailure` | ✅ | ✅ targets + criteria | ✅ | n/a | 🟡 | Mutual exclusivity stepId/workflowId only schema-checked; generators poll a step on a `retry` targeting itself (Hurl `[Options] retry`, k6 loop; retry `criteria` honoured in k6, approximated in Hurl) (#132); `goto`/`end` and retries on another step are not generated |
 | `outputs` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 
@@ -85,7 +87,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 |---|---|---|
 | Criterion `condition` (simple grammar) | 🟡 | Both generators assert `$statusCode`, `$response.body[#/ptr]` and `$response.header.<name>` compared with a literal (case-insensitive strings, numeric strings coerced for ordering, per the spec); `&&`, `\|\|`, grouping and expression right-hand sides stay explicit `not checked:` comments (never guessed), counted in each file's header (#132) |
 | Criterion `context` / `type` (`simple`/`regex`/`jsonpath`/`xpath`) | ✅ | Schema enforces "context required with type"; both carried through the model, rendered, and named in untranslated-criterion comments; typed criteria are never translated as the simple grammar (#51) |
-| Expression Type Object versions | ✅ | 1.1 values `rfc9535` and `jsonpointer`/`rfc6901` accepted since #47 (per the spec's Expression Type table, xpath versions stay 10/20/30); carried through the model and rendered, in both the schema's flat form (`version` next to `type`) and the spec prose's nested form (#51) |
+| Expression Type Object versions | ✅ | 1.1 values `rfc9535` and `jsonpointer`/`rfc6901` accepted since #47 (per the spec's Expression Type table, xpath versions stay 10/20/30); carried through the model and rendered, in both the 1.0 schema's flat form and the 1.1 nested form (#51); the 1.1 Expression Type Object requires `version`, as the spec's fixed fields table does |
 | `retryAfter` | ✅ | Decimal seconds end to end (model `float64`, rendered `after Ns`) |
 | `retryLimit` | ✅ | Rendered `× N`, or the spec default `× 1` when unspecified; an explicit `0` is distinguished |
 
@@ -108,6 +110,16 @@ AsyncAPI steps are parsed, linted for form and rendered (see
 [`order-events.arazzo.yaml`](../examples/order-events.arazzo.yaml)); the
 AsyncAPI document itself is not resolved and no message is generated
 ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)).
+
+## Embedded 1.1 schema overrides
+
+The 1.1 schema is embedded verbatim as published (2026-04-15); `patchArazzo11Schema` (`internal/linter/schema.go`) changes it at load time only where it rejects documents the spec text allows, or cannot be compiled:
+
+- Step `dependsOn`: the local-stepId pattern `^(?!\$).+$` uses a lookahead that Go's RE2 lacks; it becomes the equivalent `^[^$\n].*$`.
+- Parameter `value` accepts any JSON value or a Selector Object (spec: Any \| {expression} \| Selector Object; the schema dropped `object`, which 1.0 allowed): [OAI#559](https://github.com/OAI/Arazzo-Specification/issues/559).
+- Payload Replacement `value` likewise, reusing the upstream fix not yet published: [OAI#612](https://github.com/OAI/Arazzo-Specification/issues/612).
+
+Upstream gaps that only make the schema more permissive than the spec (for example `channel` in the parameter `in` enum, [OAI#611](https://github.com/OAI/Arazzo-Specification/issues/611)) are left as published.
 
 ## Out of scope by design
 
