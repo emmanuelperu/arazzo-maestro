@@ -3,18 +3,15 @@
 // (types, required fields, enums, formats) without us having to
 // hand-roll equivalent Go rules.
 //
-// The embedded schema is the official Arazzo 1.0 schema published by
-// the OAI at https://spec.openapis.org/arazzo/1.0/schema/2025-10-15.
-// At load time we loosen its `arazzo` version pattern so that both
-// 1.0.x and 1.1.x documents validate, because the OAI has published
-// spec 1.1.0 but no 1.1 JSON schema yet (the published schema is
-// explicitly labelled "non-authoritative").
+// Both official schemas are embedded verbatim as published by the OAI:
+//   - 1.0.x: https://spec.openapis.org/arazzo/1.0/schema/2025-10-15
+//   - 1.1.x: https://spec.openapis.org/arazzo/1.1/schema/2026-04-15
 //
-// Caveat: 1.1 added structural features the 1.0 schema does not know
-// ($self, the AsyncAPI step fields, in: querystring, asyncapi sources,
-// new criterion expression versions); patchSchemaVersionPattern grafts
-// them on, see docs/SPEC_COMPLIANCE.md. When OAI publishes
-// the 1.1 schema, we'll embed it and drop the patch.
+// The document's `arazzo` field picks the schema: 1.1.x gets the 1.1
+// schema, anything else the 1.0 one (whose version pattern then reports
+// an unsupported version). The 1.0 schema is used unmodified; the 1.1
+// schema gets the load-time overrides of patchArazzo11Schema, each one
+// listed in docs/SPEC_COMPLIANCE.md.
 
 package linter
 
@@ -32,151 +29,97 @@ import (
 )
 
 //go:embed schemas/arazzo-1.0.json
-var arazzoSchemaJSON []byte
+var arazzo10SchemaJSON []byte
 
-// patchedArazzoVersionPattern accepts 1.0.x and 1.1.x. The original
-// schema only allows ^1\.0\.\d+(-.+)?$.
-const patchedArazzoVersionPattern = `^1\.[01]\.\d+(-.+)?$`
+//go:embed schemas/arazzo-1.1.json
+var arazzo11SchemaJSON []byte
 
 var (
-	compiledSchema     *jsonschema.Schema
-	compiledSchemaOnce sync.Once
-	compiledSchemaErr  error
+	arazzo10Schema = lazySchema("https://spec.openapis.org/arazzo/1.0/schema/2025-10-15", arazzo10SchemaJSON, nil)
+	arazzo11Schema = lazySchema("https://spec.openapis.org/arazzo/1.1/schema/2026-04-15", arazzo11SchemaJSON, patchArazzo11Schema)
 )
 
-func loadArazzoSchema() (*jsonschema.Schema, error) {
-	compiledSchemaOnce.Do(func() {
-		patched, err := patchSchemaVersionPattern(arazzoSchemaJSON)
-		if err != nil {
-			compiledSchemaErr = fmt.Errorf("patching arazzo schema: %w", err)
-			return
-		}
-		compiler := jsonschema.NewCompiler()
-		const url = "https://spec.openapis.org/arazzo/1.0/schema/2025-10-15"
-		if err := compiler.AddResource(url, strings.NewReader(string(patched))); err != nil {
-			compiledSchemaErr = fmt.Errorf("adding arazzo schema: %w", err)
-			return
-		}
-		s, err := compiler.Compile(url)
-		if err != nil {
-			compiledSchemaErr = fmt.Errorf("compiling arazzo schema: %w", err)
-			return
-		}
-		compiledSchema = s
-	})
-	return compiledSchema, compiledSchemaErr
-}
-
-// patchSchemaVersionPattern relaxes the `arazzo` field pattern so 1.1.x
-// documents validate, and grafts the structural additions of spec 1.1.0
-// onto the 1.0 schema so spec-valid 1.1 documents stop failing lint:
-// `$self` (root), `channelPath`, `action`, `correlationId`, `timeout`
-// and `dependsOn` (step), `in: querystring` (parameter),
-// `type: asyncapi` (source description), and the 1.1 criterion
-// expression types/versions. See file header for rationale.
-func patchSchemaVersionPattern(raw []byte) ([]byte, error) {
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, err
-	}
-	props, _ := doc["properties"].(map[string]any)
-	arazzo, _ := props["arazzo"].(map[string]any)
-	if arazzo == nil {
-		return nil, fmt.Errorf("schema is missing properties.arazzo")
-	}
-	arazzo["pattern"] = patchedArazzoVersionPattern
-
-	// $self, spec 1.1 L202: URI-reference, no fragment.
-	props["$self"] = map[string]any{"type": "string", "format": "uri-reference"}
-
-	defs, _ := doc["$defs"].(map[string]any)
-	if defs == nil {
-		return nil, fmt.Errorf("schema is missing $defs")
-	}
-
-	// Source description type, spec 1.1 L344: openapi | asyncapi | arazzo.
-	if err := patchEnum(defs, "source-description-object", "type", "asyncapi"); err != nil {
-		return nil, err
-	}
-
-	// Parameter location, spec 1.1 L583/L592: adds querystring.
-	if err := patchEnum(defs, "parameter-object", "in", "querystring"); err != nil {
-		return nil, err
-	}
-
-	// Step channelPath, spec 1.1 L427: a fourth mutually-exclusive way
-	// to reference an operation.
-	step, _ := defs["step-object"].(map[string]any)
-	stepProps, _ := step["properties"].(map[string]any)
-	if stepProps == nil {
-		return nil, fmt.Errorf("schema is missing step-object.properties")
-	}
-	stepProps["channelPath"] = map[string]any{"type": "string"}
-	oneOf, _ := step["oneOf"].([]any)
-	step["oneOf"] = append(oneOf, map[string]any{"required": []any{"channelPath"}})
-
-	// Step action, correlationId, timeout and dependsOn, spec 1.1 Step
-	// Object fixed fields: all optional.
-	stepProps["action"] = map[string]any{"type": "string", "enum": []any{"send", "receive"}}
-	stepProps["correlationId"] = map[string]any{"type": "string"}
-	stepProps["timeout"] = map[string]any{"type": "integer"}
-	stepProps["dependsOn"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
-
-	// Criterion expression types, spec 1.1 L1105-1106: jsonpointer added,
-	// jsonpath gains rfc9535.
-	if err := patchEnum(defs, "criterion-expression-type-object", "type", "jsonpointer"); err != nil {
-		return nil, err
-	}
-	expr, _ := defs["criterion-expression-type-object"].(map[string]any)
-	allOf, _ := expr["allOf"].([]any)
-	for _, branch := range allOf {
-		b, _ := branch.(map[string]any)
-		ifProps, _ := b["if"].(map[string]any)["properties"].(map[string]any)
-		typ, _ := ifProps["type"].(map[string]any)
-		if typ["const"] == "jsonpath" {
-			thenProps, _ := b["then"].(map[string]any)["properties"].(map[string]any)
-			thenProps["version"] = map[string]any{
-				"enum": []any{"draft-goessner-dispatch-jsonpath-00", "rfc9535"},
+// lazySchema compiles the schema on first use and caches the result.
+func lazySchema(url string, raw []byte, patch func(map[string]any) error) func() (*jsonschema.Schema, error) {
+	return sync.OnceValues(func() (*jsonschema.Schema, error) {
+		if patch != nil {
+			var doc map[string]any
+			if err := json.Unmarshal(raw, &doc); err != nil {
+				return nil, err
+			}
+			if err := patch(doc); err != nil {
+				return nil, fmt.Errorf("patching %s: %w", url, err)
+			}
+			var err error
+			if raw, err = json.Marshal(doc); err != nil {
+				return nil, err
 			}
 		}
-	}
-	expr["allOf"] = append(allOf, map[string]any{
-		"if": map[string]any{
-			"required":   []any{"type"},
-			"properties": map[string]any{"type": map[string]any{"const": "jsonpointer"}},
-		},
-		"then": map[string]any{
-			"properties": map[string]any{"version": map[string]any{"const": "rfc6901"}},
-		},
+		compiler := jsonschema.NewCompiler()
+		if err := compiler.AddResource(url, strings.NewReader(string(raw))); err != nil {
+			return nil, fmt.Errorf("adding %s: %w", url, err)
+		}
+		return compiler.Compile(url)
 	})
-
-	return json.Marshal(doc)
 }
 
-// patchEnum appends a value to the enum of $defs.<def>.properties.<prop>.
-func patchEnum(defs map[string]any, def, prop, value string) error {
-	d, _ := defs[def].(map[string]any)
-	p, _ := d["properties"].(map[string]any)
-	field, _ := p[prop].(map[string]any)
-	enum, _ := field["enum"].([]any)
-	if enum == nil {
-		return fmt.Errorf("schema is missing %s.properties.%s.enum", def, prop)
+// patchArazzo11Schema applies the overrides the published 1.1 schema
+// needs; each fails loudly if the schema no longer has the expected shape.
+func patchArazzo11Schema(doc map[string]any) error {
+	// The step dependsOn pattern `^(?!\$).+$` (not a runtime expression)
+	// uses a lookahead, which Go's RE2 lacks; `^[^$\n].*$` matches the
+	// same strings.
+	oneOf, _ := dig(doc, "$defs", "step-object-base", "properties", "dependsOn", "items", "oneOf").([]any)
+	if len(oneOf) == 0 {
+		return errors.New("step-object-base dependsOn pattern not found")
 	}
-	field["enum"] = append(enum, value)
+	local, _ := oneOf[0].(map[string]any)
+	if local == nil || local["pattern"] != `^(?!\$).+$` {
+		return errors.New("step-object-base dependsOn pattern not found")
+	}
+	local["pattern"] = `^[^$\n].*$`
+
+	// The spec types both values as Any | {expression} | Selector Object,
+	// but the schema drops `object` from parameter values (1.0 allowed it,
+	// OAI/Arazzo-Specification#559) and every non-string literal from
+	// replacement values (#612). The replacement is the upstream fix of
+	// #612, not yet published.
+	for _, def := range []string{"parameter-object", "payload-replacement-object"} {
+		value, _ := dig(doc, "$defs", def, "properties", "value").(map[string]any)
+		if value == nil || value["oneOf"] == nil {
+			return fmt.Errorf("%s value oneOf not found", def)
+		}
+		delete(value, "oneOf")
+		value["anyOf"] = []any{
+			map[string]any{"type": []any{"string", "boolean", "object", "array", "number", "null"}},
+			map[string]any{"$ref": "#/$defs/selector-object"},
+		}
+	}
 	return nil
+}
+
+// dig walks nested JSON objects by key, nil when a key is missing.
+func dig(v any, keys ...string) any {
+	for _, k := range keys {
+		m, _ := v.(map[string]any)
+		v = m[k]
+	}
+	return v
+}
+
+// schemaFor returns the schema matching the document's `arazzo` version.
+func schemaFor(instance any) (*jsonschema.Schema, error) {
+	if root, ok := instance.(map[string]any); ok {
+		if v, ok := root["arazzo"].(string); ok && strings.HasPrefix(v, "1.1.") {
+			return arazzo11Schema()
+		}
+	}
+	return arazzo10Schema()
 }
 
 func lintSchema(raw []byte) []Issue {
 	if len(raw) == 0 {
 		return nil
-	}
-	schema, err := loadArazzoSchema()
-	if err != nil {
-		return []Issue{{
-			Severity: SeverityError,
-			Path:     "<schema>",
-			Message:  err.Error(),
-		}}
 	}
 	instance, err := yamlToJSONValue(raw)
 	if err != nil {
@@ -184,6 +127,14 @@ func lintSchema(raw []byte) []Issue {
 			Severity: SeverityError,
 			Path:     "<document>",
 			Message:  fmt.Sprintf("invalid YAML: %s", err),
+		}}
+	}
+	schema, err := schemaFor(instance)
+	if err != nil {
+		return []Issue{{
+			Severity: SeverityError,
+			Path:     "<schema>",
+			Message:  err.Error(),
 		}}
 	}
 	if err := schema.Validate(instance); err != nil {

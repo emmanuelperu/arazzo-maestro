@@ -33,58 +33,46 @@ func TestSchemaAcceptsMinimalDoc(t *testing.T) {
 	}
 }
 
-func TestSchemaAccepts11VersionAfterPatch(t *testing.T) {
-	// The published schema only allows 1.0.x; our load-time patch
-	// extends acceptance to 1.1.x. This test guards that patch.
-	doc := strings.Replace(minimalValidDoc, `arazzo: "1.0.1"`, `arazzo: "1.1.0"`, 1)
-	issues := lintSchema([]byte(doc))
-	for _, issue := range issues {
-		if strings.Contains(issue.Path, "arazzo") {
-			t.Errorf("1.1.0 should be accepted, got %s", issue)
-		}
+// minimalValid11Doc is minimalValidDoc declared as Arazzo 1.1.
+var minimalValid11Doc = strings.Replace(minimalValidDoc, `arazzo: "1.0.1"`, `arazzo: "1.1.0"`, 1)
+
+func TestSchemaAccepts11Doc(t *testing.T) {
+	for _, issue := range lintSchema([]byte(minimalValid11Doc)) {
+		t.Errorf("unexpected schema issue: %s", issue)
 	}
 }
 
+// with11 rewrites minimalValid11Doc, replacing from with to once.
+func with11(from, to string) string {
+	return strings.Replace(minimalValid11Doc, from, to, 1)
+}
+
 func TestSchemaAccepts11StructuralFeatures(t *testing.T) {
-	// Spec 1.1.0 structural additions grafted onto the 1.0 schema at
-	// load time: each of these documents is spec-valid 1.1 and must
-	// lint clean.
+	// Each document is valid Arazzo 1.1 and must lint clean against the
+	// embedded official 1.1 schema plus its overrides.
 	tests := []struct {
 		name string
 		doc  string
 	}{
-		{
-			name: "$self at root",
-			doc: strings.Replace(minimalValidDoc, `arazzo: "1.0.1"`,
-				"arazzo: \"1.1.0\"\n$self: https://example.com/checkout.arazzo.yaml", 1),
-		},
-		{
-			name: "asyncapi source description",
-			doc: strings.Replace(minimalValidDoc, "type: openapi",
-				"type: asyncapi", 1),
-		},
-		{
-			name: "querystring parameter location",
-			doc: strings.Replace(minimalValidDoc, "operationId: ping",
-				"operationId: ping\n        parameters:\n          - name: q\n            in: querystring\n            value: \"a=1&b=2\"", 1),
-		},
-		{
-			name: "channelPath step",
-			doc: strings.Replace(minimalValidDoc, "operationId: ping",
-				"channelPath: $sourceDescriptions.api#/channels/orders", 1),
-		},
-		{
-			// The official schema models the Expression Type Object
-			// inline: type and version are criterion-level siblings.
-			name: "jsonpath rfc9535 expression version",
-			doc: strings.Replace(minimalValidDoc, "- condition: $statusCode == 200",
-				"- condition: $.status\n            context: $response.body\n            type: jsonpath\n            version: rfc9535", 1),
-		},
-		{
-			name: "jsonpointer expression type",
-			doc: strings.Replace(minimalValidDoc, "- condition: $statusCode == 200",
-				"- condition: /status\n            context: $response.body\n            type: jsonpointer\n            version: rfc6901", 1),
-		},
+		{"$self at root", with11(`arazzo: "1.1.0"`, "arazzo: \"1.1.0\"\n$self: https://example.com/checkout.arazzo.yaml")},
+		{"asyncapi source description", with11("type: openapi", "type: asyncapi")},
+		{"querystring parameter location", with11("operationId: ping",
+			"operationId: ping\n        parameters:\n          - name: q\n            in: querystring\n            value: \"a=1&b=2\"")},
+		{"asyncapi step", with11("operationId: ping",
+			"channelPath: $sourceDescriptions.api#/channels/orders\n        action: receive\n        correlationId: $inputs.id\n        timeout: 5000")},
+		{"step dependsOn, local and qualified", with11("operationId: ping",
+			"operationId: ping\n        dependsOn:\n          - other\n          - $workflows.w.steps.s")},
+		{"nested jsonpath rfc9535 expression type", with11("- condition: $statusCode == 200",
+			"- condition: $.status\n            context: $response.body\n            type:\n              type: jsonpath\n              version: rfc9535")},
+		{"nested jsonpointer expression type", with11("- condition: $statusCode == 200",
+			"- condition: /status\n            context: $response.body\n            type:\n              type: jsonpointer\n              version: rfc6901")},
+		// Overrides of upstream schema gaps (OAI/Arazzo-Specification#559, #612).
+		{"object parameter value", with11("operationId: ping",
+			"operationId: ping\n        parameters:\n          - name: filter\n            in: query\n            value:\n              status: open")},
+		{"selector parameter value", with11("operationId: ping",
+			"operationId: ping\n        parameters:\n          - name: id\n            in: query\n            value:\n              context: $response.body\n              selector: $.id\n              type: jsonpath")},
+		{"number replacement value", with11("operationId: ping",
+			"operationId: ping\n        requestBody:\n          contentType: application/json\n          payload:\n            count: 0\n          replacements:\n            - target: /count\n              value: 42")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,24 +83,29 @@ func TestSchemaAccepts11StructuralFeatures(t *testing.T) {
 	}
 }
 
-func TestSchemaStillRejectsInvalid11Lookalikes(t *testing.T) {
+func TestSchemaRejectsInvalidDocsPerVersion(t *testing.T) {
 	tests := []struct {
 		name string
 		doc  string
 		want string
 	}{
-		{
-			name: "unknown root key",
-			doc: strings.Replace(minimalValidDoc, `arazzo: "1.0.1"`,
-				"arazzo: \"1.1.0\"\n$selff: typo", 1),
-			want: "not allowed",
-		},
-		{
-			name: "bogus jsonpointer version",
-			doc: strings.Replace(minimalValidDoc, "- condition: $statusCode == 200",
-				"- condition: /status\n            context: $response.body\n            type: jsonpointer\n            version: rfc0000", 1),
-			want: "value must be",
-		},
+		// A 1.0 document is checked against the unmodified 1.0 schema.
+		{"1.1 field in a 1.0 doc", strings.Replace(minimalValidDoc, `arazzo: "1.0.1"`,
+			"arazzo: \"1.0.1\"\n$self: https://example.com/a.arazzo.yaml", 1), "not allowed"},
+		{"unsupported version", strings.Replace(minimalValidDoc, `arazzo: "1.0.1"`, `arazzo: "1.2.0"`, 1), "does not match"},
+		{"unknown root key", with11(`arazzo: "1.1.0"`, "arazzo: \"1.1.0\"\n$selff: typo"), "not allowed"},
+		{"bogus jsonpointer version", with11("- condition: $statusCode == 200",
+			"- condition: /status\n            context: $response.body\n            type:\n              type: jsonpointer\n              version: rfc0000"), "value must be"},
+		// Spec 1.1 Expression Type Object: version is REQUIRED.
+		{"expression type without version", with11("- condition: $statusCode == 200",
+			"- condition: $.status\n            context: $response.body\n            type:\n              type: jsonpath"), "missing required field 'version'"},
+		// 1.1 has no criterion-level version field (it lives in the
+		// Expression Type Object), unlike the 1.0 schema's flat form.
+		{"flat criterion version", with11("- condition: $statusCode == 200",
+			"- condition: $.status\n            context: $response.body\n            type: jsonpath\n            version: rfc9535"), "not allowed"},
+		// Guards the RE2 rewrite of the local-stepId pattern.
+		{"dependsOn runtime expression of no known form", with11("operationId: ping",
+			"operationId: ping\n        dependsOn:\n          - $steps.other"), "does not match expected pattern"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
