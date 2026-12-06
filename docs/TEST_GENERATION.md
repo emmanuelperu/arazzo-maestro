@@ -158,4 +158,13 @@ Three layers, demonstrated by [`auth.arazzo.yaml`](../examples/auth.arazzo.yaml)
    ```
 
 2. **Captured outputs.** Authentication is just a step: the login response token is captured and chained into later headers (`Bearer {$steps.login.outputs.token}` becomes `Bearer {{login_token}}` in Hurl and a JS template literal in k6).
+
+   When the OpenAPI contract declares `security` for an operation and the step sends no matching credential, the generators add it, read from an input named after the security scheme (declared as a required input, so it is listed in the file header and passed like any other: `--variable bearerAuth=...`, `-e bearerAuth=...`). A credential the step sets explicitly always wins, and `security: []` or an optional `{}` alternative adds nothing.
+
+   | `securitySchemes` entry | Sent as |
+   |---|---|
+   | `http` `bearer`, `oauth2`, `openIdConnect` | `Authorization: Bearer {{scheme}}` (obtaining an OAuth token is not generated) |
+   | `http` `basic` | `Authorization: Basic {{scheme}}`, the input holding `base64(user:password)` |
+   | `apiKey` in `header` / `query` / `cookie` | that header, query parameter or cookie |
+   | anything else (`mutualTLS`, `http digest`, undeclared scheme) | nothing, a `credential not sent:` comment names it |
 3. **Self-provisioned data.** Values that must exist server-side are derived from earlier responses (the order id comes from the listing step), so the scenario carries its own fixtures to any environment.

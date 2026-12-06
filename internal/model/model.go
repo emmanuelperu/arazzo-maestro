@@ -112,6 +112,7 @@ type Step struct {
 	Outputs         []OutputEntry
 	OnSuccess       []SuccessAction
 	OnFailure       []FailureAction
+	Notes           []string // generator comments, never parsed (see oasresolver.WithCredentials)
 }
 
 // IsAsync reports whether the step sends or receives a message on an

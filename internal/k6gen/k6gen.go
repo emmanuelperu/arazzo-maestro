@@ -83,6 +83,7 @@ type Options struct {
 // map is accepted, in which case every step is rendered with an
 // unresolved placeholder.
 func Generate(wf model.Workflow, sources map[string]*oasresolver.Source, opts Options) (string, error) {
+	wf = oasresolver.WithCredentials(wf, sources)
 	bases, err := baseURLConsts(wf, sources)
 	if err != nil {
 		return "", err
@@ -346,6 +347,9 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 		for _, line := range strings.Split(strings.TrimSpace(s.Description), "\n") {
 			fmt.Fprintf(b, "  // %s\n", line)
 		}
+	}
+	for _, n := range s.Notes {
+		fmt.Fprintf(b, "  // %s\n", n)
 	}
 	if s.WorkflowID != "" {
 		fmt.Fprintf(b, "  // not supported: this step invokes workflow %q (workflowId); no request generated\n", s.WorkflowID)

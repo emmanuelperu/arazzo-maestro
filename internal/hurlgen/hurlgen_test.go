@@ -1549,3 +1549,39 @@ func TestGenerateUsesOneBaseURLPerSource(t *testing.T) {
 		t.Fatalf("want a collision error naming baseUrl_shop_api, got %v", err)
 	}
 }
+
+const securedSpec = `
+openapi: "3.1.0"
+info: { title: Secured, version: "1.0.0" }
+servers: [ { url: https://api.secured.test } ]
+security: [ { bearerAuth: [] } ]
+paths:
+  /orders:
+    get: { operationId: listOrders, responses: { "200": { description: ok } } }
+  /search:
+    get: { operationId: search, security: [ { apiKey: [] } ], responses: { "200": { description: ok } } }
+  /login:
+    post: { operationId: login, security: [], responses: { "200": { description: ok } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+    apiKey: { type: apiKey, in: query, name: api_key }
+`
+
+func TestGenerateSendsCredentialsFromSecuritySchemes(t *testing.T) {
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "login", OperationID: "login"},
+		{StepID: "list", OperationID: "listOrders"},
+		{StepID: "find", OperationID: "search"},
+		{StepID: "mine", OperationID: "listOrders", Parameters: []model.Parameter{{Name: "Authorization", In: "header", Value: "Bearer fixed"}}},
+	}}
+	out, err := Generate(wf, map[string]*oasresolver.Source{"api": loadSource(t, securedSpec)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, out, "#   - bearerAuth (string, required)\n#   - apiKey (string, required)\n")
+	assertContains(t, out, "# Step: list\n# credential: Authorization from security scheme bearerAuth (http bearer), input bearerAuth\nGET {{baseUrl}}/orders\nAuthorization: Bearer {{bearerAuth}}\n")
+	assertContains(t, out, "[QueryStringParams]\napi_key: {{apiKey}}\n")
+	assertContains(t, out, "# Step: mine\nGET {{baseUrl}}/orders\nAuthorization: Bearer fixed\n")
+	assertContains(t, out, "# Step: login\nPOST {{baseUrl}}/login\n")
+}
