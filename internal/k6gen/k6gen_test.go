@@ -3,6 +3,7 @@ package k6gen
 import (
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1428,4 +1429,69 @@ func TestGenerateSendsCredentialsFromSecuritySchemes(t *testing.T) {
 	assertContains(t, out, `const bearerAuth = __ENV["bearerAuth"]`)
 	assertContains(t, out, "  // credential: Authorization from security scheme bearerAuth (http bearer), input bearerAuth\n")
 	assertContains(t, out, "\"Authorization\": `Bearer ${bearerAuth}`")
+}
+
+// assertValidJS runs the generated script through `node --check` (syntax
+// only) when node is installed, so hostile names are proven not to break
+// the script rather than merely matched against expected text.
+func assertValidJS(t *testing.T, script string) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Log("node not installed, JS syntax check skipped")
+		return
+	}
+	path := filepath.Join(t.TempDir(), "script.mjs")
+	if err := os.WriteFile(path, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(node, "--check", path).CombinedOutput(); err != nil {
+		t.Fatalf("generated script is not valid JS: %v\n%s\n--- script ---\n%s", err, out, script)
+	}
+}
+
+func TestGenerateAvoidsJSReservedAndColliding(t *testing.T) {
+	wf := model.Workflow{
+		WorkflowID: "wf",
+		Inputs: []model.InputProperty{
+			{Name: "default", Type: "string"},
+			{Name: "attempt", Type: "string"},
+			{Name: "sleep", Type: "string"},
+		},
+		Steps: []model.Step{
+			{StepID: "step-1", OperationID: "listProducts", SuccessCriteria: []model.SuccessCriterion{{Condition: "$statusCode == 200"}},
+				OnFailure:  []model.FailureAction{{Name: "poll", Type: "retry", RetryLimit: 2, RetryLimitSet: true}},
+				Parameters: []model.Parameter{{Name: "X-Default", In: "header", Value: "$inputs.default"}}},
+			{StepID: "step_1", OperationID: "listProducts", SuccessCriteria: []model.SuccessCriterion{{Condition: "$statusCode == 200"}},
+				OnFailure: []model.FailureAction{{Name: "poll", Type: "retry", RetryLimit: 2, RetryLimitSet: true}}},
+		},
+	}
+	out := gen(t, wf, shopSources(t), defaultOpts())
+	assertContains(t, out, `const default_2 = __ENV["default"]`)
+	assertContains(t, out, `const attempt_2 = __ENV["attempt"]`)
+	assertContains(t, out, `const sleep_2 = __ENV["sleep"]`)
+	assertContains(t, out, `"X-Default": default_2`)
+	assertContains(t, out, "let step_1Res;")
+	assertContains(t, out, "let step_1Res_2;")
+	assertContains(t, out, "const step_1Checks = {")
+	assertContains(t, out, "const step_1Checks_2 = {")
+	assertValidJS(t, out)
+}
+
+func TestGenerateKeepsEveryCheckWhenLabelsRepeat(t *testing.T) {
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{
+		StepID: "s", OperationID: "listProducts",
+		SuccessCriteria: []model.SuccessCriterion{
+			{Condition: "^ok$", Context: "$response.header.X-A", Type: "regex"},
+			{Condition: "^ok$", Context: "$response.header.X-B", Type: "regex"},
+			{Condition: "$statusCode == 200"},
+			{Condition: "$statusCode == 200"},
+		},
+	}}}
+	out := gen(t, wf, shopSources(t), defaultOpts())
+	assertContains(t, out, `"s: ^ok$ ($response.header.X-A)": (r) => matchesRe(headerOf(r, "X-A"), "^ok$"),`)
+	assertContains(t, out, `"s: ^ok$ ($response.header.X-B)": (r) => matchesRe(headerOf(r, "X-B"), "^ok$"),`)
+	assertContains(t, out, `"s: $statusCode == 200": (r) => r.status === 200,`)
+	assertContains(t, out, `"s: $statusCode == 200 #2": (r) => r.status === 200,`)
+	assertValidJS(t, out)
 }

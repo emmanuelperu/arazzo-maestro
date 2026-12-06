@@ -33,6 +33,8 @@ paths:
     get: { operationId: ghost, security: [ { ghost: [] } ], responses: { "200": { description: ok } } }
   /odd:
     get: { operationId: odd, security: [ { odd-name: [] } ], responses: { "200": { description: ok } } }
+  /fallback:
+    get: { operationId: fallback, security: [ { mtls: [] }, { bearerAuth: [] } ], responses: { "200": { description: ok } } }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: Bearer }
@@ -63,6 +65,8 @@ func TestSecurity(t *testing.T) {
 			{Scheme: "apiKeyCookie", Type: "apiKey", In: "cookie", Param: "session"},
 		}},
 		{"ghost", []Credential{{Scheme: "ghost"}}},
+		// mutualTLS cannot be sent, so the bearer alternative is used.
+		{"fallback", []Credential{{Scheme: "bearerAuth", Type: "http", HTTPScheme: "bearer"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.opID, func(t *testing.T) {
@@ -136,16 +140,55 @@ func TestWithCredentials(t *testing.T) {
 			"credential: query api_key from security scheme apiKeyQuery (apiKey), input apiKeyQuery",
 			"credential: cookie session from security scheme apiKeyCookie (apiKey), input apiKeyCookie",
 		},
-		"basic":  {"credential: Authorization from security scheme basicAuth (http basic), input basicAuth holds base64(user:password)"},
+		"basic": {
+			"credential: Authorization from security scheme basicAuth (http basic), input basicAuth holds base64(user:password)",
+			"credential: input basicAuth is declared by the workflow and reused for security scheme basicAuth",
+		},
 		"oauth":  {"credential: Authorization from security scheme oauth (oauth2), input oauth holds an access token; obtaining it is not generated"},
 		"digest": {"credential not sent: security scheme digestAuth (http digest) is not supported"},
 		"mtls":   {"credential not sent: security scheme mtls (mutualTLS) is not supported"},
 		"ghost":  {"credential not sent: security scheme ghost (undeclared in components.securitySchemes) is not supported"},
-		"odd":    {`credential not sent: security scheme "odd-name" is not a valid variable name`},
+		"odd":    {`credential not sent: security scheme "odd-name" does not make a valid variable name`},
 	}
 	for _, s := range got.Steps {
 		if !reflect.DeepEqual(s.Notes, wantNotes[s.StepID]) {
 			t.Errorf("step %s notes = %#v; want %#v", s.StepID, s.Notes, wantNotes[s.StepID])
 		}
+	}
+}
+
+func TestWithCredentialsKeepsSourcesApart(t *testing.T) {
+	spec := `
+openapi: "3.1.0"
+info: { title: Other, version: "1.0.0" }
+security: [ { bearerAuth: [] } ]
+paths:
+  /things:
+    get: { operationId: listThings, responses: { "200": { description: ok } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+`
+	first, err := Load(writeSpec(t, securitySpec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Load(writeSpec(t, spec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "a", OperationID: "$sourceDescriptions.shop-api.inherits"},
+		{StepID: "b", OperationID: "$sourceDescriptions.other-api.listThings"},
+	}}
+	got := WithCredentials(wf, map[string]*Source{"shop-api": first, "other-api": second})
+	if v := got.Steps[0].Parameters[0].Value; v != "Bearer {$inputs.bearerAuth}" {
+		t.Errorf("first source keeps the scheme name, got %v", v)
+	}
+	if v := got.Steps[1].Parameters[0].Value; v != "Bearer {$inputs.other_api_bearerAuth}" {
+		t.Errorf("second source gets its own input, got %v", v)
+	}
+	if len(got.Inputs) != 2 || got.Inputs[1].Name != "other_api_bearerAuth" {
+		t.Errorf("inputs = %+v", got.Inputs)
 	}
 }
