@@ -113,7 +113,7 @@ internal/
 │                            tests (http.request, check, BASE_URL or
 │                            BASE_URL_<source> env)
 ├── theme/                   Theme registry, validation, WCAG audit
-│   └── themes/builtin.yml   Built-in light, dark, pb33f themes
+│   └── themes/builtin.yml   Built-in maestro (default), maestro-linen, light, dark, pb33f themes
 ├── renderer/                model + theme → standalone HTML
 │   └── templates/           workflow.html + index.html + tailwind.css (embedded)
 └── mermaidgen/              model.Workflow → Mermaid flowchart (.mmd)
@@ -168,7 +168,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | Renderer (HTML output) | ✅ done | `internal/renderer/` |
 | Mermaid output (`view --format mermaid`) | ✅ done | `internal/mermaidgen/` |
 | CLI (`lint`, `view`, `test`) | ✅ done | `cmd/arazzo-maestro/` |
-| Theme system (light, dark, pb33f, user `themes.yml`, WCAG audit) | ✅ done | `internal/theme/` |
+| Theme system (maestro default, maestro-linen, light, dark, pb33f, user `themes.yml`, WCAG audit) | ✅ done | `internal/theme/` |
 | Linter pass 1: JSON Schema | ✅ done | `internal/linter/schema.go` |
 | Linter pass 2: semantic rules | ✅ done | `internal/linter/linter.go` |
 | Linter pass 3: cross-file (operationId in OpenAPI) | ✅ done | `internal/linter/crossfile.go` |
@@ -203,7 +203,7 @@ make build                           # build bin/arazzo-maestro
 make test                            # go test ./...
 make vet                             # go vet ./...
 make lint                            # arazzo-maestro lint examples/*.arazzo.yaml
-make dist                            # render every example into dist/<example>/{light,dark,pb33f}/
+make dist                            # render every example into dist/<example>/{maestro,maestro-linen,light,dark,pb33f}/
 make css TAILWIND=<path>             # regenerate the embedded Tailwind CSS after a template changes its classes
 make site                            # build the documentation site (website/, needs Node) into website/dist/
 make landing-check                   # fail when docs lag behind the latest release or go.mod
@@ -243,10 +243,11 @@ go mod tidy                                                 # keep go.mod clean
 - ❌ **Don't add a flag to the linter for "skip cross-file"** unless
   asked, the current design is deliberately all-on (see Plan.md
   decision)
-- ❌ **Don't break the rule that `--theme light` (or no flag) renders
-  identically to the current `examples/shop.arazzo.yaml` output**: there is
-  no byte-for-byte golden test, so render from main and from the branch and
-  compare (screenshots or HTML diff). The same applies to
+- ❌ **Don't change the rendered page silently**: any change to the
+  default (`maestro`) or `light` output of `examples/shop.arazzo.yaml` must
+  be deliberate and reviewed: there is no byte-for-byte golden test, so
+  render from main and from the branch and compare (screenshots or HTML
+  diff). The same applies to
   `--layout`: portrait is the default and its output must stay
   byte-identical; `landscape` is strictly opt-in (adds a body class +
   scoped CSS, no portrait change)

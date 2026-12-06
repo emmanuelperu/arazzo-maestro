@@ -104,11 +104,11 @@ The repo ships with five demo Arazzo files in [`examples/`](./examples):
 - [`order-events.arazzo.yaml`](./examples/order-events.arazzo.yaml), event-driven checkout mixing HTTP calls with AsyncAPI `send` / `receive` steps tied by a correlation id, then polls the order until it is paid (`onFailure: retry`). References [`order-events-api.yaml`](./examples/order-events-api.yaml) (100/100 by Vacuum) and [`order-events-asyncapi.yaml`](./examples/order-events-asyncapi.yaml); the generated tests skip the message steps.
 - [`travel.arazzo.yaml`](./examples/travel.arazzo.yaml), a flight then a hotel booked on two APIs with their own hosts: the generated tests read one base URL per source. References [`travel-flights-api.yaml`](./examples/travel-flights-api.yaml) and [`travel-hotels-api.yaml`](./examples/travel-hotels-api.yaml).
 
-The `happy-path-checkout` workflow rendered by `view`, in the `light` and `dark` themes (click to enlarge):
+The `happy-path-checkout` workflow rendered by `view`, in the default `maestro` theme and in `maestro-linen` (click to enlarge):
 
-| Light | Dark |
+| maestro (default) | maestro-linen |
 |---|---|
-| [![happy-path-checkout workflow rendered by arazzo-maestro, light theme](./docs/screenshots/happy-light.webp)](./docs/screenshots/happy-light.webp) | [![happy-path-checkout workflow rendered by arazzo-maestro, dark theme](./docs/screenshots/happy-dark.webp)](./docs/screenshots/happy-dark.webp) |
+| [![happy-path-checkout workflow rendered by arazzo-maestro, maestro theme](./docs/screenshots/happy-maestro.webp)](./docs/screenshots/happy-maestro.webp) | [![happy-path-checkout workflow rendered by arazzo-maestro, maestro-linen theme](./docs/screenshots/happy-maestro-linen.webp)](./docs/screenshots/happy-maestro-linen.webp) |
 
 Portrait is the default. `--layout landscape` lays the same workflow out as a horizontal, sideways-scrolling row (START left, steps in between, END right), handy for wide screens and single-slide screenshots:
 
@@ -130,13 +130,13 @@ flowchart TD
 ```
 
 ```bash
-# Render every examples/*.arazzo.yaml into dist/<example>/{light,dark,pb33f}/
+# Render every examples/*.arazzo.yaml into dist/<example>/{maestro,maestro-linen,light,dark,pb33f}/
 make dist
 ```
 
 The Makefile iterates over `examples/*.arazzo.yaml`: adding a new file requires no change to the build command.
 
-> 📂 **Try the HTML output locally**: `make dist` renders every example into `dist/<example>/{light,dark,pb33f}/` (the directory is gitignored).
+> 📂 **Try the HTML output locally**: `make dist` renders every example into `dist/<example>/{maestro,maestro-linen,light,dark,pb33f}/` (the directory is gitignored).
 
 ## Features
 
@@ -158,7 +158,7 @@ Error: 2 issue(s) found
 
 ### 🎨 Themes
 
-Three themes ship built-in (`light` default, `dark`, and `pb33f`). All pass WCAG 2.2 AA on all critical colour pairs, verified in tests.
+Five themes ship built-in: `maestro` (default) and `maestro-linen`, matched to the project's landing page, plus the neutral `light` and `dark`, and `pb33f`. All pass WCAG 2.2 AA on all critical colour pairs, verified in tests.
 
 Customise without rebuilding by dropping a `themes.yml` at the root of your project:
 
@@ -259,7 +259,7 @@ view flags:
   -o, --output <dir>          Output directory (default: dist)
       --workflow <id>         Only render this workflow
       --no-index              Skip generating index.html
-      --theme <name>          Theme (default: light, or themes.yml's default:)
+      --theme <name>          Theme (default: maestro, or themes.yml's default:)
       --themes <path>         Path to a themes YAML (bypasses ./themes.yml)
       --list-themes           List available themes and exit
       --layout <orientation>  Diagram orientation: portrait (default) or landscape
