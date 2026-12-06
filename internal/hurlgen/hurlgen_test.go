@@ -520,13 +520,14 @@ func TestGenerateKeepsLiteralTemplateLookingBodyStrings(t *testing.T) {
 			OperationID: "createOrder",
 			RequestBody: &model.RequestBody{
 				ContentType: "application/json",
-				// "label" is literal data that merely looks like a template.
+				// "label" is literal data that merely looks like a template:
+				// escaped so Hurl does not substitute the qty variable.
 				Payload: map[string]any{"label": "{{qty}}", "quantity": "$inputs.qty"},
 			},
 		}},
 	}
 	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
-	assertContains(t, out, `"label": "{{qty}}"`)
+	assertContains(t, out, `"label": "\u007b{qty}}"`)
 	assertContains(t, out, `"quantity": {{qty}}`)
 }
 
@@ -563,16 +564,38 @@ func TestGenerateTranslatesEmbeddedExprInRawAndNonJSONBodies(t *testing.T) {
 	assertContains(t, out, "Bearer {{token}}")
 }
 
-func TestGenerateWarnsOnLiteralBracesInBody(t *testing.T) {
+func TestGenerateEscapesLiteralBracesInJSONBody(t *testing.T) {
 	wf := model.Workflow{
 		WorkflowID: "wf",
+		Inputs:     []model.InputProperty{{Name: "token", Type: "string"}},
 		Steps: []model.Step{{
 			StepID:      "create",
 			OperationID: "createOrder",
 			RequestBody: &model.RequestBody{
 				ContentType: "application/json",
-				Payload:     map[string]any{"tpls": []any{"use {{count}} items"}},
+				Payload: map[string]any{
+					"tpls":    []any{"use {{count}} items"},
+					"{{key}}": "Bearer {$inputs.token}",
+					"wrapped": "{{$inputs.token}}",
+				},
 			},
+		}},
+	}
+	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	assertContains(t, out, `"use \u007b{count}} items"`)
+	assertContains(t, out, `"\u007b{key}}": "Bearer {{token}}"`)
+	// A literal '{' right before an embedded expression stays literal.
+	assertContains(t, out, `"wrapped": "\u007b{{token}}}"`)
+	assertNotContains(t, out, "# warning: literal '{{'")
+}
+
+func TestGenerateWarnsOnLiteralBracesInRawBody(t *testing.T) {
+	wf := model.Workflow{
+		WorkflowID: "wf",
+		Steps: []model.Step{{
+			StepID:      "create",
+			OperationID: "createOrder",
+			RequestBody: &model.RequestBody{ContentType: "text/plain", Payload: "use {{count}} items"},
 		}},
 	}
 	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
