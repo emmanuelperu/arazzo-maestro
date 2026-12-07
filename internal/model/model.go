@@ -82,7 +82,7 @@ func (c SuccessCriterion) Describe() string {
 }
 
 // IsSimple reports whether the criterion is in the spec's simple
-// condition mini-language, the only one the generators translate.
+// condition mini-language.
 func (c SuccessCriterion) IsSimple() bool {
 	return (c.Type == "" && c.TypeVersion == "") || c.Type == "simple"
 }
@@ -91,7 +91,7 @@ func (c SuccessCriterion) IsSimple() bool {
 // generated header comments.
 func (in InputProperty) TypeLabel() string {
 	if in.Required {
-		return in.Type + ", required"
+		return strings.TrimPrefix(in.Type+", required", ", ")
 	}
 	return in.Type
 }
@@ -137,16 +137,20 @@ func (s Step) AsyncKind() string {
 
 // SelfRetry returns the first onFailure retry that targets the step
 // itself (no stepId, or its own) and its effective limit, which the
-// spec defaults to one retry when retryLimit is absent.
+// spec defaults to one retry when retryLimit is absent. Actions run in
+// order and the first match wins, so a retry after an action without
+// criteria is unreachable.
 func (s Step) SelfRetry() (FailureAction, int, bool) {
 	for _, a := range s.OnFailure {
-		if a.Type != "retry" || a.WorkflowID != "" || (a.StepID != "" && a.StepID != s.StepID) {
-			continue
+		if a.Type == "retry" && a.WorkflowID == "" && (a.StepID == "" || a.StepID == s.StepID) {
+			if a.RetryLimitSet {
+				return a, a.RetryLimit, true
+			}
+			return a, 1, true
 		}
-		if a.RetryLimitSet {
-			return a, a.RetryLimit, true
+		if a.Reference == "" && len(a.Criteria) == 0 {
+			break
 		}
-		return a, 1, true
 	}
 	return FailureAction{}, 0, false
 }

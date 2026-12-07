@@ -6,15 +6,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// kv is one key/value pair of a yaml MappingNode, with the key resolved
-// to a Go string for ergonomic switch statements.
 type kv struct {
 	Key   string
 	Value *yaml.Node
 }
 
-// mappingPairs walks a MappingNode and returns its pairs in declaration
-// order. Non-mapping nodes return nil.
 func mappingPairs(n *yaml.Node) []kv {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
@@ -29,8 +25,7 @@ func mappingPairs(n *yaml.Node) []kv {
 	return pairs
 }
 
-// scalarString returns the textual value of a scalar node, or "" for nil
-// or non-scalar nodes. Explicit `null` scalars also return "".
+// scalarString returns "" for nil, non-scalar and explicit null nodes.
 func scalarString(n *yaml.Node) string {
 	if n == nil || n.Kind != yaml.ScalarNode {
 		return ""
@@ -41,8 +36,6 @@ func scalarString(n *yaml.Node) string {
 	return n.Value
 }
 
-// nodeToAny converts a yaml.Node into the plain Go value that yaml.Unmarshal
-// into `any` would produce.
 func nodeToAny(n *yaml.Node) any {
 	if n == nil {
 		return nil
@@ -84,7 +77,8 @@ func scalarToAny(n *yaml.Node) any {
 		}
 		return n.Value
 	case "!!int":
-		if v, err := strconv.ParseInt(n.Value, 10, 64); err == nil {
+		var v int64
+		if err := n.Decode(&v); err == nil {
 			return v
 		}
 		return n.Value

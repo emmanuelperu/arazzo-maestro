@@ -97,7 +97,10 @@ func TestStepSelfRetry(t *testing.T) {
 		{"explicit zero", []FailureAction{{Type: "retry", RetryLimit: 0, RetryLimitSet: true}}, 0, true},
 		{"other step is skipped", []FailureAction{{Type: "retry", StepID: "other"}}, 0, false},
 		{"other workflow is skipped", []FailureAction{{Type: "retry", WorkflowID: "wf"}}, 0, false},
-		{"first self retry wins", []FailureAction{{Type: "end"}, {Type: "retry", RetryLimit: 3, RetryLimitSet: true}, {Type: "retry"}}, 3, true},
+		{"first self retry wins", []FailureAction{{Type: "end", Criteria: []SuccessCriterion{{Condition: "$statusCode == 400"}}}, {Type: "retry", RetryLimit: 3, RetryLimitSet: true}, {Type: "retry"}}, 3, true},
+		{"unconditional end first makes the retry unreachable", []FailureAction{{Type: "end"}, {Type: "retry"}}, 0, false},
+		{"unconditional goto first makes the retry unreachable", []FailureAction{{Type: "goto", StepID: "other"}, {Type: "retry"}}, 0, false},
+		{"unresolved reference does not block", []FailureAction{{Reference: "$components.failureActions.ghost"}, {Type: "retry"}}, 1, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -117,5 +120,61 @@ func TestWorkflowFileNameRejectsEscapingIDs(t *testing.T) {
 	}
 	if name, err := (Workflow{WorkflowID: "place-order_2"}).FileName(".hurl"); err != nil || name != "place-order_2.hurl" {
 		t.Errorf("FileName = %q, %v", name, err)
+	}
+}
+
+func TestSuccessCriterionDescribeAndIsSimple(t *testing.T) {
+	cases := []struct {
+		c        SuccessCriterion
+		describe string
+		simple   bool
+	}{
+		{SuccessCriterion{Condition: "$statusCode == 200"}, "$statusCode == 200", true},
+		{SuccessCriterion{Condition: "x", Type: "simple"}, "[simple] x", true},
+		{SuccessCriterion{Condition: "^ok$", Context: "$response.body", Type: "regex"}, "[regex] ^ok$  (context: $response.body)", false},
+		{SuccessCriterion{Condition: "$.id", Type: "jsonpath", TypeVersion: "rfc9535"}, "[jsonpath rfc9535] $.id", false},
+		{SuccessCriterion{Condition: "x", TypeVersion: "draft"}, "[draft] x", false},
+	}
+	for _, c := range cases {
+		if got := c.c.Describe(); got != c.describe {
+			t.Errorf("Describe(%+v) = %q, want %q", c.c, got, c.describe)
+		}
+		if got := c.c.IsSimple(); got != c.simple {
+			t.Errorf("IsSimple(%+v) = %v, want %v", c.c, got, c.simple)
+		}
+	}
+}
+
+func TestInputPropertyTypeLabel(t *testing.T) {
+	cases := map[string]InputProperty{
+		"string":           {Type: "string"},
+		"string, required": {Type: "string", Required: true},
+		"required":         {Required: true},
+		"":                 {},
+	}
+	for want, in := range cases {
+		if got := in.TypeLabel(); got != want {
+			t.Errorf("TypeLabel(%+v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestStepAsyncKind(t *testing.T) {
+	cases := []struct {
+		step  Step
+		async bool
+		kind  string
+	}{
+		{Step{OperationID: "op"}, false, "AsyncAPI step"},
+		{Step{ChannelPath: "{$sourceDescriptions.ev.url}#/channels/c"}, true, "AsyncAPI step"},
+		{Step{Action: "receive"}, true, "AsyncAPI receive step"},
+	}
+	for _, c := range cases {
+		if got := c.step.IsAsync(); got != c.async {
+			t.Errorf("IsAsync(%+v) = %v, want %v", c.step, got, c.async)
+		}
+		if got := c.step.AsyncKind(); got != c.kind {
+			t.Errorf("AsyncKind(%+v) = %q, want %q", c.step, got, c.kind)
+		}
 	}
 }
