@@ -45,6 +45,7 @@ const llmsTxt = await readRequired('llms.txt');
 const llmsFullTxt = await readRequired('llms-full.txt');
 await readRequired('404.html');
 await readRequired('docs/index.html');
+await readRequired('legal/index.html');
 
 // robots.txt
 if (!robotsTxt.includes(`Sitemap: ${SITE_URL}/sitemap.xml`)) {
@@ -58,7 +59,7 @@ if (!sitemapXml.startsWith('<?xml version="1.0" encoding="UTF-8"?>') || !sitemap
 const locs = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
 if (locs.length === 0) fail('sitemap.xml: contains no <loc> entries');
 if (new Set(locs).size !== locs.length) fail('sitemap.xml: contains duplicate <loc> entries');
-for (const required of [`${SITE_URL}/`, `${SITE_URL}/docs/`, ...GUIDES.map((g) => `${SITE_URL}/docs/${g.slug}/`)]) {
+for (const required of [`${SITE_URL}/`, `${SITE_URL}/docs/`, `${SITE_URL}/legal/`, ...GUIDES.map((g) => `${SITE_URL}/docs/${g.slug}/`)]) {
   if (!locs.includes(required)) fail(`sitemap.xml: missing required URL ${required}`);
 }
 for (const loc of locs) {

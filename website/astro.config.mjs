@@ -27,8 +27,12 @@ export default defineConfig({
       logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg' },
       favicon: '/favicon.svg',
       customCss: ['./src/styles/brand.css'],
-      // Adds the way back to the landing page next to the GitHub icon.
-      components: { SocialIcons: './src/components/SocialIcons.astro' },
+      // Adds the way back to the landing page next to the GitHub icon, and
+      // the legal notice link under every page.
+      components: {
+        SocialIcons: './src/components/SocialIcons.astro',
+        Footer: './src/components/Footer.astro',
+      },
       expressiveCode: {
         // Wrapped lines never scroll sideways: nothing to reach by keyboard, and
         // the text reflows at 320px (WCAG 1.4.10).
