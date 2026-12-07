@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,12 +17,17 @@ import (
 // stdout, stderr, and the error returned by Execute.
 func runCmd(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	return runCmdContext(t, context.Background(), args...)
+}
+
+func runCmdContext(t *testing.T, ctx context.Context, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
 	root := newRootCmd()
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(args)
-	err = root.Execute()
+	err = root.ExecuteContext(ctx)
 	return out.String(), errOut.String(), err
 }
 
@@ -250,5 +256,99 @@ func TestVersionStringPrefersInjectedValue(t *testing.T) {
 	version = "dev"
 	if got := versionString(); got != "dev" {
 		t.Errorf("versionString() = %q, want dev for source builds", got)
+	}
+}
+
+func TestLintSeveralFilesKeepsGoingPastUnreadableOne(t *testing.T) {
+	good := filepath.Join(examplesDir(t), "shop.arazzo.yaml")
+	out, stderr, err := runCmd(t, "lint", "/no/such/file.yaml", good)
+	if err == nil || !strings.Contains(err.Error(), "1 file(s) could not be read") {
+		t.Fatalf("want a read failure summary, got %v", err)
+	}
+	if !strings.Contains(stderr, "failed to read /no/such/file.yaml") {
+		t.Errorf("want the read error on stderr, got %q", stderr)
+	}
+	if !strings.Contains(out, "OK: "+good) {
+		t.Errorf("the readable file must still be linted, got %q", out)
+	}
+}
+
+func TestLintCountsErrorsAndWarningsSeparately(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(examplesDir(t), "order-events.arazzo.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, f := range []string{"order-events-api.yaml", "order-events-asyncapi.yaml"} {
+		b, err := os.ReadFile(filepath.Join(examplesDir(t), f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, f), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The example lints with two warnings; a duplicate workflowId adds one error.
+	broken := string(src) + "  - workflowId: " + firstWorkflowID(t, string(src)) + "\n    steps: []\n"
+	path := filepath.Join(dir, "broken.arazzo.yaml")
+	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = runCmd(t, "lint", path)
+	if err == nil || !strings.Contains(err.Error(), "error(s) and 2 warning(s) found") {
+		t.Errorf("want errors and warnings counted apart, got %v", err)
+	}
+}
+
+func firstWorkflowID(t *testing.T, src string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(src, "workflowId: ")
+	id, _, _ := strings.Cut(rest, "\n")
+	if !ok || id == "" {
+		t.Fatal("no workflowId in the example")
+	}
+	return id
+}
+
+func TestViewMermaidWarnsOnIgnoredFlags(t *testing.T) {
+	src := filepath.Join(examplesDir(t), "shop.arazzo.yaml")
+	_, stderr, err := runCmd(t, "view", src, "-o", t.TempDir(), "--format", "mermaid", "--layout", "bogus", "--theme", "nope")
+	if err != nil {
+		t.Fatalf("ignored flags must not fail the mermaid output: %v", err)
+	}
+	for _, flag := range []string{"--layout", "--theme"} {
+		if !strings.Contains(stderr, "warning: "+flag+" is ignored with --format mermaid") {
+			t.Errorf("want a warning for %s, got %q", flag, stderr)
+		}
+	}
+	if _, stderr, _ := runCmd(t, "view", src, "-o", t.TempDir(), "--format", "mermaid"); stderr != "" {
+		t.Errorf("no warning expected without those flags, got %q", stderr)
+	}
+}
+
+func TestGenPerfAcceptsK6DayDurations(t *testing.T) {
+	src := filepath.Join(examplesDir(t), "shop.arazzo.yaml")
+	for _, d := range []string{"1d", "1d12h", "90s"} {
+		if _, _, err := runCmd(t, "test", "gen", "perf", src, "-o", t.TempDir(), "--duration="+d); err != nil {
+			t.Errorf("--duration=%s: %v", d, err)
+		}
+	}
+}
+
+func TestGenPerfRejectsInvalidLoadProfile(t *testing.T) {
+	src := filepath.Join(examplesDir(t), "shop.arazzo.yaml")
+	for _, tt := range []struct{ flag, value, want string }{
+		{"--vus", "0", "invalid --vus 0"},
+		{"--vus", "-3", "invalid --vus -3"},
+		{"--duration", "soon", `invalid --duration "soon"`},
+		{"--duration", "0s", `invalid --duration "0s"`},
+		{"--duration", "", `invalid --duration ""`},
+		{"--duration", "xd", `invalid --duration "xd"`},
+		{"--duration", "1d-2h", `invalid --duration "1d-2h"`},
+	} {
+		_, _, err := runCmd(t, "test", "gen", "perf", src, "-o", t.TempDir(), tt.flag+"="+tt.value)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s=%q: want %q, got %v", tt.flag, tt.value, tt.want, err)
+		}
 	}
 }

@@ -13,9 +13,9 @@ import (
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
 )
 
-// remoteTransport overrides the HTTPS transport used to fetch sources;
-// nil keeps the default one.
-var remoteTransport http.RoundTripper
+// remoteTransportKey is the command context key of an HTTPS transport
+// overriding the default one used to fetch sources.
+type remoteTransportKey struct{}
 
 const defaultRemoteMaxSize = "2MiB"
 
@@ -54,12 +54,13 @@ func (f *remoteFlags) options(cmd *cobra.Command) (oasresolver.RemoteOptions, er
 	if f.maxRedirects < 0 {
 		return oasresolver.RemoteOptions{}, fmt.Errorf("invalid --remote-max-redirects %d: must be zero or more", f.maxRedirects)
 	}
+	transport, _ := cmd.Context().Value(remoteTransportKey{}).(http.RoundTripper)
 	return oasresolver.RemoteOptions{
 		Allow:        f.allow,
 		MaxSize:      maxSize,
 		Timeout:      f.timeout,
 		MaxRedirects: f.maxRedirects,
-		Transport:    remoteTransport,
+		Transport:    transport,
 	}, nil
 }
 
