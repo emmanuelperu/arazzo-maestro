@@ -2,8 +2,8 @@
 
 Honest, field-by-field status of `arazzo-maestro` against the official
 [Arazzo 1.1.0 specification](https://spec.openapis.org/arazzo/latest.html),
-audited section by section on 2026-06-05, matrix kept current through
-the spec-compliance wave (PRs #78 to #90, merged 2026-07). Tracking
+audited section by section on 2026-06-05, matrix updated with each
+change that moves a cell since. Tracking
 issue [#58](https://github.com/emmanuelperu/arazzo-maestro/issues/58)
 is closed.
 
@@ -132,6 +132,6 @@ Six parallel reviews against the official spec text
 (`OAI/Arazzo-Specification`, `versions/1.1.0.md`), one per area:
 document objects, workflow object, step + request body, criteria +
 actions, runtime-expression ABNF, parameters + documentation claims.
-Every ⛔ above was verified against the embedded schema or by executing
+Every non-compliance listed above was verified against the embedded schema or by executing
 the code, not inferred. Corrections welcome: file an issue with the
 `spec-compliance` label.

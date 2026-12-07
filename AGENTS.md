@@ -122,7 +122,7 @@ internal/
 │                            security → credentials for the generators;
 │                            local files, HTTPS behind --allow-remote
 ├── expr/                    Arazzo runtime-expression parser shared by
-│                            the linter and the generators
+│                            the generators, payload and oasresolver
 ├── payload/                 requestBody contentType + replacements
 ├── hurlgen/                 model.Workflow + oasresolver → .hurl e2e
 │                            tests ([Captures], [Asserts], {{baseUrl}})
@@ -178,7 +178,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 `renderer` → `model` + `oasresolver` + `theme`,
 `mermaidgen` → `model` + `oasresolver`, `cmd` → all.
 
-### State as of 2026-11-29
+### State as of 2026-12-07
 
 | Area | Status | Where |
 |---|---|---|
