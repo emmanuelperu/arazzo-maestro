@@ -16,8 +16,8 @@ import { check } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://orders.example.com/api/v1";
 
-const username = __ENV["username"] || '';
-const password = __ENV["password"] || '';
+const username = __ENV["username"] ?? '';
+const password = __ENV["password"] ?? '';
 
 export const options = {
   vus: 1,
@@ -48,7 +48,7 @@ export default function () {
 
   // Step: get-order
   // The order id is self-provisioned from the listing step.
-  const get_orderRes = http.request('GET', `${BASE_URL}/orders/${list_orders_firstOrderId}`, null, { headers: { "Authorization": `Bearer ${login_token}` } });
+  const get_orderRes = http.request('GET', `${BASE_URL}/orders/${encodeURIComponent(list_orders_firstOrderId)}`, null, { headers: { "Authorization": `Bearer ${login_token}` } });
   check(get_orderRes, {
     "get-order: $statusCode == 200": (r) => r.status === 200,
   });

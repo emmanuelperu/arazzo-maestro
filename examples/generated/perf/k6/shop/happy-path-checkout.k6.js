@@ -17,14 +17,13 @@ import { check } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://shop.example.com/api/v1";
 
-const productId = __ENV["productId"] || "prod-001";
-const orderId = __ENV["orderId"] || "order-001";
-const acceptLanguage = __ENV["acceptLanguage"] || "fr-FR";
+const productId = __ENV["productId"] ?? "prod-001";
+const orderId = __ENV["orderId"] ?? "order-001";
+const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively
-// and coerces numeric strings for ordering operators.
+// and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }
-function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
 function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }
 
@@ -44,7 +43,7 @@ export default function () {
 
   // Step: get-product
   // Fetch the selected product's full details
-  const get_productRes = http.request('GET', `${BASE_URL}/products/${list_catalog_firstProductId}`, null, { headers: { "Accept-Language": acceptLanguage } });
+  const get_productRes = http.request('GET', `${BASE_URL}/products/${encodeURIComponent(list_catalog_firstProductId)}`, null, { headers: { "Accept-Language": acceptLanguage } });
   check(get_productRes, {
     "get-product: $statusCode == 200": (r) => r.status === 200,
   });
@@ -75,7 +74,7 @@ export default function () {
     "expiryDate": "12/26",
     "method": "card"
   };
-  const payRes = http.request('POST', `${BASE_URL}/orders/${orderId}/payment`, JSON.stringify(payBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
+  const payRes = http.request('POST', `${BASE_URL}/orders/${encodeURIComponent(orderId)}/payment`, JSON.stringify(payBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
   check(payRes, {
     "pay: $statusCode == 200": (r) => r.status === 200,
     "pay: $response.body#/status == 'OK'": (r) => sameText(bodyAt(r, "status"), "OK"),

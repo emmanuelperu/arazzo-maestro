@@ -19,16 +19,14 @@ import { check } from 'k6';
 const BASE_URL_flights = __ENV.BASE_URL_flights || "https://flights.example.com/v1";
 const BASE_URL_hotels = __ENV.BASE_URL_hotels || "https://hotels.example.com/v2";
 
-const flightNumber = __ENV["flightNumber"] || "AF1234";
-const traveller = __ENV["traveller"] || "Ada Lovelace";
-const nights = __ENV["nights"] || 3;
+const flightNumber = __ENV["flightNumber"] ?? "AF1234";
+const traveller = __ENV["traveller"] ?? "Ada Lovelace";
+const nights = __ENV["nights"] === undefined ? 3 : Number(__ENV["nights"]);
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively
-// and coerces numeric strings for ordering operators.
+// and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }
-function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
-function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }
 
 export const options = {
   vus: 1,

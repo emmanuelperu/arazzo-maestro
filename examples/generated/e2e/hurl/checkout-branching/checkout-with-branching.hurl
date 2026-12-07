@@ -28,10 +28,10 @@ Content-Type: application/json
 ```
 
 HTTP 200
-[Asserts]
-jsonpath "$.status" matches /(?i)^OK$/
 [Captures]
 pay_paymentStatus: jsonpath "$.status"
+[Asserts]
+jsonpath "$.status" matches /(?i)^OK$/
 
 # Step: confirm-order
 # Payment accepted, confirm the order and capture the receipt id.

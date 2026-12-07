@@ -43,10 +43,10 @@ GET {{baseUrl}}/orders/{{placeOrder_orderId}}
 # retry approximated: Hurl retries on any failed assert, Arazzo only when $response.body#/status == 'awaiting-payment'
 [Options]
 retry: 5
-retry-interval: 1000
+retry-interval: 1000ms
 
 HTTP 200
-[Asserts]
-jsonpath "$.status" matches /(?i)^paid$/
 [Captures]
 getOrder_status: jsonpath "$.status"
+[Asserts]
+jsonpath "$.status" matches /(?i)^paid$/

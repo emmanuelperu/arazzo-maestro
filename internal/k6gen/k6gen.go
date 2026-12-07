@@ -55,6 +55,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"mime"
 	neturl "net/url"
 	"regexp"
 	"sort"
@@ -111,13 +112,7 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source, opts Op
 	}
 	b.WriteString("\n")
 	writeInputs(&b, wf.Inputs, ids, subAccessedInputs(wf, ids))
-	// Only a bare status comparison renders without a helper call.
-	if checksCall(wf.Steps, "(") {
-		b.WriteString(criteriaHelpers)
-	}
-	if checksCall(wf.Steps, "matchesRe(") {
-		b.WriteString(regexHelper)
-	}
+	writeHelpers(&b, checkPredicates(wf.Steps))
 	writeOptions(&b, opts)
 	writeDefaultFunc(&b, wf, sources, ids, baseFor)
 	return b.String(), nil
@@ -151,22 +146,22 @@ func baseURLConsts(wf model.Workflow, sources map[string]*oasresolver.Source) ([
 }
 
 func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst) {
-	fmt.Fprintf(b, "// Workflow: %s\n", wf.WorkflowID)
+	fmt.Fprintf(b, "// Workflow: %s\n", commentText("", wf.WorkflowID))
 	if wf.Summary != "" {
-		fmt.Fprintf(b, "// %s\n", wf.Summary)
+		fmt.Fprintf(b, "// %s\n", commentText("", wf.Summary))
 	}
 	b.WriteString("//\n// k6 performance test generated from an Arazzo workflow.\n")
 	if len(bases) == 1 {
 		b.WriteString("// Base URL: override with `k6 run -e BASE_URL=<endpoint> <file>`.\n")
 		if bases[0].def != "" {
-			fmt.Fprintf(b, "//   default (OpenAPI servers): %s\n", bases[0].def)
+			fmt.Fprintf(b, "//   default (OpenAPI servers): %s\n", commentText("", bases[0].def))
 		}
 	} else {
 		b.WriteString("// Base URLs, one per OpenAPI source: override each with `k6 run -e <name>=<endpoint> <file>`.\n")
 		for _, c := range bases {
-			fmt.Fprintf(b, "//   - %s (source %s)", c.name, c.source)
+			fmt.Fprintf(b, "//   - %s (source %s)", c.name, commentText("", c.source))
 			if c.def != "" {
-				fmt.Fprintf(b, ", default (OpenAPI servers): %s", c.def)
+				fmt.Fprintf(b, ", default (OpenAPI servers): %s", commentText("", c.def))
 			}
 			b.WriteString("\n")
 		}
@@ -181,7 +176,7 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst) {
 	if len(wf.Inputs) > 0 {
 		b.WriteString("//\n// Inputs: override each with `-e <name>=<value>`.\n")
 		for _, in := range wf.Inputs {
-			fmt.Fprintf(b, "//   - %s (%s)\n", in.Name, in.TypeLabel())
+			fmt.Fprintf(b, "//   - %s (%s)\n", commentText("", in.Name), commentText("", in.TypeLabel()))
 		}
 	}
 	b.WriteString("\n")
@@ -294,9 +289,22 @@ func writeInputs(b *strings.Builder, inputs []model.InputProperty, ids *identTab
 		if ident != jsIdent(in.Name) {
 			fmt.Fprintf(b, "// input %s: identifier %s was already taken, declared as %s\n", jsString(in.Name), jsIdent(in.Name), ident)
 		}
-		fmt.Fprintf(b, "const %s = __ENV[%s] || %s;\n", ident, jsString(in.Name), jsDefault(in.Default))
+		fmt.Fprintf(b, "const %s = %s;\n", ident, envInput(in))
 	}
 	b.WriteString("\n")
+}
+
+// envInput reads an input from __ENV, whose values are always strings:
+// typed inputs are coerced, and ?? keeps an explicit empty override.
+func envInput(in model.InputProperty) string {
+	env, def := "__ENV["+jsString(in.Name)+"]", jsDefault(in.Default)
+	switch in.Type {
+	case "integer", "number":
+		return fmt.Sprintf("%s === undefined ? %s : Number(%s)", env, def, env)
+	case "boolean":
+		return fmt.Sprintf(`%s === undefined ? %s : %s === "true"`, env, def, env)
+	}
+	return env + " ?? " + def
 }
 
 // subAccessedInputs reports whether any reference sub-accesses a declared
@@ -364,14 +372,12 @@ func writeDefaultFunc(b *strings.Builder, wf model.Workflow, sources map[string]
 }
 
 func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver.Source, ids *identTable, baseFor func(model.Step) string) {
-	fmt.Fprintf(b, "  // Step: %s\n", s.StepID)
+	fmt.Fprintf(b, "  // Step: %s\n", commentText("  ", s.StepID))
 	if s.Description != "" {
-		for _, line := range strings.Split(strings.TrimSpace(s.Description), "\n") {
-			fmt.Fprintf(b, "  // %s\n", line)
-		}
+		fmt.Fprintf(b, "  // %s\n", commentText("  ", strings.TrimSpace(s.Description)))
 	}
 	for _, n := range s.Notes {
-		fmt.Fprintf(b, "  // %s\n", n)
+		fmt.Fprintf(b, "  // %s\n", commentText("  ", n))
 	}
 	if s.WorkflowID != "" {
 		fmt.Fprintf(b, "  // not supported: this step invokes workflow %q (workflowId); no request generated\n", s.WorkflowID)
@@ -381,21 +387,21 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 			b.WriteString("  // warning: parameters are not forwarded to the invoked workflow\n")
 		}
 		if len(s.Outputs) > 0 {
-			fmt.Fprintf(b, "  // warning: outputs %s are not captured; later references to them stay unresolved\n", model.OutputNames(s.Outputs))
+			fmt.Fprintf(b, "  // warning: outputs %s are not captured; later references to them stay unresolved\n", commentText("  ", model.OutputNames(s.Outputs)))
 		}
 		return
 	}
 	if s.IsAsync() {
-		fmt.Fprintf(b, "  // not supported: %s; no message sent or received, no request generated\n", s.AsyncKind())
+		fmt.Fprintf(b, "  // not supported: %s; no message sent or received, no request generated\n", commentText("  ", s.AsyncKind()))
 		if len(s.Outputs) > 0 {
-			fmt.Fprintf(b, "  // warning: outputs %s are not captured; later references to them stay unresolved\n", model.OutputNames(s.Outputs))
+			fmt.Fprintf(b, "  // warning: outputs %s are not captured; later references to them stay unresolved\n", commentText("  ", model.OutputNames(s.Outputs)))
 		}
 		return
 	}
 
 	for _, p := range s.Parameters {
 		if p.Reference != "" {
-			fmt.Fprintf(b, "  // unresolved component reference (parameter dropped): %s\n", p.Reference)
+			fmt.Fprintf(b, "  // unresolved component reference (parameter dropped): %s\n", commentText("  ", p.Reference))
 		}
 	}
 	// s is a copy: dropping unresolved entries here, before the scan,
@@ -413,7 +419,7 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 	}
 	translate := func(r string) string { return translateInlineExpr(r, ids) }
 	for _, e := range expr.UnsupportedInline(model.InlineValues(s, effective), translate) {
-		fmt.Fprintf(b, "  // unsupported expression (not translated): %s\n", e)
+		fmt.Fprintf(b, "  // unsupported expression (not translated): %s\n", commentText("  ", e))
 	}
 
 	op, method, path, ok := resolveRequestLine(s, sources, ids)
@@ -421,14 +427,14 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 	if !ok {
 		method = "GET"
 		if s.OperationPath != "" {
-			fmt.Fprintf(b, "  // unresolved operationPath: %s\n", s.OperationPath)
+			fmt.Fprintf(b, "  // unresolved operationPath: %s\n", commentText("  ", s.OperationPath))
 			// The raw reference carries JSON-pointer escapes and braces, so
 			// the placeholder URL names the step instead; escaping keeps the
 			// stepId from breaking the backtick URL literal.
 			url = baseFor(s) + "/__unresolved__/" + neturl.PathEscape(s.StepID)
 		} else {
-			fmt.Fprintf(b, "  // unresolved operationId: %s\n", s.OperationID)
-			url = baseFor(s) + "/__unresolved__/" + s.OperationID
+			fmt.Fprintf(b, "  // unresolved operationId: %s\n", commentText("  ", s.OperationID))
+			url = baseFor(s) + "/__unresolved__/" + jsTemplateEscaper.Replace(s.OperationID)
 		}
 	}
 	url += queryString(s.Parameters, ids)
@@ -491,7 +497,7 @@ func writeRetryLoop(b *strings.Builder, resVar, checksVar, request string, a mod
 		if len(preds) == len(a.Criteria) {
 			stop += fmt.Sprintf(" || !((r) => %s)(%s)", strings.Join(preds, " && "), resVar)
 		} else {
-			fmt.Fprintf(b, "  // retry approximated: retries on any failed check, Arazzo only when %s\n", strings.Join(conds, " and "))
+			fmt.Fprintf(b, "  // retry approximated: retries on any failed check, Arazzo only when %s\n", commentText("  ", strings.Join(conds, " and ")))
 		}
 	}
 	fmt.Fprintf(b, "  let %s;\n", resVar)
@@ -529,13 +535,13 @@ func writeBody(b *strings.Builder, stepID string, body *model.RequestBody, effec
 		return "null"
 	}
 	if ctKnown {
-		fmt.Fprintf(b, "  // requestBody content-type: %s\n", ct)
+		fmt.Fprintf(b, "  // requestBody content-type: %s\n", commentText("  ", ct))
 	} else {
 		b.WriteString("  // requestBody content-type: unknown (omitted by Arazzo; the operation declares none or several non-JSON types)\n")
 	}
 	for _, r := range body.Replacements {
 		val, _ := jsonMarshal(r.Value, "", "")
-		fmt.Fprintf(b, "  // replacement: %s = %s\n", r.Target, val)
+		fmt.Fprintf(b, "  // replacement: %s = %s\n", commentText("  ", r.Target), val)
 	}
 	for _, u := range unresolved {
 		fmt.Fprintf(b, "  // warning: replacement target %q did not resolve in the payload\n", u)
@@ -548,10 +554,19 @@ func writeBody(b *strings.Builder, stepID string, body *model.RequestBody, effec
 	}
 	if raw, err := jsBodyValue(effective, ids); err == nil {
 		fmt.Fprintf(b, "  const %s = %s;\n", name, raw)
+		// k6 form-encodes a plain object body itself.
+		if _, isMap := effective.(map[string]any); isMap && isFormMediaType(ct) {
+			return name
+		}
 		return "JSON.stringify(" + name + ")"
 	}
 	fmt.Fprintf(b, "  const %s = %s;\n", name, jsString(fmt.Sprintf("%v", effective)))
 	return name
+}
+
+func isFormMediaType(ct string) bool {
+	mt, _, err := mime.ParseMediaType(ct)
+	return err == nil && mt == "application/x-www-form-urlencoded"
 }
 
 // jsBodyValue renders a requestBody value as a JS expression: declared
@@ -684,7 +699,7 @@ func checkLabel(stepID string, c model.SuccessCriterion, seen map[string]int) st
 
 func writeUnchecked(b *strings.Builder, unchecked []string) {
 	for _, u := range unchecked {
-		fmt.Fprintf(b, "  // not checked: %s\n", u)
+		fmt.Fprintf(b, "  // not checked: %s\n", commentText("  ", u))
 	}
 }
 
@@ -711,14 +726,31 @@ func resolveRequestLine(s model.Step, sources map[string]*oasresolver.Source, id
 	return op, op.Method, substitutePathParams(op.Path, s.Parameters, ids), true
 }
 
+var pathPlaceholderRe = regexp.MustCompile(`\{([^{}]+)\}`)
+
+// substitutePathParams fills every {name} placeholder in one pass, so a
+// value containing another placeholder is never substituted again. The
+// path's own text lands in the backtick URL literal, hence the escaping.
 func substitutePathParams(path string, params []model.Parameter, ids *identTable) string {
+	values := map[string]string{}
 	for _, p := range params {
-		if p.In != "path" {
+		if _, seen := values[p.Name]; p.In == "path" && !seen {
+			values[p.Name] = encodedURLValue(p.Value, ids)
+		}
+	}
+	var b strings.Builder
+	text := 0
+	for _, loc := range pathPlaceholderRe.FindAllStringSubmatchIndex(path, -1) {
+		value, ok := values[path[loc[2]:loc[3]]]
+		if !ok {
 			continue
 		}
-		path = strings.ReplaceAll(path, "{"+p.Name+"}", urlValue(p.Value, ids))
+		b.WriteString(jsTemplateEscaper.Replace(path[text:loc[0]]))
+		b.WriteString(value)
+		text = loc[1]
 	}
-	return path
+	b.WriteString(jsTemplateEscaper.Replace(path[text:]))
+	return b.String()
 }
 
 // queryString builds the URL query suffix (?a=1&b=2) from the step's
@@ -729,7 +761,7 @@ func queryString(params []model.Parameter, ids *identTable) string {
 		if p.In != "query" {
 			continue
 		}
-		parts = append(parts, p.Name+"="+urlValue(p.Value, ids))
+		parts = append(parts, uriComponent(p.Name)+"="+encodedURLValue(p.Value, ids))
 	}
 	if len(parts) == 0 {
 		return ""
@@ -784,17 +816,59 @@ func cookiesObject(params []model.Parameter, ids *identTable) string {
 func querystringValue(params []model.Parameter, ids *identTable) string {
 	for _, p := range params {
 		if p.In == "querystring" {
-			return urlValue(p.Value, ids)
+			return templateValue(p.Value, ids)
 		}
 	}
 	return ""
 }
 
-// urlValue renders a path or query parameter for interpolation inside a
-// backtick URL literal: declared runtime expressions become
-// ${identifier} (whole-string or embedded {$expr}), anything else is
-// inlined verbatim.
-func urlValue(v any, ids *identTable) string {
+// encodedURLValue renders a path or query parameter value for the
+// backtick URL literal, percent-encoded like encodeURIComponent: literal
+// text at generation time, declared runtime expressions (whole-string or
+// embedded {$expr}) at run time.
+func encodedURLValue(v any, ids *identTable) string {
+	s := paramText(v)
+	if jsExpr, isExpr := exprIdent(s, ids); isExpr {
+		return "${encodeURIComponent(" + jsExpr + ")}"
+	}
+	var b strings.Builder
+	text := 0
+	for _, loc := range expr.EmbeddedRe.FindAllStringSubmatchIndex(s, -1) {
+		jsExpr, isExpr := exprIdent(s[loc[2]:loc[3]], ids)
+		if !isExpr {
+			continue
+		}
+		b.WriteString(uriComponent(s[text:loc[0]]))
+		b.WriteString("${encodeURIComponent(" + jsExpr + ")}")
+		text = loc[1]
+	}
+	b.WriteString(uriComponent(s[text:]))
+	return b.String()
+}
+
+// uriComponent percent-encodes s as JS encodeURIComponent would (minus
+// its few unescaped sub-delims), which also leaves nothing a template
+// literal treats as syntax.
+func uriComponent(s string) string {
+	return strings.ReplaceAll(neturl.QueryEscape(s), "+", "%20")
+}
+
+// paramText is the wire text of a parameter value: strings as is, other
+// values as JSON (3, true, null, {"a":1}), never Go's %v syntax.
+func paramText(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	if raw, err := jsonMarshal(v, "", ""); err == nil {
+		return raw
+	}
+	return fmt.Sprint(v)
+}
+
+// templateValue renders the whole-query-string parameter for the backtick
+// URL literal, unencoded since it is already a query string: declared
+// runtime expressions become ${identifier}, literal text is escaped.
+func templateValue(v any, ids *identTable) string {
 	if s, ok := v.(string); ok {
 		if jsExpr, isExpr := exprIdent(s, ids); isExpr {
 			return "${" + jsExpr + "}"
@@ -809,7 +883,7 @@ func urlValue(v any, ids *identTable) string {
 			return m
 		})
 	}
-	return fmt.Sprintf("%v", v)
+	return jsTemplateEscaper.Replace(paramText(v))
 }
 
 // headerValue renders a header parameter as a JS expression: declared
@@ -825,7 +899,7 @@ func headerValue(v any, ids *identTable) string {
 		}
 		return jsString(s)
 	}
-	return fmt.Sprintf("%v", v)
+	return jsString(paramText(v))
 }
 
 // translateCaptureExpr maps an Arazzo output expression to the JS that
@@ -847,7 +921,7 @@ func translateCaptureExpr(resVar, s string) string {
 	case expr.KindStatusCode:
 		return resVar + ".status"
 	default:
-		return "null; // unsupported: " + s
+		return "null; // unsupported: " + commentText("  ", s)
 	}
 }
 
@@ -909,7 +983,9 @@ func regexPredicate(c model.SuccessCriterion) (string, bool) {
 	return fmt.Sprintf("matchesRe(%s, %s)", value, jsString(c.Condition)), true
 }
 
-var jsIncompatibleRegexRe = regexp.MustCompile(`\(\?[^:]|\\[AzpP]`)
+// jsIncompatibleRegexRe also catches RE2's POSIX classes ([[:digit:]]),
+// which JS reads as a plain character set.
+var jsIncompatibleRegexRe = regexp.MustCompile(`\(\?[^:]|\\[AzpP]|\[:\^?[a-z]+:\]`)
 
 func jsCompatibleRegex(p string) bool {
 	if _, err := regexp.Compile(p); err != nil {
@@ -920,26 +996,40 @@ func jsCompatibleRegex(p string) bool {
 
 // predicate renders a translatable condition as a JS boolean over the
 // response r. Strings compare case-insensitively and numeric strings are
-// coerced for ordering operators, as the Arazzo spec requires; the
-// helpers come from criteriaHelpers.
+// coerced, as the Arazzo spec requires; headers are always text, so a
+// number or boolean literal is compared against the header's text. A !=
+// fails when the value is missing (absent field, non-JSON body) rather
+// than passing vacuously. The helpers come from criteriaHelpers.
 func predicate(c expr.Condition) string {
 	if c.Subject == expr.SubjectStatus {
 		return fmt.Sprintf("r.status %s %s", jsOp(c.Op), c.Value)
 	}
-	value := fmt.Sprintf("headerOf(r, %s)", jsString(c.HeaderName))
-	if c.Subject == expr.SubjectBody {
+	header := c.Subject == expr.SubjectHeader
+	var value string
+	switch {
+	case header:
+		value = fmt.Sprintf("headerOf(r, %s)", jsString(c.HeaderName))
+	case c.Pointer == "" && c.Kind == expr.LiteralString:
+		value = "r.body"
+	default:
 		value = fmt.Sprintf("bodyAt(r, %s)", jsString(jsonPointerToGJSON(c.Pointer)))
 	}
+	var cmp string
 	switch {
-	case c.Kind == expr.LiteralString && c.Op == "==":
-		return fmt.Sprintf("sameText(%s, %s)", value, jsString(c.Value))
-	case c.Kind == expr.LiteralString:
-		return fmt.Sprintf("!sameText(%s, %s)", value, jsString(c.Value))
-	case c.Kind == expr.LiteralNumber && c.Op != "==" && c.Op != "!=":
-		return fmt.Sprintf("asNumber(%s) %s %s", value, c.Op, c.Value)
+	case c.Kind == expr.LiteralString, header && c.Kind == expr.LiteralBool:
+		cmp = fmt.Sprintf("sameText(%s, %s)", value, jsString(c.Value))
+		if c.Op == "!=" {
+			cmp = "!" + cmp
+		}
+	case c.Kind == expr.LiteralNumber && (header || c.Op != "==" && c.Op != "!="):
+		cmp = fmt.Sprintf("asNumber(%s) %s %s", value, jsOp(c.Op), c.Value)
 	default:
-		return fmt.Sprintf("%s %s %s", value, jsOp(c.Op), c.Value)
+		cmp = fmt.Sprintf("%s %s %s", value, jsOp(c.Op), c.Value)
 	}
+	if c.Op == "!=" {
+		return value + " !== undefined && " + cmp
+	}
+	return cmp
 }
 
 func jsOp(op string) string {
@@ -952,17 +1042,17 @@ func jsOp(op string) string {
 	return op
 }
 
-// criteriaHelpers are emitted once when a check reads the body or a
-// header: reads never throw on a non-JSON body or a missing header, so a
-// failed read fails the check instead of aborting the iteration.
-const criteriaHelpers = `// Success-criteria helpers: Arazzo compares strings case-insensitively
-// and coerces numeric strings for ordering operators.
-function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }
-function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }
-function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
-function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }
+type jsHelper struct{ name, src string }
 
-`
+// criteriaHelpers are emitted only when a check calls them: reads never
+// throw on a non-JSON body or a missing header, so a failed read fails
+// the check instead of aborting the iteration.
+var criteriaHelpers = []jsHelper{
+	{"bodyAt", `function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }`},
+	{"headerOf", `function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }`},
+	{"sameText", `function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }`},
+	{"asNumber", `function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }`},
+}
 
 // regexHelper fails a null, missing or structured context, as the spec
 // requires of a regex criterion.
@@ -970,8 +1060,26 @@ const regexHelper = `function matchesRe(v, src) { return (typeof v === "string" 
 
 `
 
-// checksCall reports whether any emitted check predicate contains call.
-func checksCall(steps []model.Step, call string) bool {
+func writeHelpers(b *strings.Builder, preds string) {
+	var used []string
+	for _, h := range criteriaHelpers {
+		if strings.Contains(preds, h.name+"(") {
+			used = append(used, h.src)
+		}
+	}
+	if len(used) > 0 {
+		b.WriteString("// Success-criteria helpers: Arazzo compares strings case-insensitively\n// and coerces numeric strings for numeric comparisons.\n")
+		b.WriteString(strings.Join(used, "\n") + "\n\n")
+	}
+	if strings.Contains(preds, "matchesRe(") {
+		b.WriteString(regexHelper)
+	}
+}
+
+// checkPredicates returns every emitted check predicate, one per line, so
+// the helper emission can see which helpers are called.
+func checkPredicates(steps []model.Step) string {
+	var preds []string
 	for _, s := range steps {
 		if s.WorkflowID != "" || s.IsAsync() {
 			continue
@@ -981,12 +1089,12 @@ func checksCall(steps []model.Step, call string) bool {
 			crits = append(crits[:len(crits):len(crits)], a.Criteria...)
 		}
 		for _, c := range crits {
-			if pred, ok := criterionPredicate(c); ok && strings.Contains(pred, call) {
-				return true
+			if pred, ok := criterionPredicate(c); ok {
+				preds = append(preds, pred)
 			}
 		}
 	}
-	return false
+	return strings.Join(preds, "\n")
 }
 
 // criteriaCounts returns how many success criteria of the request steps
@@ -1058,16 +1166,33 @@ func translateInlineExpr(s string, ids *identTable) string {
 func jsonPointerToGJSON(ptr string) string {
 	segs := strings.Split(ptr, "/")
 	for i, seg := range segs {
-		segs[i] = gjsonEscaper.Replace(expr.UnescapeJSONPointer(seg))
+		segs[i] = gjsonEscape(expr.UnescapeJSONPointer(seg))
 	}
 	return strings.Join(segs, ".")
 }
 
-// gjsonEscaper protects every character that gjson treats as syntax
-// inside a path segment, including its own escape character.
-var gjsonEscaper = strings.NewReplacer(
-	`\`, `\\`, ".", `\.`, "*", `\*`, "?", `\?`, "|", `\|`, "#", `\#`,
-)
+// gjsonEscape backslash-escapes every ASCII punctuation character but _
+// and -, as gjson.Escape does: gjson reads a backslashed character
+// literally, and this covers all its path syntax (. * ? | # @ { } [ ] : ,).
+func gjsonEscape(seg string) string {
+	var b strings.Builder
+	for _, r := range seg {
+		if strings.ContainsRune(gjsonSyntax, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+const gjsonSyntax = "!\"#$%&'()*+,./:;<=>?@[\\]^`{|}~"
+
+// commentText keeps multi-line text inside a // comment: every line
+// terminator JS recognises starts a new comment line at indent.
+func commentText(indent, s string) string {
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n").Replace(s)
+	return strings.ReplaceAll(s, "\n", "\n"+indent+"// ")
+}
 
 // jsIdent turns an arbitrary name into a valid JS identifier: every
 // character outside [A-Za-z0-9_] becomes '_', and a leading digit is

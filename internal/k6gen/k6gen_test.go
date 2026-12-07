@@ -218,7 +218,7 @@ func TestGenerateSubstitutesPathParameterFromRuntimeExpression(t *testing.T) {
 		}},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
-	assertContains(t, out, "${BASE_URL}/products/${productId}")
+	assertContains(t, out, "${BASE_URL}/products/${encodeURIComponent(productId)}")
 }
 
 func TestGenerateEmitsQueryAndHeaderParameters(t *testing.T) {
@@ -242,7 +242,7 @@ func TestGenerateEmitsQueryAndHeaderParameters(t *testing.T) {
 		},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
-	assertContains(t, out, "${BASE_URL}/products?limit=10&cursor=${prev_next}")
+	assertContains(t, out, "${BASE_URL}/products?limit=10&cursor=${encodeURIComponent(prev_next)}")
 	assertContains(t, out, `headers: { "Authorization": "Bearer x" }`)
 }
 
@@ -261,7 +261,7 @@ func TestGenerateTranslatesEmbeddedExprInParameters(t *testing.T) {
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
 	assertContains(t, out, "\"Authorization\": `Bearer ${token}`")
-	assertContains(t, out, "v=api-${version}")
+	assertContains(t, out, "v=api-${encodeURIComponent(version)}")
 }
 
 func TestGenerateLeavesUndeclaredParamExprsAsLiterals(t *testing.T) {
@@ -279,7 +279,7 @@ func TestGenerateLeavesUndeclaredParamExprsAsLiterals(t *testing.T) {
 		}},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
-	assertContains(t, out, "cursor=$steps.ghost.outputs.next")
+	assertContains(t, out, "cursor=%24steps.ghost.outputs.next")
 	assertContains(t, out, `"X-Auth": "$inputs.ghost"`)
 }
 
@@ -295,7 +295,7 @@ func TestGenerateLeavesUndeclaredEmbeddedURLExprAsLiteral(t *testing.T) {
 		}},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
-	assertContains(t, out, "v=api-{$inputs.ghost}")
+	assertContains(t, out, "v=api-%7B%24inputs.ghost%7D")
 }
 
 func TestGenerateEscapesURLParamTextInsideTemplateLiteral(t *testing.T) {
@@ -311,7 +311,7 @@ func TestGenerateEscapesURLParamTextInsideTemplateLiteral(t *testing.T) {
 		}},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
-	assertContains(t, out, "v=a\\`b-${version}")
+	assertContains(t, out, "v=a%60b-${encodeURIComponent(version)}")
 }
 
 func TestGenerateEmitsCookieAndQuerystringParameters(t *testing.T) {
@@ -635,13 +635,13 @@ func TestGenerateTranslatesBodyAndHeaderCriteria(t *testing.T) {
 		cond, want string
 	}{
 		{"$response.body#/status == 'OK'", `sameText(bodyAt(r, "status"), "OK")`},
-		{`$response.body#/status != "REFUSED"`, `!sameText(bodyAt(r, "status"), "REFUSED")`},
+		{`$response.body#/status != "REFUSED"`, `bodyAt(r, "status") !== undefined && !sameText(bodyAt(r, "status"), "REFUSED")`},
 		{"$response.body#/note == 'it''s'", `sameText(bodyAt(r, "note"), "it's")`},
 		{"$response.body#/totalPrice > 0", `asNumber(bodyAt(r, "totalPrice")) > 0`},
 		{"$response.body#/n <= 1e3", `asNumber(bodyAt(r, "n")) <= 1e3`},
 		{"$response.body#/items/0/qty == 2", `bodyAt(r, "items.0.qty") === 2`},
-		{"$response.body#/paid != true", `bodyAt(r, "paid") !== true`},
-		{"$response.body != null", `bodyAt(r, "") !== null`},
+		{"$response.body#/paid != true", `bodyAt(r, "paid") !== undefined && bodyAt(r, "paid") !== true`},
+		{"$response.body != null", `bodyAt(r, "") !== undefined && bodyAt(r, "") !== null`},
 		{"$response.header.Content-Type == 'application/json'", `sameText(headerOf(r, "Content-Type"), "application/json")`},
 		{"$statusCode == 200 && $response.body#/status == 'OK'", `r.status === 200 && sameText(bodyAt(r, "status"), "OK")`},
 	}
@@ -653,7 +653,7 @@ func TestGenerateTranslatesBodyAndHeaderCriteria(t *testing.T) {
 			}}}
 			out := gen(t, wf, shopSources(t), defaultOpts())
 			assertContains(t, out, "(r) => "+tt.want+",")
-			assertContains(t, out, "function bodyAt(r, path)")
+			assertContains(t, out, "// Success-criteria helpers")
 			assertContains(t, out, "// Success criteria: 1 of 1 checked\n")
 		})
 	}
@@ -701,7 +701,7 @@ func TestGenerateRendersNonStringHeaderValue(t *testing.T) {
 		}},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
-	assertContains(t, out, `"X-Retry": 3`)
+	assertContains(t, out, `"X-Retry": "3"`)
 }
 
 func TestJSIdentEmptyName(t *testing.T) {
@@ -751,7 +751,7 @@ func TestGenerateUnescapesAndEscapesJSONPointerForGJSON(t *testing.T) {
 		}},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
-	assertContains(t, out, `const list_path = listRes.json("foo/bar.a\\.b.q~t");`)
+	assertContains(t, out, `const list_path = listRes.json("foo\\/bar.a\\.b.q\\~t");`)
 }
 
 func TestGenerateEscapesGJSONSyntaxCharacters(t *testing.T) {
@@ -838,7 +838,7 @@ func TestGenerateSanitisesHyphenatedIdentifiers(t *testing.T) {
 	out := gen(t, wf, shopSources(t), defaultOpts())
 	assertContains(t, out, "const list_catalogRes = http.request(")
 	assertContains(t, out, `const list_catalog_next_cursor = list_catalogRes.json("next");`)
-	assertContains(t, out, "cursor=${list_catalog_next_cursor}")
+	assertContains(t, out, "cursor=${encodeURIComponent(list_catalog_next_cursor)}")
 }
 
 func TestGenerateDeclaresInputsFromEnvWithDefault(t *testing.T) {
@@ -850,8 +850,8 @@ func TestGenerateDeclaresInputsFromEnvWithDefault(t *testing.T) {
 		},
 	}
 	out := gen(t, wf, nil, defaultOpts())
-	assertContains(t, out, `const productId = __ENV["productId"] || "p-001";`)
-	assertContains(t, out, `const qty = __ENV["qty"] || '';`)
+	assertContains(t, out, `const productId = __ENV["productId"] ?? "p-001";`)
+	assertContains(t, out, `const qty = __ENV["qty"] === undefined ? '' : Number(__ENV["qty"]);`)
 }
 
 func TestGenerateSeparatesMultipleSteps(t *testing.T) {
@@ -945,7 +945,7 @@ func TestGenerateTranslatesDottedInputName(t *testing.T) {
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
 	assertContains(t, out, `const user_id = __ENV["user.id"]`)
-	assertContains(t, out, "u=${user_id}")
+	assertContains(t, out, "u=${encodeURIComponent(user_id)}")
 	assertNotContains(t, out, "// unsupported expression")
 }
 
@@ -1223,7 +1223,7 @@ func TestGeneratePointerRefsNavigateParsedValues(t *testing.T) {
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
 	// The captured const is already parsed JSON: navigate it in JS.
-	assertContains(t, out, `${list_pets["0"]["id"]}`)
+	assertContains(t, out, `${encodeURIComponent(list_pets["0"]["id"])}`)
 	assertNotContains(t, out, "unsupported expression")
 }
 
@@ -1247,7 +1247,7 @@ func TestGenerateSubAccessedInputUsesAsJson(t *testing.T) {
 	// Parsing happens per reference through the helper, so declarations
 	// stay plain and whole-value uses are untouched.
 	assertContains(t, out, `function asJson(v) { return typeof v === "string" ? JSON.parse(v) : v; }`)
-	assertContains(t, out, `const opts = __ENV["opts"] || {"lang":"en"};`)
+	assertContains(t, out, `const opts = __ENV["opts"] ?? {"lang":"en"};`)
 	assertContains(t, out, `asJson(opts)["lang"]`)
 	assertContains(t, out, `"X-Raw": opts`)
 }

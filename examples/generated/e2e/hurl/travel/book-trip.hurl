@@ -25,11 +25,11 @@ Content-Type: application/json
 ```
 
 HTTP 201
-[Asserts]
-jsonpath "$.status" matches /(?i)^confirmed$/
 [Captures]
 bookFlight_bookingId: jsonpath "$.bookingId"
 bookFlight_city: jsonpath "$.arrivalCity"
+[Asserts]
+jsonpath "$.status" matches /(?i)^confirmed$/
 
 # Step: reserveRoom
 # Reserve a room in the arrival city, tied to the flight booking.
