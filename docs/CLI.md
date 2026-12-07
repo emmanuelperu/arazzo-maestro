@@ -45,7 +45,7 @@ The remote flags are the same on every `test` command.
 arazzo-maestro view <file> [flags]
 ```
 
-Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead.
+Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. To show each step's HTTP method and path, `view` loads the local OpenAPI files named in `sourceDescriptions`; it never fetches remote URLs (it has no `--allow-remote`), and a source that does not load only drops those lines, with a warning. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead.
 
 | Flag | Default | Meaning |
 |---|---|---|

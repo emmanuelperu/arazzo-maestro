@@ -141,28 +141,61 @@ type ContrastWarning struct {
 	Foreground string
 	Background string
 	Ratio      float64
+	Min        float64 // the WCAG AA threshold the pair failed
 }
 
 func (w ContrastWarning) String() string {
-	return fmt.Sprintf("theme %q: %s on %s has contrast %.2f:1 (WCAG AA requires 4.5:1)",
-		w.Theme, w.Foreground, w.Background, w.Ratio)
+	return fmt.Sprintf("theme %q: %s on %s has contrast %.2f:1 (WCAG AA requires %.1f:1)",
+		w.Theme, w.Foreground, w.Background, w.Ratio, w.min())
 }
 
-// Pairs that must reach WCAG AA contrast for the page to stay readable.
+func (w ContrastWarning) min() float64 {
+	if w.Min == 0 {
+		return textContrast
+	}
+	return w.Min
+}
+
+// WCAG 2.2 AA thresholds: 1.4.3 for text, 1.4.11 for UI component
+// boundaries and graphics (card borders, the rail, the criterion check).
+const (
+	textContrast = 4.5
+	uiContrast   = 3.0
+)
+
+// Pairs the rendered pages actually draw, each with its threshold.
 var criticalPairs = []struct {
 	fg, bg string
+	min    float64
 }{
-	{"text", "bg"},
-	{"text", "cardBg"},
-	{"textMuted", "cardBg"},
-	{"runtime", "cardBg"},
-	{"apiLink", "cardBg"},
-	{"successText", "successBg"},
-	{"jsonText", "jsonBg"},
-	{"jsonRuntime", "jsonBg"},
-	{"startText", "startBg"},
-	{"endText", "endBg"},
-	{"badgeText", "badgeBg"},
+	{"text", "bg", textContrast},
+	{"text", "cardBg", textContrast},
+	{"text", "cardHeaderBg", textContrast},
+	{"textMuted", "bg", textContrast},
+	{"textMuted", "cardBg", textContrast},
+	{"textMuted", "cardHeaderBg", textContrast},
+	{"heading", "bg", textContrast},
+	{"heading", "cardBg", textContrast},
+	{"runtime", "bg", textContrast},
+	{"runtime", "cardBg", textContrast},
+	{"apiLink", "bg", textContrast},
+	{"apiLink", "cardBg", textContrast},
+	{"successText", "successBg", textContrast},
+	{"jsonText", "jsonBg", textContrast},
+	{"jsonRuntime", "jsonBg", textContrast},
+	{"startText", "startBg", textContrast},
+	{"startMuted", "startBg", textContrast},
+	{"endText", "endBg", textContrast},
+	{"endMuted", "endBg", textContrast},
+	{"badgeText", "badgeBg", textContrast},
+	{"footer", "bg", textContrast},
+	{"cardBorder", "bg", uiContrast},
+	{"cardBorder", "cardBg", uiContrast},
+	{"startBorder", "bg", uiContrast},
+	{"endBorder", "bg", uiContrast},
+	{"successBorder", "cardBg", uiContrast},
+	{"badgeBorder", "badgeBg", uiContrast},
+	{"rail", "bg", uiContrast},
 }
 
 // Audit runs the contrast checker over every theme in the registry
@@ -178,12 +211,13 @@ func (r *Registry) Audit() []ContrastWarning {
 				continue
 			}
 			ratio := contrastRatio(fg, bg)
-			if ratio < 4.5 {
+			if ratio < p.min {
 				warnings = append(warnings, ContrastWarning{
 					Theme:      name,
 					Foreground: p.fg,
 					Background: p.bg,
 					Ratio:      ratio,
+					Min:        p.min,
 				})
 			}
 		}

@@ -210,11 +210,33 @@ type identTable struct {
 }
 
 func newIdentTable() *identTable {
-	return &identTable{
-		exprs: make(map[string]string),
-		// Identifiers every generated script may declare itself.
-		taken: map[string]bool{"asJson": true, "http": true, "check": true, "BASE_URL": true},
+	taken := make(map[string]bool, len(jsReserved)+len(scriptIdents))
+	for _, id := range jsReserved {
+		taken[id] = true
 	}
+	for _, id := range scriptIdents {
+		taken[id] = true
+	}
+	return &identTable{exprs: make(map[string]string), taken: taken}
+}
+
+// scriptIdents are the names a generated script declares or reads
+// itself: imports, helpers, the options export, the polling loop counter.
+var scriptIdents = []string{
+	"http", "check", "sleep", "options", "__ENV", "BASE_URL", "attempt",
+	"asJson", "bodyAt", "headerOf", "sameText", "asNumber", "matchesRe",
+}
+
+// jsReserved are the ECMAScript reserved words and literals no binding
+// may use (the strict-mode set, since k6 scripts are ES modules).
+var jsReserved = []string{
+	"await", "break", "case", "catch", "class", "const", "continue", "debugger",
+	"default", "delete", "do", "else", "enum", "export", "extends", "false",
+	"finally", "for", "function", "if", "implements", "import", "in",
+	"instanceof", "interface", "let", "new", "null", "package", "private",
+	"protected", "public", "return", "static", "super", "switch", "this",
+	"throw", "true", "try", "typeof", "var", "void", "while", "with", "yield",
+	"arguments", "eval", "undefined", "NaN", "Infinity",
 }
 
 // declare assigns key its sanitised identifier, suffixing a counter when
@@ -426,7 +448,7 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 		ct, ctKnown = oasresolver.EffectiveContentType(s.RequestBody.ContentType, op.RequestContentTypes())
 	}
 
-	resVar := jsIdent(s.StepID) + "Res"
+	resVar := ids.declare("$step-res."+s.StepID, jsIdent(s.StepID)+"Res")
 	bodyArg := writeBody(b, s.StepID, s.RequestBody, effective, unresolved, ct, ctKnown, ids)
 	reqParams := "{ headers: " + headersObject(s.Parameters, ct, ctKnown, ids)
 	if c := cookiesObject(s.Parameters, ids); c != "" {
@@ -437,7 +459,8 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 	entries, unchecked := checkEntries(s.StepID, s.SuccessCriteria)
 	if a, limit, ok := s.SelfRetry(); ok && limit > 0 {
 		if len(entries) > 0 {
-			writeRetryLoop(b, resVar, request, a, limit, entries, unchecked)
+			checksVar := ids.declare("$step-checks."+s.StepID, jsIdent(s.StepID)+"Checks")
+			writeRetryLoop(b, resVar, checksVar, request, a, limit, entries, unchecked)
 			writeCaptures(b, resVar, s.StepID, s.Outputs, ids)
 			return
 		}
@@ -454,8 +477,7 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 // writeRetryLoop polls the request until its checks pass, the retry's
 // own criteria stop holding, or the limit is reached. Only the last
 // response is checked, so intermediate attempts do not skew the rate.
-func writeRetryLoop(b *strings.Builder, resVar, request string, a model.FailureAction, limit int, entries, unchecked []string) {
-	checksVar := strings.TrimSuffix(resVar, "Res") + "Checks"
+func writeRetryLoop(b *strings.Builder, resVar, checksVar, request string, a model.FailureAction, limit int, entries, unchecked []string) {
 	fmt.Fprintf(b, "  const %s = {\n%s  };\n", checksVar, strings.Join(entries, ""))
 	stop := fmt.Sprintf("Object.values(%s).every((f) => f(%s))", checksVar, resVar)
 	if len(a.Criteria) > 0 {
@@ -518,7 +540,7 @@ func writeBody(b *strings.Builder, stepID string, body *model.RequestBody, effec
 	for _, u := range unresolved {
 		fmt.Fprintf(b, "  // warning: replacement target %q did not resolve in the payload\n", u)
 	}
-	name := jsIdent(stepID) + "Body"
+	name := ids.declare("$step-body."+stepID, jsIdent(stepID)+"Body")
 	if s, ok := effective.(string); ok {
 		value, _ := jsBodyValue(s, ids) // a string value never errors
 		fmt.Fprintf(b, "  const %s = %s;\n", name, value)
@@ -634,14 +656,30 @@ func bodyExprSentinel(base string, i int) string {
 // comments rather than guesses, so the script never asserts something it
 // did not actually translate.
 func checkEntries(stepID string, crits []model.SuccessCriterion) (entries, unchecked []string) {
+	seen := map[string]int{}
 	for _, c := range crits {
 		if pred, ok := criterionPredicate(c); ok {
-			entries = append(entries, fmt.Sprintf("    %s: (r) => %s,\n", jsString(stepID+": "+c.Condition), pred))
+			entries = append(entries, fmt.Sprintf("    %s: (r) => %s,\n", jsString(checkLabel(stepID, c, seen)), pred))
 		} else {
 			unchecked = append(unchecked, c.Describe())
 		}
 	}
 	return entries, unchecked
+}
+
+// checkLabel names a check() entry. A JS object keeps only the last of
+// duplicate keys, so the context is part of the label and a repeat gets
+// a counter: two criteria never collapse into one check.
+func checkLabel(stepID string, c model.SuccessCriterion, seen map[string]int) string {
+	label := stepID + ": " + c.Condition
+	if c.Context != "" {
+		label += " (" + c.Context + ")"
+	}
+	seen[label]++
+	if n := seen[label]; n > 1 {
+		label += fmt.Sprintf(" #%d", n)
+	}
+	return label
 }
 
 func writeUnchecked(b *strings.Builder, unchecked []string) {

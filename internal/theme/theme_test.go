@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -329,4 +330,40 @@ func abs(x float64) float64 {
 		return -x
 	}
 	return x
+}
+
+func TestAuditAppliesTheUIThresholdToBorders(t *testing.T) {
+	r, err := LoadBuiltin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := r.themes["light"]
+	low := base
+	low.Name = "low-border"
+	low.Colors = maps.Clone(base.Colors)
+	low.Colors["cardBorder"] = "#d6d6d6" // about 1.4:1 on the cream background
+	r.themes[low.Name] = low
+	var got *ContrastWarning
+	ok := false
+	for _, w := range r.Audit() {
+		if w.Theme == "low-border" && w.Foreground == "cardBorder" {
+			ok, got = true, &w
+			break
+		}
+	}
+	if !ok {
+		t.Fatal("a card border below 3:1 must be reported")
+	}
+	if got.Min != 3.0 || !strings.Contains(got.String(), "requires 3.0:1") {
+		t.Errorf("border warning should state the 3:1 UI threshold, got %q", got.String())
+	}
+
+	// 3:1 is enough for a border, although it would fail a text pair.
+	low.Colors["cardBorder"] = "#7e8da2"
+	r.themes[low.Name] = low
+	for _, w := range r.Audit() {
+		if w.Theme == "low-border" && w.Foreground == "cardBorder" {
+			t.Errorf("a border at 3:1 or more must pass, got %s", w)
+		}
+	}
 }

@@ -25,7 +25,7 @@ themes:
       textMuted: "#a6b0cc"      # landing muted (>= 8:1 on bg)
       heading: "#ffffff"
       cardBg: "#121a36"         # landing raised surface
-      cardBorder: "#263259"     # landing hairline
+      cardBorder: "#5c6789"     # landing hairline lifted to >= 3:1 on bg and cards (WCAG 1.4.11)
       cardHeaderBg: "#121a36"
       runtime: "#fde047"        # landing core yellow (>= 13:1 on cards)
       apiLink: "#60a5fa"        # landing e2e blue (>= 6:1 on cards)
@@ -59,7 +59,7 @@ themes:
       textMuted: "#4a4234"      # tapestry ink-2 (>= 7:1 on linen)
       heading: "#10162b"
       cardBg: "#fbf5e8"         # tapestry node fill
-      cardBorder: "#b9a77d"
+      cardBorder: "#8f8161"     # tapestry brown, >= 3:1 on linen and cards (WCAG 1.4.11)
       cardHeaderBg: "#fbf5e8"
       runtime: "#a3360a"        # dark orange thread (>= 6:1 on cards)
       apiLink: "#1d4ed8"        # dark blue thread
@@ -93,7 +93,7 @@ themes:
       textMuted: "#475569"      # slate-600 (≥4.5:1 on cream)
       heading: "#0f172a"        # slate-900
       cardBg: "#f5f5f0"         # same as bg, flat schematic feel
-      cardBorder: "#94a3b8"     # slate-400, visible hairline
+      cardBorder: "#7e8da2"     # slate, >= 3:1 on cream (WCAG 1.4.11)
       cardHeaderBg: "#f5f5f0"
       runtime: "#92400e"        # amber-800 (warm accent, ≥6:1 on cream)
       apiLink: "#1e40af"        # blue-800 (operationId / link)
@@ -109,13 +109,13 @@ themes:
       jsonText: "#e2e8f0"       # slate-200 (≥7:1 on navy)
       jsonRuntime: "#fcd34d"    # amber-300 (≥8:1 on navy) — bright on dark
       successBg: "#fef3c7"      # amber-100, gentle warm accent
-      successBorder: "#d97706"  # amber-600
+      successBorder: "#b45309"     # amber-700 (>= 3:1 check icon on cream)
       successText: "#78350f"    # amber-900 (≥10:1 on amber-100)
       rail: "#1e293b"           # vertical line connecting steps
       badgeBg: "#f5f5f0"
       badgeBorder: "#1e293b"
       badgeText: "#1e293b"
-      footer: "#64748b"         # slate-500
+      footer: "#475569"     # slate-600 (>= 4.5:1 on cream)
 
   - name: dark
     font: sans
@@ -127,7 +127,7 @@ themes:
       textMuted: "#a8a29e"      # stone-400 (≥6:1 on bg)
       heading: "#f5f5f4"        # stone-100
       cardBg: "#0a0a0f"
-      cardBorder: "#44403c"     # stone-700, visible on dark
+      cardBorder: "#635e5a"     # stone, >= 3:1 on charcoal (WCAG 1.4.11)
       cardHeaderBg: "#0a0a0f"
       runtime: "#fcd34d"        # amber-300 (≥11:1 on dark)
       apiLink: "#93c5fd"        # blue-300 (≥8:1 on dark)

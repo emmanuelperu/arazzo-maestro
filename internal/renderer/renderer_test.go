@@ -682,3 +682,21 @@ paths:
 		t.Error("without sources: no HTTP line, step count still shown")
 	}
 }
+
+func TestRenderWorkflowLinksOnlyLocalActionWorkflows(t *testing.T) {
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{
+		StepID: "s", OperationID: "op",
+		OnSuccess: []model.SuccessAction{{Name: "next", Type: "goto", WorkflowID: "sibling"}},
+		OnFailure: []model.FailureAction{{Name: "away", Type: "goto", WorkflowID: "$sourceDescriptions.other.remoteFlow"}},
+	}}}
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, `<a class="action-target" href="sibling.html">sibling</a>`) {
+		t.Error("a workflow of this document links to its sibling page")
+	}
+	if strings.Contains(html, `href="$sourceDescriptions.other.remoteFlow.html"`) || !strings.Contains(html, `<code class="api-link">$sourceDescriptions.other.remoteFlow</code>`) {
+		t.Error("an external workflow reference is shown, not linked to a page that does not exist")
+	}
+}

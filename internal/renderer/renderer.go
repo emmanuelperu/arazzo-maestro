@@ -220,9 +220,9 @@ func buildTemplate() (*template.Template, error) {
 		"hasDefault":    func(v any) bool { return v != nil },
 		"requestContentType": func(b *model.RequestBody) string {
 			if b == nil || b.ContentType == "" {
-				// The renderer is OpenAPI-blind, so it cannot resolve the
-				// operation's declared type the way the generators do;
-				// saying so beats fabricating application/json.
+				// The page shows what the Arazzo document declares; the
+				// operation's own media type is chosen by the generators,
+				// and saying so beats fabricating application/json.
 				return "content type per the operation"
 			}
 			return b.ContentType
