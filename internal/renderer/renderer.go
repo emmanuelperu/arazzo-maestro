@@ -330,7 +330,11 @@ func WriteWorkflow(wf model.Workflow, outputDir string, th *theme.Theme, layout 
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(outputDir, wf.WorkflowID+".html")
+	name, err := wf.FileName(".html")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(outputDir, name)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return "", err
 	}

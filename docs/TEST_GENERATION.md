@@ -142,7 +142,7 @@ arazzo-maestro test gen e2e workflow.arazzo.yaml -o dist/ --allow-remote
 | `--remote-timeout` | `5s` | Timeout for fetching one source |
 | `--remote-max-redirects` | `2` | Redirects followed (`0` follows none) |
 
-Plain `http://` sources, and redirects leaving HTTPS, are always refused. TLS certificates are verified with Go's defaults and cannot be skipped. A tuning flag without `--allow-remote` is a usage error. A fetched contract is parsed exactly like a local one: external `$ref`s are not followed, and nothing is cached (each run fetches again).
+Plain `http://` sources, and redirects leaving HTTPS, are always refused. TLS certificates are verified with Go's defaults and cannot be skipped. A source, or a redirect, that resolves to a link-local address (cloud metadata endpoints such as `169.254.169.254`), an unspecified or a multicast address is refused; loopback and private networks stay reachable for internal contract hosts. A tuning flag without `--allow-remote` is a usage error. A fetched contract is parsed exactly like a local one: external `$ref`s are not followed, and nothing is cached (each run fetches again).
 
 ## Where does test data come from?
 

@@ -14,7 +14,7 @@ services:
     image: quay.io/microcks/microcks:1.13.2
     container_name: arazzo-microcks
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     environment:
       - SPRING_PROFILES_ACTIVE=dev
       - SPRING_DATA_MONGODB_URI=mongodb://mongo:27017

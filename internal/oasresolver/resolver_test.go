@@ -548,3 +548,25 @@ paths:
 		t.Error("short operationId with two sources must not pick one")
 	}
 }
+
+func TestNullEntriesDoNotPanic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.yaml")
+	spec := "openapi: 3.1.0\ninfo: {title: t, version: '1'}\nservers: [null]\npaths:\n  /gone: null\n  /ok:\n    servers: [null]\n    get: {operationId: ok, responses: {'200': {description: ok}}}\n"
+	if err := os.WriteFile(path, []byte(spec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if _, err := src.Resolve("ok"); err != nil {
+		t.Errorf("Resolve(ok): %v", err)
+	}
+	step := model.Step{OperationID: "$sourceDescriptions.api.ok"}
+	if _, ok := ResolveStepOperation(step, map[string]*Source{"api": nil}); ok {
+		t.Error("a nil source must not resolve")
+	}
+	if _, ok := StepSource(step, map[string]*Source{"api": nil}); ok {
+		t.Error("a nil source must not count as known")
+	}
+}

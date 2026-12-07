@@ -45,6 +45,9 @@ func ParseBytes(raw []byte) (*model.ArazzoDocument, error) {
 	if err := yaml.Unmarshal(raw, &root); err != nil {
 		return nil, errf("invalid YAML: %s", err)
 	}
+	if err := checkAliases(&root); err != nil {
+		return nil, err
+	}
 	top := unwrapDocument(&root)
 	if top == nil || top.Kind != yaml.MappingNode {
 		return nil, errf("Top-level YAML must be a mapping")
