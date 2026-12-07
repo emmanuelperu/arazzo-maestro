@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -364,6 +365,78 @@ func TestAuditAppliesTheUIThresholdToBorders(t *testing.T) {
 	for _, w := range r.Audit() {
 		if w.Theme == "low-border" && w.Foreground == "cardBorder" {
 			t.Errorf("a border at 3:1 or more must pass, got %s", w)
+		}
+	}
+}
+
+func TestRejectsAlphaHexColor(t *testing.T) {
+	// The audit cannot know what a translucent color is drawn over, so a
+	// near-transparent one would otherwise pass at full contrast.
+	tmp := writeTempThemes(t, `
+themes:
+  - name: bad
+    colors:
+      bg: "#00000010"
+`)
+	r, _ := LoadBuiltin()
+	if err := r.MergeFile(tmp); err == nil || !strings.Contains(err.Error(), "not a valid hex") {
+		t.Errorf("expected an 8-digit hex color to be refused, got %v", err)
+	}
+}
+
+func TestMergeFileLeavesRegistryUntouchedOnError(t *testing.T) {
+	r, _ := LoadBuiltin()
+	before := r.List()
+	beforeLight := r.themes["light"].Colors
+	// Both themes are valid, but the declared default names neither.
+	tmp := writeTempThemes(t, "default: ghost\nthemes:\n"+
+		"  - name: light\n    colors:\n"+builtinColorsYAML(t, "dark")+
+		"  - name: extra\n    colors:\n"+builtinColorsYAML(t, "dark"))
+	if err := r.MergeFile(tmp); err == nil {
+		t.Fatal("expected the unknown default to be refused")
+	}
+	if r.Default != BuiltinDefault {
+		t.Errorf("Default = %q after a failed merge, want %q", r.Default, BuiltinDefault)
+	}
+	if got := r.List(); !slices.Equal(got, before) {
+		t.Errorf("themes after a failed merge = %v, want %v", got, before)
+	}
+	if !maps.Equal(r.themes["light"].Colors, beforeLight) {
+		t.Error("a failed merge replaced the built-in light theme")
+	}
+}
+
+// builtinColorsYAML renders a built-in theme's colors as the indented
+// YAML mapping of a user theme that passes validation.
+func builtinColorsYAML(t *testing.T, name string) string {
+	t.Helper()
+	r, _ := LoadBuiltin()
+	colors := r.themes[name].Colors
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(colors)) {
+		b.WriteString("      " + k + ": \"" + colors[k] + "\"\n")
+	}
+	return b.String()
+}
+
+func TestAuditCoversStepHeaderAndStartPairs(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"heading", "cardHeaderBg"}, {"rail", "cardHeaderBg"}, {"runtime", "cardHeaderBg"},
+		{"textMuted", "startBg"}, {"apiLink", "startBg"},
+	} {
+		r, _ := LoadBuiltin()
+		low := r.themes["light"]
+		low.Colors = maps.Clone(low.Colors)
+		low.Colors[pair[0]] = low.Colors[pair[1]]
+		r.themes["light"] = low
+		found := false
+		for _, w := range r.Audit() {
+			if w.Theme == "light" && w.Foreground == pair[0] && w.Background == pair[1] {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s on %s is drawn by the pages but not audited", pair[0], pair[1])
 		}
 	}
 }
