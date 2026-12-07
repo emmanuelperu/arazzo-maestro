@@ -95,6 +95,7 @@ func TestRenderDefault(t *testing.T) {
 	}{
 		{nil, ""},
 		{"plain", "plain"},
+		{"", `""`},
 		{true, "true"},
 		{int64(7), "7"},
 		{3.14, "3.14"},
@@ -354,10 +355,8 @@ func TestRenderWorkflowLandscapeTogglesLayoutClass(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderWorkflow(portrait): %v", err)
 	}
-	// The landscape CSS rules ship in both modes; only the body class
-	// is conditional, so assert on the class token, not the substring.
-	if strings.Contains(portrait, "min-h-screen layout-landscape") {
-		t.Errorf("portrait output must not carry the landscape body class")
+	if strings.Contains(portrait, "layout-landscape") {
+		t.Errorf("portrait output must carry neither the landscape body class nor its CSS")
 	}
 
 	landscape, err := RenderWorkflow(wf, loadTheme(t, "light"), LayoutLandscape, nil)
@@ -367,8 +366,8 @@ func TestRenderWorkflowLandscapeTogglesLayoutClass(t *testing.T) {
 	if !strings.Contains(landscape, `class="min-h-screen layout-landscape"`) {
 		t.Errorf("landscape output must add the layout-landscape body class")
 	}
-	if !strings.Contains(landscape, ".layout-landscape main { max-width: none; }") {
-		t.Errorf("landscape main must not be width-capped, the step row scrolls instead (#134)")
+	if !strings.Contains(landscape, ".layout-landscape .page { max-width: none; }") {
+		t.Errorf("the landscape page must not be width-capped, the step row scrolls instead (#134)")
 	}
 }
 
@@ -530,7 +529,10 @@ func TestRenderWorkflowShowsAsyncSteps(t *testing.T) {
 		`<span class="api-link">order/confirmed</span>`,
 		`<span class="api-link">not-the-spec-form</span>`,
 		"Coordination",
-		`<code class="api-link">place</code>, <code class="api-link">$workflows.other.steps.x</code>`,
+		// A local step links to its card; a qualified reference has no card here.
+		`<a class="action-target" href="#step-place">place</a>, <code class="api-link">$workflows.other.steps.x</code>`,
+		// A channelPath step without an action is not an HTTP call.
+		`<span class="step-tag">channel</span>`,
 		"correlationId", "6000 ms",
 	} {
 		if !strings.Contains(html, want) {
@@ -725,5 +727,66 @@ func TestRenderWorkflowLinksOnlyLocalActionWorkflows(t *testing.T) {
 	}
 	if strings.Contains(html, `href="$sourceDescriptions.other.remoteFlow.html"`) || !strings.Contains(html, `<code class="api-link">$sourceDescriptions.other.remoteFlow</code>`) {
 		t.Error("an external workflow reference is shown, not linked to a page that does not exist")
+	}
+}
+
+func TestRenderPayloadKeepsJSONEscapesInHighlights(t *testing.T) {
+	out := string(renderPayload(map[string]any{
+		"whole":    "$response.body#/a\"b\\c",
+		"embedded": "id {$inputs.say\"hi\"}\n",
+	}))
+	for _, want := range []string{
+		`&#34;whole&#34;: &#34;<span class="runtime">$response.body#/a\&#34;b\\c</span>&#34;`,
+		`&#34;embedded&#34;: &#34;id <span class="runtime">{$inputs.say\&#34;hi\&#34;}</span>\n&#34;`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("expected %q in %q", want, out)
+		}
+	}
+}
+
+func TestRenderWorkflowNamesActions(t *testing.T) {
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{
+		StepID: "s", OperationID: "op",
+		OnSuccess: []model.SuccessAction{{Name: "done", Type: "end"}},
+		OnFailure: []model.FailureAction{{Name: "<again>", Type: "retry"}},
+	}}}
+	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<code class="kv-key">done</code>`, `<code class="kv-key">&lt;again&gt;</code>`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected the action name %q in the page", want)
+		}
+	}
+}
+
+func TestRenderedPagesHaveLandmarksAndNewTabCue(t *testing.T) {
+	doc, err := parser.ParseFile(examplesShopYAML(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := RenderWorkflow(doc.Workflows[0], nil, LayoutPortrait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := RenderIndex(doc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, html := range map[string]string{"workflow": page, "index": index} {
+		// header and footer outside main, so they are the banner and
+		// contentinfo landmarks rather than generic sections of main.
+		h, m, me, f := strings.Index(html, "<header"), strings.Index(html, "<main"), strings.Index(html, "</main>"), strings.Index(html, "<footer")
+		if h < 0 || m < 0 || me < 0 || f < 0 || h > m || f < me {
+			t.Errorf("%s page: header and footer must sit outside main", name)
+		}
+		if !strings.Contains(html, `aria-label="arazzo-maestro (opens in a new tab)"`) {
+			t.Errorf("%s page: the new-tab footer link must say so", name)
+		}
+	}
+	if !strings.Contains(page, `<pre class="json-block" tabindex="0" role="region" aria-label=`) {
+		t.Error("the labelled, focusable payload block needs a role its name is allowed on")
 	}
 }

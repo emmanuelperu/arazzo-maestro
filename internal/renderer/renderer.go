@@ -125,7 +125,9 @@ func renderPayload(v any) template.HTML {
 // after marshalling and escaping.
 func swapHighlights(v any, base string, repls *[]string) any {
 	mark := func(text string) string {
-		*repls = append(*repls, `<span class="runtime">`+html.EscapeString(text)+`</span>`)
+		// Escaped as a JSON string body, like the text around it.
+		quoted, _ := json.Marshal(text)
+		*repls = append(*repls, `<span class="runtime">`+html.EscapeString(string(quoted[1:len(quoted)-1]))+`</span>`)
 		return fmt.Sprintf("%s%d__", base, len(*repls)-1)
 	}
 	switch t := v.(type) {
@@ -151,13 +153,17 @@ func swapHighlights(v any, base string, repls *[]string) any {
 	}
 }
 
-// renderDefault prints a default value as a bare scalar.
+// renderDefault prints a default value as a bare scalar, an empty string
+// as "" so it does not read as a missing value.
 func renderDefault(v any) string {
 	if v == nil {
 		return ""
 	}
 	switch t := v.(type) {
 	case string:
+		if t == "" {
+			return `""`
+		}
 		return t
 	case bool:
 		return fmt.Sprintf("%t", t)
