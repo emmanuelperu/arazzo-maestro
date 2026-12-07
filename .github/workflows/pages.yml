@@ -21,6 +21,7 @@ on:
     branches: [main]
     paths:
       - "docs/index.html"
+      - "docs/legal.html"
       - "docs/screenshots/**"
       - "docs/og-image.png"
       - "docs/favicon.svg"
@@ -32,6 +33,7 @@ on:
     branches: [main]
     paths:
       - "docs/index.html"
+      - "docs/legal.html"
       - "docs/screenshots/**"
       - "docs/og-image.png"
       - "docs/favicon.svg"
@@ -66,13 +68,14 @@ jobs:
 
       - name: Guard, eco-design invariants must hold
         run: |
-          f=docs/index.html
           fail=0
-          if grep -q "cdn.tailwindcss.com" "$f"; then echo "::error file=$f::Tailwind CDN reference leaked (eco-design R1: 0 requests)"; fail=1; fi
-          if grep -E '<script\b' "$f" | grep -vq 'type="application/ld+json"'; then echo "::error file=$f::executable <script> found, the page must stay JavaScript-free"; fail=1; fi
-          if grep -Eq 'https?://[^"]+\.(css|js|woff2?)' "$f"; then echo "::error file=$f::external stylesheet, script or font referenced, the page must load local assets only"; fail=1; fi
-          raw=$(wc -c < "$f"); gz=$(gzip -c "$f" | wc -c)
-          echo "index.html: ${raw} B raw / ${gz} B gzipped"
+          for f in docs/index.html docs/legal.html; do
+            if grep -q "cdn.tailwindcss.com" "$f"; then echo "::error file=$f::Tailwind CDN reference leaked (eco-design R1: 0 requests)"; fail=1; fi
+            if grep -E '<script\b' "$f" | grep -vq 'type="application/ld+json"'; then echo "::error file=$f::executable <script> found, the page must stay JavaScript-free"; fail=1; fi
+            if grep -Eq 'https?://[^"]+\.(css|js|woff2?)' "$f"; then echo "::error file=$f::external stylesheet, script or font referenced, the page must load local assets only"; fail=1; fi
+            raw=$(wc -c < "$f"); gz=$(gzip -c "$f" | wc -c)
+            echo "$f: ${raw} B raw / ${gz} B gzipped"
+          done
           exit $fail
 
       - name: Set up Node
@@ -111,6 +114,8 @@ jobs:
           rm -rf _site
           mkdir -p _site
           cp docs/index.html _site/index.html
+          mkdir -p _site/legal
+          cp docs/legal.html _site/legal/index.html
           cp -r docs/screenshots _site/screenshots
           cp docs/og-image.png _site/og-image.png
           cp docs/favicon.svg _site/favicon.svg

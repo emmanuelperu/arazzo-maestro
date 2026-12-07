@@ -65,13 +65,13 @@ async function readStarlightSitemapUrls() {
 }
 
 function buildSitemapXml(starlightUrls) {
-  const canonical = [
-    `${SITE_URL}/`,
+  const starlightCanonical = [
     `${SITE_URL}/docs/`,
     ...GUIDES.map((g) => `${SITE_URL}/docs/${g.slug}/`),
   ];
+  const canonical = [`${SITE_URL}/`, ...starlightCanonical, `${SITE_URL}/legal/`];
   const starlightSet = new Set(starlightUrls);
-  for (const url of canonical.slice(1)) {
+  for (const url of starlightCanonical) {
     if (!starlightSet.has(url)) {
       throw new Error(`Expected Starlight route missing from dist/sitemap-0.xml: ${url}`);
     }
