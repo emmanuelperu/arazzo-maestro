@@ -1011,7 +1011,7 @@ Failed files:      0 (0.0%)</pre>
           <div class="tab-panel in-bin">
             <pre class="term" tabindex="0" role="group" aria-label="Verify a release archive"><span class="cmt"># verify the archive before you run it</span>
 <span class="p">$</span> cosign verify-blob \
-    --certificate-identity-regexp 'https://github.com/<wbr>emmanuelperu/<wbr>arazzo-maestro/<wbr>.github/<wbr>workflows/<wbr>release.yml@.*' \
+    --certificate-identity-regexp 'https://github.com/<wbr>emmanuelperu/<wbr>arazzo-maestro/<wbr>.github/<wbr>workflows/<wbr>release.yml@refs/<wbr>tags/<wbr>v.*' \
     --certificate-oidc-issuer 'https://token.actions.<wbr>githubusercontent.com' \
     --bundle arazzo-maestro_0.8.0_linux_amd64.tar.gz.sig \
     arazzo-maestro_0.8.0_linux_amd64.tar.gz

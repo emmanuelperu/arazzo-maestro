@@ -370,7 +370,7 @@ Published at [arazzo-maestro.dev/docs](https://arazzo-maestro.dev/docs/).
 | Direct dependencies | 4 (`cobra`, `yaml.v3`, `jsonschema`, `libopenapi`) |
 | Lines of Go (excl. tests) | ~7,800 |
 | Test coverage | parser 86 %, linter 88 %, oasresolver 88 %, hurlgen 97 %, k6gen 98 %, expr 90 %, payload 86 %, mermaidgen 92 %, theme 86 %, renderer 82 %, cmd 83 % |
-| Built-in themes WCAG AA conformance | 100 % on critical pairs (11/11, incl. `jsonRuntime` on `jsonBg`) |
+| Built-in themes WCAG AA conformance | 100 % of the pairs `theme.Audit()` checks (text 4.5:1, borders 3:1) |
 
 ## Feedback
 
