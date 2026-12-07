@@ -31,6 +31,33 @@ func TestOutputNames(t *testing.T) {
 	}
 }
 
+func TestOutputEntryRuntimeExpression(t *testing.T) {
+	tests := []struct {
+		name string
+		out  OutputEntry
+		want string
+		ok   bool
+	}{
+		{"expression", OutputEntry{Expression: "$statusCode"}, "$statusCode", true},
+		{"pointer selector", OutputEntry{Context: " $response.body ", Selector: "/a/0", SelectorType: "jsonpointer"}, "$response.body#/a/0", true},
+		{"empty-key pointer", OutputEntry{Context: "$response.body", Selector: "/", SelectorType: "jsonpointer", SelectorVersion: "rfc6901"}, "$response.body#/", true},
+		{"whole-document pointer", OutputEntry{Context: "$response.body", SelectorType: "jsonpointer"}, "$response.body", true},
+		{"pointer without leading slash", OutputEntry{Context: "$response.body", Selector: "a", SelectorType: "jsonpointer"}, "", false},
+		{"context already has a pointer", OutputEntry{Context: "$response.body#/a", Selector: "/b", SelectorType: "jsonpointer"}, "", false},
+		{"unknown pointer version", OutputEntry{Context: "$response.body", Selector: "/a", SelectorType: "jsonpointer", SelectorVersion: "draft"}, "", false},
+		{"jsonpath", OutputEntry{Context: "$response.body", Selector: "$.a", SelectorType: "jsonpath"}, "", false},
+		{"xpath", OutputEntry{Context: "$response.body", Selector: "/a", SelectorType: "xpath"}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := tt.out.RuntimeExpression()
+			if got != tt.want || ok != tt.ok {
+				t.Errorf("RuntimeExpression() = %q, %v; want %q, %v", got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
 func TestInlineValues(t *testing.T) {
 	s := Step{
 		Parameters:  []Parameter{{Name: "p", Value: "$inputs.x"}},

@@ -641,7 +641,11 @@ func TestGenerateTranslatesBodyAndHeaderCriteria(t *testing.T) {
 		{"$response.body#/n <= 1e3", `asNumber(bodyAt(r, "n")) <= 1e3`},
 		{"$response.body#/items/0/qty == 2", `bodyAt(r, "items.0.qty") === 2`},
 		{"$response.body#/paid != true", `bodyAt(r, "paid") !== undefined && bodyAt(r, "paid") !== true`},
-		{"$response.body != null", `bodyAt(r, "") !== undefined && bodyAt(r, "") !== null`},
+		{"$response.body != null", `bodyAt(r) !== undefined && bodyAt(r) !== null`},
+		// "#/" addresses the empty-string key (RFC 6901), which gjson
+		// reads as an empty path segment.
+		{"$response.body#/ == 'x'", `sameText(bodyAt(r, ""), "x")`},
+		{"$response.body#/a/ == 3", `bodyAt(r, "a.") === 3`},
 		{"$response.header.Content-Type == 'application/json'", `sameText(headerOf(r, "Content-Type"), "application/json")`},
 		{"$statusCode == 200 && $response.body#/status == 'OK'", `r.status === 200 && sameText(bodyAt(r, "status"), "OK")`},
 	}
@@ -787,10 +791,20 @@ func TestGenerateEmitsCapturesNamespacedByStep(t *testing.T) {
 				{Name: "code", Expression: "$statusCode"},
 				{Name: "weird", Expression: "$unknown.thing"},
 				{Name: "sel", Context: "$response.body", Selector: "$.a", SelectorType: "jsonpath"},
+				{Name: "ptr", Context: "$response.body", Selector: "/items/0", SelectorType: "jsonpointer", SelectorVersion: "rfc6901"},
+				{Name: "whole", Context: "$response.body", Selector: "", SelectorType: "jsonpointer"},
+				{Name: "xml", Context: "$response.body", Selector: "/a", SelectorType: "xpath"},
+				{Name: "frag", Context: "$response.body", Selector: "#/a", SelectorType: "jsonpointer"},
+				{Name: "empty", Expression: "$response.body#/"},
 			},
 		}},
 	}
 	out := gen(t, wf, shopSources(t), defaultOpts())
+	assertContains(t, out, `const list_ptr = listRes.json("items.0");`)
+	assertContains(t, out, "const list_whole = listRes.json();")
+	assertContains(t, out, "const list_xml = null; // unsupported: $response.body /a")
+	assertContains(t, out, "const list_frag = null; // unsupported: $response.body #/a")
+	assertContains(t, out, `const list_empty = listRes.json("");`)
 	assertContains(t, out, `const list_first = listRes.json("items.0.id");`)
 	assertContains(t, out, "const list_code = listRes.status;")
 	assertContains(t, out, "const list_weird = null; // unsupported: $unknown.thing")
@@ -1002,6 +1016,29 @@ func TestGenerateAppliesRequestBodyReplacements(t *testing.T) {
 	assertContains(t, out, `// replacement: /name = "INJECTED"`)
 }
 
+func TestGenerateFlagsNonPointerReplacementTargets(t *testing.T) {
+	wf := model.Workflow{
+		WorkflowID: "wf",
+		Steps: []model.Step{{
+			StepID:      "create",
+			OperationID: "createThing",
+			RequestBody: &model.RequestBody{
+				ContentType: "application/json",
+				Payload:     map[string]any{"name": "original"},
+				Replacements: []model.Replacement{
+					{Target: "", TargetSelectorType: "jsonpath", Value: "WHOLE"},
+					{Target: "/name", TargetSelectorType: "xpath", Value: "XML"},
+				},
+			},
+		}},
+	}
+	out := gen(t, wf, map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)}, defaultOpts())
+	assertContains(t, out, `"name": "original"`)
+	assertContains(t, out, "// warning: replacement target \"\" not applied: jsonpath targets are not supported\n")
+	assertContains(t, out, "// warning: replacement target \"/name\" not applied: xpath targets are not supported\n")
+	assertNotContains(t, out, "did not resolve")
+}
+
 func TestGenerateResolvesOperationPath(t *testing.T) {
 	wf := model.Workflow{
 		WorkflowID: "wf",
@@ -1095,6 +1132,7 @@ func TestGenerateTranslatesRegexCriteria(t *testing.T) {
 		{name: "status", crit: model.SuccessCriterion{Condition: `^2\d{2}$`, Context: "$statusCode", Type: "regex"}, want: `matchesRe(r.status, "^2\\d{2}$")`},
 		{name: "header", crit: model.SuccessCriterion{Condition: "json", Context: "$response.header.Content-Type", Type: "regex"}, want: `matchesRe(headerOf(r, "Content-Type"), "json")`},
 		{name: "whole body", crit: model.SuccessCriterion{Condition: "a/b", Context: "$response.body", Type: "regex"}, want: `matchesRe(r.body, "a/b")`},
+		{name: "empty-key pointer", crit: model.SuccessCriterion{Condition: "^ok$", Context: "$response.body#/", Type: "regex"}, want: `matchesRe(bodyAt(r, ""), "^ok$")`},
 		{name: "body pointer", crit: model.SuccessCriterion{Condition: "^ok$", Context: "$response.body#/items/0/status", Type: "regex"}, want: `matchesRe(bodyAt(r, "items.0.status"), "^ok$")`},
 		{name: "non-capturing group", crit: model.SuccessCriterion{Condition: "^(?:a|b)$", Context: "$response.body", Type: "regex"}, want: `matchesRe(r.body, "^(?:a|b)$")`},
 		{name: "inline flag stays a comment", crit: model.SuccessCriterion{Condition: "(?i)ok", Context: "$response.body", Type: "regex"}},

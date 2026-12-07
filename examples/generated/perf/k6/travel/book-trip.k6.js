@@ -25,7 +25,7 @@ const nights = __ENV["nights"] === undefined ? 3 : Number(__ENV["nights"]);
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively
 // and coerces numeric strings for numeric comparisons.
-function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }
+function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
 
 export const options = {

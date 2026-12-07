@@ -93,6 +93,10 @@ func TestPredicateSemantics(t *testing.T) {
 		{"$response.body == 'OK'", `res(200, {}, "ok")`, true},
 		{"$response.body != 'OK'", `res(200, {}, "KO")`, true},
 		{"$response.body != 'OK'", `res(200, {}, "OK")`, false},
+		{"$response.body#/ == 'x'", `res(200, {}, "{\"\":\"x\"}")`, true},
+		{"$response.body#/ == 'x'", `res(200, {}, "\"x\"")`, false},
+		{"$response.body#/a/ == 3", `res(200, {}, "{\"a\":{\"\":3}}")`, true},
+		{"$response.body != null", `res(200, {}, "{}")`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cond+" on "+tt.response, func(t *testing.T) {
@@ -244,6 +248,34 @@ func TestGenerateEmitsOnlyUsedHelpers(t *testing.T) {
 			for _, u := range tt.unwanted {
 				assertNotContains(t, out, u)
 			}
+			assertValidJS(t, out)
+		})
+	}
+}
+
+func TestGenerateOmitsHelpersOfDroppedRetryCriteria(t *testing.T) {
+	headerCrit := model.SuccessCriterion{Condition: "$response.header.X == 'a'"}
+	tests := []struct {
+		name string
+		step model.Step
+	}{
+		{"one retry criterion untranslatable", model.Step{StepID: "s", OperationID: "listProducts",
+			SuccessCriteria: []model.SuccessCriterion{{Condition: "$statusCode == 200"}},
+			OnFailure: []model.FailureAction{{Type: "retry", RetryLimit: 2, RetryLimitSet: true,
+				Criteria: []model.SuccessCriterion{headerCrit, {Condition: "$statusCode == 500 || $statusCode == 503"}}}}}},
+		{"no checked criterion, so no polling loop", model.Step{StepID: "s", OperationID: "listProducts",
+			OnFailure: []model.FailureAction{{Type: "retry", RetryLimit: 2, RetryLimitSet: true,
+				Criteria: []model.SuccessCriterion{headerCrit}}}}},
+		{"retry limit zero", model.Step{StepID: "s", OperationID: "listProducts",
+			SuccessCriteria: []model.SuccessCriterion{{Condition: "$statusCode == 200"}},
+			OnFailure: []model.FailureAction{{Type: "retry", RetryLimitSet: true,
+				Criteria: []model.SuccessCriterion{headerCrit}}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := gen(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{tt.step}}, shopSources(t), defaultOpts())
+			assertNotContains(t, out, "function headerOf")
+			assertNotContains(t, out, "function sameText")
 			assertValidJS(t, out)
 		})
 	}

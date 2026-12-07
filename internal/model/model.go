@@ -208,13 +208,14 @@ type Workflow struct {
 // YAML maps don't keep insertion order in Go's map[string]any, but the
 // rendered HTML should display outputs in their declared order. An
 // Arazzo 1.1 Selector Object value leaves Expression empty and sets
-// Context, Selector and SelectorType instead.
+// Context, Selector, SelectorType and SelectorVersion instead.
 type OutputEntry struct {
-	Name         string
-	Expression   string
-	Context      string
-	Selector     string
-	SelectorType string
+	Name            string
+	Expression      string
+	Context         string
+	Selector        string
+	SelectorType    string
+	SelectorVersion string // Expression Type Object version; empty means the type's default
 }
 
 // Source returns the output's expression, or its Selector Object as
@@ -224,6 +225,27 @@ func (o OutputEntry) Source() string {
 		return o.Expression
 	}
 	return strings.TrimSpace(o.Context + " " + o.Selector)
+}
+
+// RuntimeExpression returns the output as one runtime expression: the
+// expression itself, or an RFC 6901 jsonpointer Selector Object folded
+// into its context as the #<pointer> suffix the expression grammar
+// offers. ok is false for any other Selector Object.
+func (o OutputEntry) RuntimeExpression() (string, bool) {
+	if o.Expression != "" || o.Context == "" {
+		return o.Expression, true
+	}
+	ctx := strings.TrimSpace(o.Context)
+	if o.SelectorType != "jsonpointer" || (o.SelectorVersion != "" && o.SelectorVersion != "rfc6901") || strings.Contains(ctx, "#") {
+		return "", false
+	}
+	switch {
+	case o.Selector == "":
+		return ctx, true
+	case strings.HasPrefix(o.Selector, "/"):
+		return ctx + "#" + o.Selector, true
+	}
+	return "", false
 }
 
 // Components holds the document's reusable objects (Components Object).

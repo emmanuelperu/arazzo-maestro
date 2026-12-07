@@ -545,6 +545,9 @@ func writeBody(b *strings.Builder, stepID string, body *model.RequestBody, effec
 	for _, r := range body.Replacements {
 		val, _ := jsonMarshal(r.Value, "", "")
 		fmt.Fprintf(b, "  // replacement: %s = %s\n", commentText("  ", r.Target), val)
+		if !payload.PointerTarget(r) {
+			fmt.Fprintf(b, "  // warning: replacement target %s not applied: %s targets are not supported\n", commentText("  ", strconv.Quote(r.Target)), commentText("  ", r.TargetSelectorType))
+		}
 	}
 	for _, u := range unresolved {
 		fmt.Fprintf(b, "  // warning: replacement target %q did not resolve in the payload\n", u)
@@ -712,9 +715,9 @@ func writeUnchecked(b *strings.Builder, unchecked []string) {
 func writeCaptures(b *strings.Builder, resVar, stepID string, outs []model.OutputEntry, ids *identTable) {
 	for _, o := range outs {
 		name := ids.declare(stepOutputKey(stepID, o.Name), jsIdent(stepID)+"_"+jsIdent(o.Name))
-		capture := translateCaptureExpr(resVar, o.Expression)
-		if o.Expression == "" {
-			capture = "null; // unsupported: " + commentText("  ", o.Source())
+		capture := "null; // unsupported: " + commentText("  ", o.Source())
+		if e, ok := o.RuntimeExpression(); ok {
+			capture = translateCaptureExpr(resVar, e)
 		}
 		fmt.Fprintf(b, "  const %s = %s;\n", name, capture)
 	}
@@ -982,7 +985,7 @@ func regexPredicate(c model.SuccessCriterion) (string, bool) {
 		value = "r.status"
 	case subj.Subject == expr.SubjectHeader:
 		value = fmt.Sprintf("headerOf(r, %s)", jsString(subj.HeaderName))
-	case subj.Pointer == "":
+	case !subj.HasPointer:
 		value = "r.body"
 	default:
 		value = fmt.Sprintf("bodyAt(r, %s)", jsString(jsonPointerToGJSON(subj.Pointer)))
@@ -1016,8 +1019,10 @@ func predicate(c expr.Condition) string {
 	switch {
 	case header:
 		value = fmt.Sprintf("headerOf(r, %s)", jsString(c.HeaderName))
-	case c.Pointer == "" && c.Kind == expr.LiteralString:
+	case !c.HasPointer && c.Kind == expr.LiteralString:
 		value = "r.body"
+	case !c.HasPointer:
+		value = "bodyAt(r)"
 	default:
 		value = fmt.Sprintf("bodyAt(r, %s)", jsString(jsonPointerToGJSON(c.Pointer)))
 	}
@@ -1053,9 +1058,10 @@ type jsHelper struct{ name, src string }
 
 // criteriaHelpers are emitted only when a check calls them: reads never
 // throw on a non-JSON body or a missing header, so a failed read fails
-// the check instead of aborting the iteration.
+// the check instead of aborting the iteration. bodyAt without a path
+// reads the whole body: gjson reads "" as the empty-string key.
 var criteriaHelpers = []jsHelper{
-	{"bodyAt", `function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }`},
+	{"bodyAt", `function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }`},
 	{"headerOf", `function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }`},
 	{"sameText", `function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }`},
 	{"asNumber", `function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }`},
@@ -1091,13 +1097,24 @@ func checkPredicates(steps []model.Step) string {
 		if s.WorkflowID != "" || s.IsAsync() {
 			continue
 		}
-		crits := s.SuccessCriteria
-		if a, _, ok := s.SelfRetry(); ok {
-			crits = append(crits[:len(crits):len(crits)], a.Criteria...)
-		}
-		for _, c := range crits {
+		var stepPreds []string
+		for _, c := range s.SuccessCriteria {
 			if pred, ok := criterionPredicate(c); ok {
-				preds = append(preds, pred)
+				stepPreds = append(stepPreds, pred)
+			}
+		}
+		preds = append(preds, stepPreds...)
+		// Mirrors writeRetryLoop: the retry criteria reach the script only
+		// in a polling loop, and only when every one of them translates.
+		if a, limit, ok := s.SelfRetry(); ok && limit > 0 && len(stepPreds) > 0 {
+			var retryPreds []string
+			for _, c := range a.Criteria {
+				if pred, ok := criterionPredicate(c); ok {
+					retryPreds = append(retryPreds, pred)
+				}
+			}
+			if len(retryPreds) == len(a.Criteria) {
+				preds = append(preds, retryPreds...)
 			}
 		}
 	}

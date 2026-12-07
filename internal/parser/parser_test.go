@@ -877,7 +877,7 @@ workflows:
 	want := []model.OutputEntry{
 		{Name: "plain", Expression: "$response.body#/id"},
 		{Name: "picked", Context: "$steps.a.outputs.plain", Selector: "$.items[0].id", SelectorType: "jsonpath"},
-		{Name: "versioned", Context: "$response.body", Selector: "/id", SelectorType: "jsonpointer"},
+		{Name: "versioned", Context: "$response.body", Selector: "/id", SelectorType: "jsonpointer", SelectorVersion: "rfc6901"},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("outputs = %+v, want %+v", got, want)
