@@ -13,16 +13,15 @@
 
 ## Go
 
-- `gofmt` is non-negotiable (enforced by `go build`)
+- `gofmt` is non-negotiable (enforced by the golangci-lint formatter)
 - `goimports` for import ordering
-- `go vet` must pass; eventually `golangci-lint` (see Plan.md
-  industrialisation)
+- `go vet` and `golangci-lint` (v2, config in `.golangci.yml`, version
+  pinned in `.github/workflows/ci.yml`) must pass
 - Errors: `fmt.Errorf("context: %w", err)` to wrap; no panics on the
   normal path (only for impossible invariants)
 - Tests: table-driven when several similar cases exist, otherwise one
   `t.Run` per case
-- No external test framework: stdlib `testing` + `go-cmp` for
-  structured diffs
+- No external test framework or assertion library: stdlib `testing`
 
 ## Comments
 
@@ -46,8 +45,11 @@
 ## Tests
 
 - Cover happy paths plus at least one error case per public function
-- Golden files for HTML rendering: one frozen file per built-in theme,
-  compared byte-for-byte
+- No golden file for the HTML rendering: a change to the rendered page
+  is compared by hand (see the AGENTS.md pitfalls). The checked-in
+  `examples/generated/` tree is the golden output of the test generators
+- Generators and file writers also get hostile-input tests, see
+  [`generated-code.md`](./generated-code.md)
 - End-to-end CLI tests live in `cmd/.../*_test.go`
 
 ## CSS and HTML in `docs/`
