@@ -26,15 +26,21 @@ type SourceResult struct {
 // skipped. HTTPS sources are fetched only when remote.Allow is set.
 func LoadAll(descs []model.SourceDescription, basePath string, remote RemoteOptions) []SourceResult {
 	results := make([]SourceResult, 0, len(descs))
+	fetched := map[string]SourceResult{}
 	for _, src := range descs {
 		if src.Type != "" && src.Type != "openapi" {
 			continue
 		}
 		r := SourceResult{Name: src.Name, URL: src.URL}
 		if u, ok := remoteURL(src.URL); ok {
-			r.Source, r.Err = loadRemote(u, remote)
-			if r.Err == nil {
-				r.Path = u.Redacted()
+			if prev, done := fetched[u.String()]; done {
+				r.Path, r.Source, r.Err = prev.Path, prev.Source, prev.Err
+			} else {
+				r.Source, r.Err = loadRemote(u, remote)
+				if r.Err == nil {
+					r.Path = u.Redacted()
+				}
+				fetched[u.String()] = r
 			}
 		} else {
 			r.Path, r.Err = ResolveURL(src.URL, basePath)
@@ -56,25 +62,32 @@ func loadRemote(u *url.URL, remote RemoteOptions) (*Source, error) {
 }
 
 // ResolveURL turns a local Arazzo source url into an absolute path.
-// HTTP/HTTPS URLs have no local path and are rejected.
+// URLs naming a host have no local path and are rejected. Errors never
+// quote the url's credentials.
 func ResolveURL(rawURL, basePath string) (string, error) {
 	if rawURL == "" {
 		return "", errors.New("missing url")
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
+		// *url.Error quotes the whole url; its cause does not.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		return "", fmt.Errorf("invalid url: %w", err)
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":
-		return "", fmt.Errorf("remote url has no local path: %s", rawURL)
-	case "file":
-		return u.Path, nil
-	case "":
-		if filepath.IsAbs(rawURL) {
-			return rawURL, nil
+		return "", fmt.Errorf("remote url has no local path: %s", u.Redacted())
+	case "file", "":
+		if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) {
+			return "", fmt.Errorf("url names a host, it has no local path: %s", u.Redacted())
 		}
-		return filepath.Join(basePath, rawURL), nil
+		if u.Scheme != "" || filepath.IsAbs(u.Path) {
+			return filepath.FromSlash(u.Path), nil
+		}
+		return filepath.Join(basePath, filepath.FromSlash(u.Path)), nil
 	}
 	return "", fmt.Errorf("unsupported url scheme %q", u.Scheme)
 }

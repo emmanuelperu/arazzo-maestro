@@ -89,6 +89,11 @@ func TestResolveURL(t *testing.T) {
 		{name: "unparseable", rawURL: ":", wantErr: "invalid url"},
 		{name: "http has no local path", rawURL: "http://x/api.yaml", wantErr: "remote url has no local path"},
 		{name: "unsupported scheme", rawURL: "ftp://x/api.yaml", wantErr: `unsupported url scheme "ftp"`},
+		{name: "relative path is decoded", rawURL: "my%20api.yaml", want: filepath.Join("/base", "my api.yaml")},
+		{name: "query and fragment dropped", rawURL: "api.yaml?v=1#top", want: filepath.Join("/base", "api.yaml")},
+		{name: "file localhost", rawURL: "file://localhost/tmp/api.yaml", want: "/tmp/api.yaml"},
+		{name: "file remote host", rawURL: "file://remotehost/tmp/api.yaml", wantErr: "names a host"},
+		{name: "network-path reference", rawURL: "//remotehost/api.yaml", wantErr: "names a host"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,5 +111,24 @@ func TestResolveURL(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestResolveURLNeverQuotesCredentials(t *testing.T) {
+	for _, raw := range []string{
+		"http://user:s3cret@host/api.yaml",
+		"https://user:s3cret@host:bad/api.yaml",
+		"file://user:s3cret@remotehost/api.yaml",
+		"//user:s3cret@remotehost/api.yaml",
+		"file://user:s3cret@/api.yaml",
+	} {
+		_, err := ResolveURL(raw, "/base")
+		if err == nil {
+			t.Errorf("ResolveURL(%q): want an error", raw)
+			continue
+		}
+		if strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("ResolveURL(%q) error leaks the password: %v", raw, err)
+		}
 	}
 }

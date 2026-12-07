@@ -300,3 +300,32 @@ func TestLoadAllHTTPSNormalisesBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAllHTTPSRedirectToOtherSchemeRefused(t *testing.T) {
+	srv := newSpecServer(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "ftp://user:s3cret@example.invalid/spec.yaml", http.StatusFound)
+	})
+	r := loadOne(t, srv.URL, trustedRemote(srv))
+	wantErr(t, r, nil, `unsupported url scheme "ftp"`)
+	if errors.Is(r.Err, ErrPlainHTTP) || strings.Contains(r.Err.Error(), "s3cret") {
+		t.Errorf("want a scheme error without credentials, got %v", r.Err)
+	}
+}
+
+func TestLoadAllFetchesARepeatedURLOnce(t *testing.T) {
+	var requests atomic.Int32
+	srv := newSpecServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = fmt.Fprint(w, basicSpec)
+	})
+	results := LoadAll([]model.SourceDescription{
+		{Name: "a", URL: srv.URL + "/spec.yaml"},
+		{Name: "b", URL: srv.URL + "/spec.yaml"},
+	}, t.TempDir(), trustedRemote(srv))
+	if n := requests.Load(); n != 1 {
+		t.Errorf("want one fetch, got %d", n)
+	}
+	if len(results) != 2 || results[1].Name != "b" || results[1].Err != nil || results[1].Source != results[0].Source {
+		t.Errorf("want both sources sharing one load, got %+v", results)
+	}
+}

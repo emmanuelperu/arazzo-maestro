@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/pb33f/libopenapi"
@@ -51,11 +52,13 @@ func (o Operation) RequestContentTypes() []string {
 // It returns the explicit Arazzo type when set; otherwise the operation's
 // type when it declares exactly one; otherwise application/json when the
 // operation declares it among several; otherwise ("", false) when the
-// type cannot be determined.
+// type cannot be determined. Media type ranges (*/*, image/*) cannot be
+// sent as a Content-Type, so they never count as declared.
 func EffectiveContentType(explicit string, declared []string) (string, bool) {
-	if strings.TrimSpace(explicit) != "" {
+	if explicit = strings.TrimSpace(explicit); explicit != "" {
 		return explicit, true
 	}
+	declared = slices.DeleteFunc(slices.Clone(declared), func(ct string) bool { return strings.Contains(ct, "*") })
 	switch len(declared) {
 	case 0:
 		return "", false
