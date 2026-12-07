@@ -625,6 +625,9 @@ func parseFailureAction(item *yaml.Node) model.FailureAction {
 // scalarFloat and scalarInt decode through yaml.v3 so YAML number forms
 // (0x10, 0o17, 1_000) read as numbers; anything else reads as 0.
 func scalarFloat(n *yaml.Node) float64 {
+	if v, ok := leadingZeroDecimal(scalarString(n)); ok {
+		return float64(v)
+	}
 	var v float64
 	if scalarString(n) == "" || n.Decode(&v) != nil {
 		return 0
@@ -633,6 +636,9 @@ func scalarFloat(n *yaml.Node) float64 {
 }
 
 func scalarInt(n *yaml.Node) int {
+	if v, ok := leadingZeroDecimal(scalarString(n)); ok {
+		return int(v)
+	}
 	var v int
 	if scalarString(n) == "" || n.Decode(&v) != nil {
 		return 0

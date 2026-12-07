@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"regexp"
 	"strconv"
 
 	"gopkg.in/yaml.v3"
@@ -77,6 +78,9 @@ func scalarToAny(n *yaml.Node) any {
 		}
 		return n.Value
 	case "!!int":
+		if v, ok := leadingZeroDecimal(n.Value); ok {
+			return v
+		}
 		var v int64
 		if err := n.Decode(&v); err == nil {
 			return v
@@ -189,4 +193,16 @@ func applyMergeKeys(n *yaml.Node) {
 
 func isMergeKey(k *yaml.Node) bool {
 	return k.Kind == yaml.ScalarNode && k.Tag == "!!merge"
+}
+
+var leadingZeroRe = regexp.MustCompile(`^[-+]?0[0-9]+$`)
+
+// leadingZeroDecimal reads 0NNN as decimal, as YAML 1.2 does; yaml.v3
+// keeps the YAML 1.1 octal reading.
+func leadingZeroDecimal(s string) (int64, bool) {
+	if !leadingZeroRe.MatchString(s) {
+		return 0, false
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	return v, err == nil
 }
