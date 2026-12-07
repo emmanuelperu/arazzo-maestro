@@ -3,6 +3,7 @@ package oasresolver
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -247,5 +248,25 @@ func TestLoadAllRedactsURLCredentials(t *testing.T) {
 	wantErr(t, r, ErrRemoteDisabled)
 	if strings.Contains(r.Err.Error(), "s3cret") {
 		t.Errorf("error leaks the URL password: %v", r.Err)
+	}
+}
+
+func TestLoadAllHTTPSBlocksMetadataAddresses(t *testing.T) {
+	remote := DefaultRemoteOptions()
+	remote.Allow = true
+	for _, u := range []string{"https://169.254.169.254/openapi.yaml", "https://[fe80::1]/openapi.yaml", "https://0.0.0.0/openapi.yaml"} {
+		wantErr(t, loadOne(t, u, remote), ErrBlockedAddress)
+	}
+}
+
+func TestLoadAllHTTPSNormalisesBounds(t *testing.T) {
+	srv := newSpecServer(t, nil)
+	for name, opts := range map[string]RemoteOptions{
+		"zero value": {Allow: true, Transport: srv.Client().Transport},
+		"max size":   {Allow: true, Transport: srv.Client().Transport, MaxSize: math.MaxInt64},
+	} {
+		if r := loadOne(t, srv.URL, opts); r.Err != nil {
+			t.Errorf("%s: %v", name, r.Err)
+		}
 	}
 }

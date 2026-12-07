@@ -288,7 +288,11 @@ func writeMermaid(cmd *cobra.Command, workflows []model.Workflow, outputDir stri
 		return err
 	}
 	for _, wf := range workflows {
-		out := filepath.Join(outputDir, wf.WorkflowID+".mmd")
+		name, err := wf.FileName(".mmd")
+		if err != nil {
+			return err
+		}
+		out := filepath.Join(outputDir, name)
 		if err := os.WriteFile(out, []byte(mermaidgen.Generate(wf)), 0o644); err != nil {
 			return fmt.Errorf("failed to write workflow %q: %w", wf.WorkflowID, err)
 		}

@@ -2,7 +2,9 @@ package parser
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -784,5 +786,21 @@ workflows:
 	}
 	if !s.IsAsync() {
 		t.Error("a channelPath step should be async")
+	}
+}
+
+func TestParseBytesRejectsHostileAliases(t *testing.T) {
+	head := "arazzo: 1.0.1\ninfo: {title: t, version: '1'}\nsourceDescriptions: [{name: s, url: ./s.yaml}]\nworkflows:\n  - workflowId: w\n    steps:\n      - stepId: a\n        operationId: op\n        requestBody:\n          payload: "
+	bomb := "arazzo: 1.0.1\nx0: &x0 [a, a, a, a, a, a, a, a, a, a]\n"
+	for i := 1; i < 8; i++ {
+		bomb += fmt.Sprintf("x%d: &x%d [*x%d, *x%d, *x%d, *x%d, *x%d, *x%d, *x%d, *x%d, *x%d, *x%d]\n", i, i, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1)
+	}
+	for name, src := range map[string]string{
+		"cycle": head + "&a {self: *a}\n",
+		"bomb":  bomb,
+	} {
+		if _, err := ParseBytes([]byte(src)); err == nil || !strings.Contains(err.Error(), "alias") {
+			t.Errorf("%s: err = %v, want an alias error", name, err)
+		}
 	}
 }
