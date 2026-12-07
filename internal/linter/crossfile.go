@@ -25,10 +25,16 @@ import (
 type operationIndex map[string]*oasresolver.Source
 
 func lintCrossFile(doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) []Issue {
-	if doc == nil || basePath == "" {
+	if doc == nil {
 		return nil
 	}
-	index, issues := buildOperationIndex(doc, basePath, remote)
+	// Without a base path no source is loaded, but the references are
+	// still checked for syntax and declared sources.
+	var index operationIndex
+	var issues []Issue
+	if basePath != "" {
+		index, issues = buildOperationIndex(doc, basePath, remote)
+	}
 	// When a single source is declared and a step uses the short
 	// `operationId: foo` form, we resolve `foo` against this source.
 	var implicitSource string
@@ -44,11 +50,12 @@ func lintCrossFile(doc *model.ArazzoDocument, basePath string, remote oasresolve
 	for _, s := range doc.SourceDescriptions {
 		sourceTypes[s.Name] = s.Type
 	}
-	for _, wf := range doc.Workflows {
+	for i := range doc.Workflows {
+		wf := &doc.Workflows[i]
 		for _, step := range wf.Steps {
-			issues = append(issues, checkStepOperation(step, &wf, index, implicitSource, multipleSources, sourceTypes)...)
-			issues = append(issues, checkStepOperationPath(step, &wf, index, sourceTypes)...)
-			issues = append(issues, checkStepChannelPath(step, &wf, sourceTypes)...)
+			issues = append(issues, checkStepOperation(step, wf, index, implicitSource, multipleSources, sourceTypes)...)
+			issues = append(issues, checkStepOperationPath(step, wf, index, sourceTypes)...)
+			issues = append(issues, checkStepChannelPath(step, wf, sourceTypes)...)
 		}
 	}
 	return issues
@@ -84,20 +91,29 @@ func buildOperationIndex(doc *model.ArazzoDocument, basePath string, remote oasr
 }
 
 // checkAsyncAPIFiles reports local asyncapi sources whose file is
-// missing. Their content is not parsed, and remote ones are not fetched.
+// missing, and plain HTTP ones, refused like for every other source.
+// Their content is not parsed, and HTTPS ones are not fetched.
 func checkAsyncAPIFiles(descs []model.SourceDescription, basePath string) []Issue {
 	var issues []Issue
 	for _, src := range descs {
 		if src.Type != "asyncapi" {
 			continue
 		}
+		r := oasresolver.SourceResult{Name: src.Name}
 		if u, err := url.Parse(src.URL); err == nil && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) {
-			continue
+			if strings.EqualFold(u.Scheme, "https") {
+				continue
+			}
+			r.Err = fmt.Errorf("%w\n\turl: %s", oasresolver.ErrPlainHTTP, u.Redacted())
+		} else {
+			r.Path, r.Err = oasresolver.ResolveURL(src.URL, basePath)
+			r.URL = src.URL
 		}
-		r := oasresolver.SourceResult{Name: src.Name, URL: src.URL}
-		r.Path, r.Err = oasresolver.ResolveURL(src.URL, basePath)
 		if r.Err == nil {
-			_, r.Err = os.Stat(r.Path)
+			var info os.FileInfo
+			if info, r.Err = os.Stat(r.Path); r.Err == nil && info.IsDir() {
+				r.Err = errors.New("is a directory")
+			}
 		}
 		if r.Err != nil {
 			issues = append(issues, Issue{

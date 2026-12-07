@@ -839,3 +839,70 @@ workflows:
 		})
 	}
 }
+
+func TestSemanticLaterStepRefWithGoto(t *testing.T) {
+	// a jumps to c, c jumps back to b: b runs after c, so b may read c's
+	// output; d never runs before b, so b reading d stays an error.
+	src := `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        onSuccess:
+          - { name: skip, type: goto, stepId: c }
+      - stepId: b
+        parameters:
+          - { name: token, in: query, value: $steps.c.outputs.token }
+          - { name: late, in: query, value: $steps.d.outputs.late }
+        onSuccess:
+          - { name: done, type: end }
+      - stepId: c
+        outputs:
+          token: $response.body#/token
+        onSuccess:
+          - { name: back, type: goto, stepId: b }
+      - stepId: d
+        outputs:
+          late: $response.body#/late
+`
+	issues := lintSemantic(mustParse(t, src))
+	var gotWarning, gotError bool
+	for _, i := range issues {
+		switch {
+		case i.Severity == SeverityWarning && strings.Contains(i.Message, `step "c" is declared after this one`):
+			gotWarning = true
+		case i.Severity == SeverityError && strings.Contains(i.Message, `step "d" is not declared before this one`):
+			gotError = true
+		case i.Severity == SeverityError:
+			t.Errorf("unexpected error: %s", i)
+		}
+	}
+	if !gotWarning || !gotError {
+		t.Errorf("want a goto warning for c and an error for d, got %v", issues)
+	}
+}
+
+func TestSemanticDuplicateIDsInSortedOrder(t *testing.T) {
+	src := `
+arazzo: "1.1.0"
+workflows:
+  - { workflowId: z, steps: [{ stepId: y }, { stepId: y }, { stepId: x }, { stepId: x }] }
+  - { workflowId: z, steps: [] }
+  - { workflowId: a, steps: [] }
+  - { workflowId: a, steps: [] }
+`
+	doc := mustParse(t, src)
+	want := []string{`duplicate workflowId "a" (2 occurrences)`, `duplicate workflowId "z" (2 occurrences)`, `duplicate stepId "x" (2 occurrences)`, `duplicate stepId "y" (2 occurrences)`}
+	for range 20 {
+		var got []string
+		for _, i := range lintSemantic(doc) {
+			if strings.HasPrefix(i.Message, "duplicate") {
+				got = append(got, i.Message)
+			}
+		}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("duplicates = %v, want %v", got, want)
+		}
+	}
+}
