@@ -59,10 +59,14 @@ package hurlgen
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	neturl "net/url"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/expr"
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
@@ -84,17 +88,13 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source) (string
 	}
 	var b strings.Builder
 	writeHeader(&b, wf, bases)
-	tr := newTranslator(wf, sources)
-	tr.bases = make(map[string]string, len(bases))
-	for _, v := range bases {
-		tr.bases[v.Source] = v.Name
-	}
-	tr.fallbackBase = bases[0].Name
+	tr := newTranslator(wf, sources, bases)
 	for i, step := range wf.Steps {
 		if i > 0 {
 			b.WriteString("\n")
 		}
 		tr.writeStep(&b, step)
+		tr.emitted[step.StepID] = true
 	}
 	return b.String(), nil
 }
@@ -142,62 +142,80 @@ func (tr *translator) baseFor(s model.Step) string {
 	return "{{" + tr.fallbackBase + "}}"
 }
 
-// derivedCapture is an extra capture emitted at the step producing an
-// output that a later reference sub-accesses with a #/<json-pointer>
-// suffix: the pointer is folded into the source jsonpath, because Hurl
-// placeholders cannot navigate a structured capture at render time
-// (member access and filters on an Object value fail, verified against
-// hurl 8.0.1).
-type derivedCapture struct {
+// capture is one [Captures] entry. Besides the step outputs, a derived
+// capture is emitted at the step producing an output that a later
+// reference sub-accesses with a #/<json-pointer> suffix: the pointer is
+// folded into the source jsonpath, because Hurl placeholders cannot
+// navigate a structured capture at render time (member access and
+// filters on an Object value fail, verified against hurl 8.0.1).
+type capture struct {
 	name  string
 	query string
+	expr  string // the Arazzo output expression, empty on a derived capture
 }
 
 // translator carries the per-Generate state the expression translation
 // needs: the loaded sources, the unquoted-input set, the outputs that
-// will actually be captured, and the derived captures planned by the
-// pre-scan.
+// will actually be captured, the steps already written (a step only sees
+// the captures of earlier steps), and the derived captures planned by
+// the pre-scan.
 type translator struct {
 	sources       map[string]*oasresolver.Source
 	unquoted      map[string]bool
-	captured      map[string]map[string]string // stepID -> output name -> expression
-	derived       map[string]string            // trimmed raw expression -> derived capture name
-	derivedByStep map[string][]derivedCapture
+	captures      map[string]map[string]capture // stepID -> output name -> capture
+	emitted       map[string]bool               // stepIDs already written
+	derived       map[string]string             // trimmed raw expression -> derived capture name
+	derivedByStep map[string][]capture
 	bases         map[string]string // source name -> base-URL variable
 	fallbackBase  string
 }
 
-// newTranslator indexes the outputs that will get a [Captures] entry and
+// newTranslator names the outputs that will get a [Captures] entry and
 // pre-scans the workflow for $steps output references carrying a
 // #/<json-pointer> suffix, planning one derived capture per distinct
-// (output, pointer) pair at the producing step.
-func newTranslator(wf model.Workflow, sources map[string]*oasresolver.Source) *translator {
+// (output, pointer) pair at the producing step. Capture names are unique
+// across the base-URL variables, the inputs and each other, since Hurl
+// has a single variable namespace.
+func newTranslator(wf model.Workflow, sources map[string]*oasresolver.Source, bases []BaseURLVar) *translator {
 	tr := &translator{
 		sources:       sources,
 		unquoted:      nonStringInputs(wf.Inputs),
-		captured:      make(map[string]map[string]string, len(wf.Steps)),
+		captures:      make(map[string]map[string]capture, len(wf.Steps)),
+		emitted:       make(map[string]bool, len(wf.Steps)),
 		derived:       make(map[string]string),
-		derivedByStep: make(map[string][]derivedCapture),
+		derivedByStep: make(map[string][]capture),
+		bases:         make(map[string]string, len(bases)),
+		fallbackBase:  bases[0].Name,
+	}
+	taken := make(map[string]bool)
+	for _, v := range bases {
+		tr.bases[v.Source] = v.Name
+		taken[v.Name] = true
+	}
+	for _, in := range wf.Inputs {
+		taken[in.Name] = true
 	}
 
 	// Outputs per step, excluding workflow-invoking and AsyncAPI steps:
 	// those emit no request, so their outputs are never captured and references to
-	// them must stay visibly untranslated.
-	taken := make(map[string]bool)
+	// them must stay visibly untranslated, like unsupported output expressions.
 	for _, step := range wf.Steps {
 		if step.WorkflowID != "" || step.IsAsync() {
 			continue
 		}
-		outs := make(map[string]string, len(step.Outputs))
+		caps := make(map[string]capture, len(step.Outputs))
 		for _, o := range step.Outputs {
-			outs[o.Name] = o.Expression
-			taken[step.StepID+"_"+o.Name] = true
+			if query, ok := translateCaptureExpr(o.Expression); ok {
+				caps[o.Name] = capture{name: claimVar(taken, hurlVar(step.StepID+"_"+o.Name)), query: query, expr: o.Expression}
+			}
 		}
-		tr.captured[step.StepID] = outs
+		tr.captures[step.StepID] = caps
 	}
 
+	earlier := make(map[string]bool, len(wf.Steps))
 	for _, step := range wf.Steps {
 		if step.WorkflowID != "" || step.IsAsync() {
+			earlier[step.StepID] = true
 			continue
 		}
 		// Match what writeStep serialises: unresolved reusable parameters
@@ -209,35 +227,47 @@ func newTranslator(wf model.Workflow, sources map[string]*oasresolver.Source) *t
 		}
 		for _, value := range model.InlineValues(step, effective) {
 			for _, ref := range expr.CollectRefs(value) {
-				tr.planDerivedCapture(ref, taken)
+				tr.planDerivedCapture(ref, taken, earlier)
 			}
 		}
+		earlier[step.StepID] = true
 	}
 	return tr
 }
 
+// claimVar returns base, or base_<n> when taken, and marks it taken.
+func claimVar(taken map[string]bool, base string) string {
+	name := base
+	for i := 2; taken[name]; i++ {
+		name = fmt.Sprintf("%s_%d", base, i)
+	}
+	taken[name] = true
+	return name
+}
+
 // planDerivedCapture registers a derived capture for one referenced
-// expression when it is a pointer sub-access on a translatable step
-// output; anything else is left for the unsupported-expression scan.
-func (tr *translator) planDerivedCapture(ref string, taken map[string]bool) {
+// expression when it is a pointer sub-access on a translatable output of
+// an earlier step; anything else is left for the unsupported-expression
+// scan.
+func (tr *translator) planDerivedCapture(ref string, taken, earlier map[string]bool) {
 	key := strings.TrimSpace(ref)
 	if _, done := tr.derived[key]; done {
 		return
 	}
 	e := expr.Parse(ref)
-	if e.Kind != expr.KindStepOutput || !e.HasPointer {
+	if e.Kind != expr.KindStepOutput || !e.HasPointer || !earlier[e.Name] {
 		return
 	}
 	if !hurlVarSafe(e.Name) || !hurlVarSafe(e.OutputName) {
 		return
 	}
-	srcExpr, declared := tr.captured[e.Name][e.OutputName]
+	c, declared := tr.captures[e.Name][e.OutputName]
 	if !declared {
 		return
 	}
 	// Fold the reference pointer into the source capture: only a
 	// $response.body output has a JSON document to point into.
-	src := expr.Parse(srcExpr)
+	src := expr.Parse(c.expr)
 	if src.Kind != expr.KindResponseBody {
 		return
 	}
@@ -249,14 +279,9 @@ func (tr *translator) planDerivedCapture(ref string, taken map[string]bool) {
 	if !ok {
 		return
 	}
-	base := e.Name + "_" + e.OutputName + "_" + sanitizeVar(e.Pointer)
-	name := base
-	for i := 2; taken[name]; i++ {
-		name = fmt.Sprintf("%s_%d", base, i)
-	}
-	taken[name] = true
+	name := claimVar(taken, c.name+"_"+sanitizeVar(e.Pointer))
 	tr.derived[key] = name
-	tr.derivedByStep[e.Name] = append(tr.derivedByStep[e.Name], derivedCapture{
+	tr.derivedByStep[e.Name] = append(tr.derivedByStep[e.Name], capture{
 		name:  name,
 		query: `jsonpath "` + path + `"`,
 	})
@@ -264,16 +289,18 @@ func (tr *translator) planDerivedCapture(ref string, taken map[string]bool) {
 
 // sanitizeVar maps a JSON-pointer body to a Hurl-variable-safe suffix.
 func sanitizeVar(s string) string {
-	var b strings.Builder
-	for _, r := range s {
+	return strings.ReplaceAll(hurlVar(s), "-", "_")
+}
+
+// hurlVar maps a name to Hurl's variable alphabet [A-Za-z0-9_-].
+func hurlVar(s string) string {
+	return strings.Map(func(r rune) rune {
 		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			return r
 		}
-	}
-	return b.String()
+		return '_'
+	}, s)
 }
 
 // nonStringInputs lists the inputs whose body templates are emitted
@@ -292,7 +319,7 @@ func nonStringInputs(inputs []model.InputProperty) map[string]bool {
 func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar) {
 	fmt.Fprintf(b, "# Workflow: %s\n", wf.WorkflowID)
 	if wf.Summary != "" {
-		fmt.Fprintf(b, "# %s\n", wf.Summary)
+		writeComment(b, "%s", wf.Summary)
 	}
 	if len(bases) == 1 {
 		b.WriteString("#\n# Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`\n")
@@ -320,7 +347,7 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar) {
 		b.WriteString("#\n# Inputs (pass via `hurl --variable name=value`):\n")
 		dotted := false
 		for _, in := range wf.Inputs {
-			fmt.Fprintf(b, "#   - %s (%s)\n", in.Name, in.TypeLabel())
+			writeComment(b, "  - %s (%s)", in.Name, in.TypeLabel())
 			dotted = dotted || strings.ContainsRune(in.Name, '.')
 		}
 		if dotted {
@@ -338,7 +365,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 		}
 	}
 	for _, n := range s.Notes {
-		fmt.Fprintf(b, "# %s\n", n)
+		writeComment(b, "%s", n)
 	}
 	if s.WorkflowID != "" {
 		fmt.Fprintf(b, "# not supported: this step invokes workflow %q (workflowId); no request generated\n", s.WorkflowID)
@@ -362,7 +389,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 
 	for _, p := range s.Parameters {
 		if p.Reference != "" {
-			fmt.Fprintf(b, "# unresolved component reference (parameter dropped): %s\n", p.Reference)
+			writeComment(b, "unresolved component reference (parameter dropped): %s", p.Reference)
 		}
 	}
 	// s is a copy: dropping unresolved entries here, before the scan,
@@ -380,24 +407,24 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 		effective, unresolved = payload.Apply(s.RequestBody.Payload, s.RequestBody.Replacements)
 	}
 	for _, e := range expr.UnsupportedInline(model.InlineValues(s, effective), tr.translateInlineExpr) {
-		fmt.Fprintf(b, "# unsupported expression (not translated): %s\n", e)
+		writeComment(b, "unsupported expression (not translated): %s", e)
 	}
 
 	op, method, url, ok := tr.resolveRequestLine(s)
 	if !ok {
 		method = "GET"
 		if s.OperationPath != "" {
-			fmt.Fprintf(b, "# unresolved operationPath: %s\n", s.OperationPath)
+			writeComment(b, "unresolved operationPath: %s", s.OperationPath)
 			// The raw reference carries JSON-pointer escapes and braces, so
 			// the placeholder URL names the step instead; escaping keeps the
 			// request line one URL token whatever the stepId contains.
 			url = tr.baseFor(s) + "/__unresolved__/" + neturl.PathEscape(s.StepID)
 		} else {
-			fmt.Fprintf(b, "# unresolved operationId: %s\n", s.OperationID)
-			url = tr.baseFor(s) + "/__unresolved__/" + s.OperationID
+			writeComment(b, "unresolved operationId: %s", s.OperationID)
+			url = tr.baseFor(s) + "/__unresolved__/" + neturl.PathEscape(s.OperationID)
 		}
 	}
-	if qs := tr.querystringValue(s.Parameters); qs != "" {
+	if qs := escapeOutsideTemplates(tr.querystringValue(s.Parameters), queryLineEscaper.Replace); qs != "" {
 		sep := "?"
 		if strings.Contains(url, "?") {
 			sep = "&"
@@ -422,8 +449,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 	tr.writeCookies(b, s.Parameters)
 	tr.writeBody(b, s.RequestBody, effective, unresolved, ct, ctKnown)
 
-	writeResponse(b, s.SuccessCriteria)
-	tr.writeCaptures(b, s.StepID, s.Outputs)
+	writeResponse(b, s.SuccessCriteria, func() { tr.writeCaptures(b, s.StepID, s.Outputs) })
 }
 
 func (tr *translator) writeHeaders(b *strings.Builder, params []model.Parameter) {
@@ -431,7 +457,7 @@ func (tr *translator) writeHeaders(b *strings.Builder, params []model.Parameter)
 		if p.In != "header" {
 			continue
 		}
-		fmt.Fprintf(b, "%s: %s\n", p.Name, tr.renderValue(p.Value))
+		fmt.Fprintf(b, "%s: %s\n", p.Name, valueEscaper.Replace(tr.renderValue(p.Value)))
 	}
 }
 
@@ -445,7 +471,7 @@ func (tr *translator) writeQuery(b *strings.Builder, params []model.Parameter) {
 			b.WriteString("[QueryStringParams]\n")
 			first = false
 		}
-		fmt.Fprintf(b, "%s: %s\n", p.Name, tr.renderValue(p.Value))
+		fmt.Fprintf(b, "%s: %s\n", p.Name, valueEscaper.Replace(tr.renderValue(p.Value)))
 	}
 }
 
@@ -459,7 +485,7 @@ func (tr *translator) writeCookies(b *strings.Builder, params []model.Parameter)
 			b.WriteString("[Cookies]\n")
 			first = false
 		}
-		fmt.Fprintf(b, "%s: %s\n", p.Name, tr.renderValue(p.Value))
+		fmt.Fprintf(b, "%s: %s\n", p.Name, valueEscaper.Replace(tr.renderValue(p.Value)))
 	}
 }
 
@@ -488,16 +514,86 @@ func (tr *translator) writeBody(b *strings.Builder, body *model.RequestBody, eff
 		b.WriteString("# requestBody content-type: unknown (omitted by Arazzo; the operation declares none or several non-JSON types)\n")
 	}
 	for _, r := range body.Replacements {
-		fmt.Fprintf(b, "# replacement: %s = %s\n", r.Target, compactValue(r.Value))
+		writeComment(b, "replacement: %s = %s", r.Target, compactValue(r.Value))
 	}
 	for _, u := range unresolved {
 		fmt.Fprintf(b, "# warning: replacement target %q did not resolve in the payload\n", u)
+	}
+	if form, ok := effective.(map[string]any); ok && len(form) > 0 && isFormMediaType(ct) {
+		tr.writeFormParams(b, form)
+		return
 	}
 	text, bracesEscaped := tr.serialiseBody(effective, ct)
 	if !bracesEscaped && payloadHasLiteralBraces(effective) {
 		b.WriteString("# warning: literal '{{' in the body is interpreted by Hurl templating at run time\n")
 	}
+	if strings.Contains(text, "```") {
+		// A multiline body cannot contain its own fence; a oneline
+		// string can, escaped.
+		fmt.Fprintf(b, "`%s`\n", onelineEscaper.Replace(text))
+		return
+	}
 	fmt.Fprintf(b, "```\n%s\n```\n", text)
+}
+
+// writeFormParams emits a mapping payload as [FormParams], which Hurl
+// form-encodes; keys are sorted for a stable output.
+func (tr *translator) writeFormParams(b *strings.Builder, form map[string]any) {
+	if payloadHasLiteralBraces(form) {
+		b.WriteString("# warning: literal '{{' in the body is interpreted by Hurl templating at run time\n")
+	}
+	b.WriteString("[FormParams]\n")
+	for _, k := range slices.Sorted(maps.Keys(form)) {
+		v, ok := form[k].(string)
+		if ok {
+			v = tr.renderValue(v)
+		} else {
+			v = compactValue(form[k])
+		}
+		fmt.Fprintf(b, "%s: %s\n", k, valueEscaper.Replace(v))
+	}
+}
+
+func isFormMediaType(ct string) bool {
+	base, _, _ := strings.Cut(ct, ";")
+	return strings.EqualFold(strings.TrimSpace(base), "application/x-www-form-urlencoded")
+}
+
+var (
+	// valueEscaper escapes a header, query, cookie or form value: an
+	// unescaped '#' starts a Hurl comment and a backslash an escape.
+	valueEscaper = strings.NewReplacer(`\`, `\\`, "#", `\#`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
+	// queryLineEscaper keeps a raw query string one request-line token
+	// whose '#' is not read as a comment.
+	queryLineEscaper = strings.NewReplacer("#", "%23", " ", "%20")
+	onelineEscaper   = strings.NewReplacer(`\`, `\\`, "`", "\\`", "\n", `\n`, "\r", `\r`, "\t", `\t`)
+	templateRe       = regexp.MustCompile(`\{\{[^{}]*\}\}`)
+	pathParamRe      = regexp.MustCompile(`\{([^{}/]+)\}`)
+	commentBreaks    = strings.NewReplacer("\r\n", "\n# ", "\n", "\n# ", "\r", "\n# ")
+)
+
+// comment renders text as Hurl comment lines, so a newline in
+// user-supplied text can never start a request line.
+func comment(text string) string {
+	return "# " + commentBreaks.Replace(text)
+}
+
+func writeComment(b *strings.Builder, format string, args ...any) {
+	b.WriteString(comment(fmt.Sprintf(format, args...)) + "\n")
+}
+
+// escapeOutsideTemplates applies escape to s except inside {{...}}
+// templates, which Hurl renders at run time.
+func escapeOutsideTemplates(s string, escape func(string) string) string {
+	var b strings.Builder
+	last := 0
+	for _, loc := range templateRe.FindAllStringIndex(s, -1) {
+		b.WriteString(escape(s[last:loc[0]]))
+		b.WriteString(s[loc[0]:loc[1]])
+		last = loc[1]
+	}
+	b.WriteString(escape(s[last:]))
+	return b.String()
 }
 
 // compactValue renders a replacement value for a comment: JSON when it
@@ -554,7 +650,7 @@ func (tr *translator) serialiseBody(payload any, ct string) (text string, braces
 	if s, ok := payload.(string); ok {
 		return tr.renderValue(s), false
 	}
-	if strings.Contains(ct, "json") {
+	if strings.Contains(strings.ToLower(ct), "json") {
 		if out, err := tr.jsonBodyWithTemplates(payload); err == nil {
 			return out, true
 		}
@@ -586,8 +682,10 @@ func (tr *translator) jsonBodyWithTemplates(payload any) (string, error) {
 	}
 	// A literal '{' opening '{{' becomes the JSON escape \u007b: Hurl
 	// sends the text as is, so it no longer reads as a template, and the
-	// server decodes the same string.
-	return strings.ReplaceAll(out, base+"lbrace__", `\u007b`), nil
+	// server decodes the same string. A backtick becomes \u0060 for the
+	// same reason: a literal ``` would close the Hurl body fence.
+	out = strings.ReplaceAll(out, base+"lbrace__", `\u007b`)
+	return strings.ReplaceAll(out, "`", `\u0060`), nil
 }
 
 // markLiteralBraces replaces each '{' followed by another '{' with the
@@ -663,7 +761,9 @@ func (tr *translator) translateBodyExprs(v any) any {
 // `$statusCode == N` criterion becomes the `HTTP N` status line; every
 // other translatable criterion becomes one or more asserts, and the rest
 // stay `# not checked:` comments so a partial translation is visible.
-func writeResponse(b *strings.Builder, crits []model.SuccessCriterion) {
+// writeResponse writes the status line, then the captures (hurlfmt's
+// canonical order puts [Captures] before [Asserts]), then the asserts.
+func writeResponse(b *strings.Builder, crits []model.SuccessCriterion, writeCaptures func()) {
 	status := "*"
 	var lines []string
 	statusEq := 0
@@ -679,11 +779,12 @@ func writeResponse(b *strings.Builder, crits []model.SuccessCriterion) {
 		}
 		asserts, ok := criterionAsserts(c)
 		if !ok {
-			asserts = []string{"# not checked: " + c.Describe()}
+			asserts = []string{comment("not checked: " + c.Describe())}
 		}
 		lines = append(lines, asserts...)
 	}
 	fmt.Fprintf(b, "\nHTTP %s\n", status)
+	writeCaptures()
 	if len(lines) == 0 {
 		return
 	}
@@ -699,7 +800,7 @@ func writeResponse(b *strings.Builder, crits []model.SuccessCriterion) {
 // instead.
 func writeRetry(b *strings.Builder, s model.Step) {
 	a, limit, ok := s.SelfRetry()
-	if !ok || limit == 0 {
+	if !ok || limit <= 0 {
 		return
 	}
 	checked := false
@@ -717,19 +818,23 @@ func writeRetry(b *strings.Builder, s model.Step) {
 		for i, c := range a.Criteria {
 			conds[i] = c.Describe()
 		}
-		fmt.Fprintf(b, "# retry approximated: Hurl retries on any failed assert, Arazzo only when %s\n", strings.Join(conds, " and "))
+		writeComment(b, "retry approximated: Hurl retries on any failed assert, Arazzo only when %s", strings.Join(conds, " and "))
 	}
-	fmt.Fprintf(b, "[Options]\nretry: %d\nretry-interval: %d\n", limit, int(math.Round(a.RetryAfter*1000)))
+	fmt.Fprintf(b, "[Options]\nretry: %d\nretry-interval: %dms\n", limit, max(0, int(math.Round(a.RetryAfter*1000))))
 }
 
 // statusEquality reports the code of a criterion that is exactly one
-// `$statusCode == N`, the form Hurl expresses as the status line.
+// `$statusCode == N` with N an HTTP status code, the form Hurl expresses
+// as the status line; any other N stays a `status ==` assert.
 func statusEquality(c model.SuccessCriterion) (string, bool) {
 	if !c.IsSimple() {
 		return "", false
 	}
 	cond, ok := expr.ParseCondition(c.Condition)
 	if !ok || cond.Subject != expr.SubjectStatus || cond.Op != "==" || !translatable(cond) {
+		return "", false
+	}
+	if code, err := strconv.Atoi(cond.Value); err != nil || code < 100 || code > 599 {
 		return "", false
 	}
 	return cond.Value, true
@@ -851,16 +956,21 @@ func escapeRegexSlashes(p string) string {
 }
 
 // hurlAssert renders a translatable condition as one assert line. Strings
-// compare case-insensitively and numeric strings are coerced for ordering
-// operators, both as the Arazzo spec requires; Hurl's == is
-// case-sensitive and does not coerce, hence the regex and toFloat forms.
+// compare case-insensitively and numeric strings are coerced, both as the
+// Arazzo spec requires; Hurl's == is case-sensitive and does not coerce,
+// hence the regex and toFloat forms. A header value is always a string,
+// so its number and boolean equalities are coerced too, and a whole body
+// compared to a string is matched as raw text, not parsed as JSON.
 func hurlAssert(c expr.Condition) string {
 	var query string
-	switch c.Subject {
-	case expr.SubjectStatus:
+	header := c.Subject == expr.SubjectHeader
+	switch {
+	case c.Subject == expr.SubjectStatus:
 		return fmt.Sprintf("status %s %s", c.Op, c.Value)
-	case expr.SubjectHeader:
+	case header:
 		query = fmt.Sprintf("header %q", c.HeaderName)
+	case c.Pointer == "" && c.Kind == expr.LiteralString:
+		query = "body"
 	default:
 		path := "$"
 		if c.Pointer != "" {
@@ -869,14 +979,14 @@ func hurlAssert(c expr.Condition) string {
 		query = fmt.Sprintf("jsonpath %q", path)
 	}
 	switch {
-	case c.Kind == expr.LiteralString:
+	case c.Kind == expr.LiteralString, header && c.Kind == expr.LiteralBool:
 		pred := "matches"
 		if c.Op == "!=" {
 			pred = "not matches"
 		}
 		re := strings.ReplaceAll(regexp.QuoteMeta(c.Value), "/", `\/`)
 		return fmt.Sprintf("%s %s /(?i)^%s$/", query, pred, re)
-	case c.Kind == expr.LiteralNumber && c.Op != "==" && c.Op != "!=":
+	case c.Kind == expr.LiteralNumber && (header || (c.Op != "==" && c.Op != "!=")):
 		return fmt.Sprintf("%s toFloat %s %s", query, c.Op, c.Value)
 	default:
 		return fmt.Sprintf("%s %s %s", query, c.Op, c.Value)
@@ -903,21 +1013,28 @@ func criteriaCounts(steps []model.Step) (checked, total int) {
 // writeCaptures emits the step's outputs as a Hurl [Captures] block.
 // Capture variables are namespaced by step id (<stepId>_<outputName>)
 // so later steps can resolve them with the same translation that
-// $steps.<stepId>.outputs.<outputName> uses inline.
+// $steps.<stepId>.outputs.<outputName> uses inline. An output with no
+// Hurl query becomes a comment line, and no block is emitted when
+// nothing is left to capture.
 func (tr *translator) writeCaptures(b *strings.Builder, stepID string, outs []model.OutputEntry) {
-	derived := tr.derivedByStep[stepID]
-	if len(outs) == 0 && len(derived) == 0 {
-		return
-	}
-	b.WriteString("[Captures]\n")
+	var lines []string
 	for _, o := range outs {
-		fmt.Fprintf(b, "%s_%s: %s\n", stepID, o.Name, translateCaptureExpr(o.Expression))
+		c, ok := tr.captures[stepID][o.Name]
+		if !ok {
+			writeComment(b, "unsupported capture (not translated): %s: %s", o.Name, o.Expression)
+			continue
+		}
+		lines = append(lines, c.name+": "+c.query)
 	}
 	// Derived captures serve later #/<json-pointer> sub-accesses on this
 	// step's outputs (the pointer is folded into the source jsonpath).
-	for _, d := range derived {
-		fmt.Fprintf(b, "%s: %s\n", d.name, d.query)
+	for _, d := range tr.derivedByStep[stepID] {
+		lines = append(lines, d.name+": "+d.query)
 	}
+	if len(lines) == 0 {
+		return
+	}
+	b.WriteString("[Captures]\n" + strings.Join(lines, "\n") + "\n")
 }
 
 // resolveRequestLine returns the HTTP method and full URL for the
@@ -934,15 +1051,22 @@ func (tr *translator) resolveRequestLine(s model.Step) (op oasresolver.Operation
 	return op, op.Method, tr.baseFor(s) + path, true
 }
 
+// substitutePathParams fills the path template in one pass, so a value
+// containing another {placeholder} is never substituted again, and
+// percent-encodes the literal parts of each value.
 func (tr *translator) substitutePathParams(path string, params []model.Parameter) string {
+	values := make(map[string]string)
 	for _, p := range params {
-		if p.In != "path" {
-			continue
+		if _, dup := values[p.Name]; p.In == "path" && !dup {
+			values[p.Name] = escapeOutsideTemplates(tr.renderValue(p.Value), neturl.PathEscape)
 		}
-		placeholder := "{" + p.Name + "}"
-		path = strings.ReplaceAll(path, placeholder, tr.renderValue(p.Value))
 	}
-	return path
+	return pathParamRe.ReplaceAllStringFunc(path, func(m string) string {
+		if v, ok := values[m[1:len(m)-1]]; ok {
+			return v
+		}
+		return m
+	})
 }
 
 func (tr *translator) renderValue(v any) string {
@@ -975,9 +1099,9 @@ func (tr *translator) translateEmbedded(s string) (string, bool) {
 // translateInlineExpr maps an inline runtime expression to a Hurl
 // template ($inputs.foo -> {{foo}}, $steps.s.outputs.o -> {{s_o}});
 // anything else is returned unchanged so the user can spot it. A step
-// output only translates when its step will emit the capture (declared
-// output of a non-workflowId step), so the file never references a Hurl
-// variable nothing defines. A #/<json-pointer> suffix on a step output
+// output only translates when an earlier step emitted the capture
+// (declared, translatable output of a non-workflowId step), so the file
+// never references a Hurl variable nothing defines yet. A #/<json-pointer> suffix on a step output
 // resolves to the derived capture the pre-scan planned; on an input it
 // is declined: Hurl has no render-time sub-access on a variable (member
 // access on a structured value is unrenderable and placeholder filters
@@ -990,17 +1114,17 @@ func (tr *translator) translateInlineExpr(s string) string {
 		}
 		return s
 	case expr.KindStepOutput:
+		if !tr.emitted[e.Name] {
+			return s
+		}
 		if e.HasPointer {
 			if name, ok := tr.derived[strings.TrimSpace(s)]; ok {
 				return "{{" + name + "}}"
 			}
 			return s
 		}
-		if _, ok := tr.captured[e.Name][e.OutputName]; !ok {
-			return s
-		}
-		if hurlVarSafe(e.Name) && hurlVarSafe(e.OutputName) {
-			return "{{" + e.Name + "_" + e.OutputName + "}}"
+		if c, ok := tr.captures[e.Name][e.OutputName]; ok && hurlVarSafe(e.Name) && hurlVarSafe(e.OutputName) {
+			return "{{" + c.name + "}}"
 		}
 		return s
 	default:
@@ -1025,30 +1149,28 @@ func hurlVarSafe(name string) bool {
 //	$response.body#/path  ->  jsonpath "$.path"
 //	$statusCode           ->  status
 //
-// Anything else is returned as a Hurl comment so the user spots that
-// the capture was not understood.
-func translateCaptureExpr(s string) string {
+// Anything else returns ok=false.
+func translateCaptureExpr(s string) (string, bool) {
 	switch e := expr.Parse(s); e.Kind {
 	case expr.KindResponseBody:
 		if !e.HasPointer {
-			return `jsonpath "$"`
+			return `jsonpath "$"`, true
 		}
 		if path, ok := jsonPointerToJSONPath(e.Pointer); ok {
-			return `jsonpath "` + path + `"`
+			return `jsonpath "` + path + `"`, true
 		}
-		return "# unsupported: " + s
 	case expr.KindStatusCode:
-		return "status"
-	default:
-		return "# unsupported: " + s
+		return "status", true
 	}
+	return "", false
 }
 
 // jsonPointerToJSONPath converts the body of a JSON Pointer (after
 // '#/') to a JSONPath expression rooted at $. Hurl's jsonpath grammar
 // offers no escape for quotes or backslashes inside a bracket segment,
-// so keys containing one are not representable and ok=false is
-// returned.
+// and a control character or '{{' would break the enclosing Hurl string
+// or read as a template, so keys containing one are not representable
+// and ok=false is returned.
 func jsonPointerToJSONPath(ptr string) (string, bool) {
 	var b strings.Builder
 	b.WriteString("$")
@@ -1060,7 +1182,7 @@ func jsonPointerToJSONPath(ptr string) (string, bool) {
 		case isJSONPathIdent(seg):
 			b.WriteString(".")
 			b.WriteString(seg)
-		case strings.ContainsAny(seg, `'"\`):
+		case strings.ContainsAny(seg, `'"\`), strings.Contains(seg, "{{"), strings.ContainsFunc(seg, unicode.IsControl):
 			return "", false
 		default:
 			fmt.Fprintf(&b, "['%s']", seg)
@@ -1089,8 +1211,10 @@ func isJSONPathIdent(s string) bool {
 	return true
 }
 
+// isUint reports whether s is an RFC 6901 array index: no leading zero,
+// which RFC 9535 rejects in an index selector.
 func isUint(s string) bool {
-	if s == "" {
+	if s == "" || (s[0] == '0' && s != "0") {
 		return false
 	}
 	for _, r := range s {

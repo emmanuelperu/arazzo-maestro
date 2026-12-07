@@ -46,10 +46,10 @@ Content-Type: application/json
 ```
 
 HTTP 201
-[Asserts]
-jsonpath "$.totalPrice" toFloat > 0
 [Captures]
 add-to-cart_cartTotal: jsonpath "$.totalPrice"
+[Asserts]
+jsonpath "$.totalPrice" toFloat > 0
 
 # Step: pay
 # Pay the order with a valid card
@@ -69,7 +69,7 @@ Content-Type: application/json
 ```
 
 HTTP 200
-[Asserts]
-jsonpath "$.status" matches /(?i)^OK$/
 [Captures]
 pay_transactionId: jsonpath "$.transactionId"
+[Asserts]
+jsonpath "$.status" matches /(?i)^OK$/

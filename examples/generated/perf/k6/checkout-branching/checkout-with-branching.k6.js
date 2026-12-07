@@ -16,15 +16,13 @@ import { check } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://shop.example.com/api/v1";
 
-const orderId = __ENV["orderId"] || "order-001";
-const acceptLanguage = __ENV["acceptLanguage"] || "fr-FR";
+const orderId = __ENV["orderId"] ?? "order-001";
+const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively
-// and coerces numeric strings for ordering operators.
+// and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }
-function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
-function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }
 
 export const options = {
   vus: 1,
@@ -43,7 +41,7 @@ export default function () {
     "expiryDate": "12/26",
     "method": "card"
   };
-  const payRes = http.request('POST', `${BASE_URL}/orders/${orderId}/payment`, JSON.stringify(payBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
+  const payRes = http.request('POST', `${BASE_URL}/orders/${encodeURIComponent(orderId)}/payment`, JSON.stringify(payBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
   check(payRes, {
     "pay: $statusCode == 200": (r) => r.status === 200,
     "pay: $response.body#/status == 'OK'": (r) => sameText(bodyAt(r, "status"), "OK"),
@@ -52,7 +50,7 @@ export default function () {
 
   // Step: confirm-order
   // Payment accepted, confirm the order and capture the receipt id.
-  const confirm_orderRes = http.request('POST', `${BASE_URL}/orders/${orderId}/confirm`, null, { headers: {} });
+  const confirm_orderRes = http.request('POST', `${BASE_URL}/orders/${encodeURIComponent(orderId)}/confirm`, null, { headers: {} });
   check(confirm_orderRes, {
     "confirm-order: $statusCode == 200": (r) => r.status === 200,
   });
@@ -60,7 +58,7 @@ export default function () {
 
   // Step: cancel-order
   // Payment refused, cancel the order and release reserved stock.
-  const cancel_orderRes = http.request('POST', `${BASE_URL}/orders/${orderId}/cancel`, null, { headers: {} });
+  const cancel_orderRes = http.request('POST', `${BASE_URL}/orders/${encodeURIComponent(orderId)}/cancel`, null, { headers: {} });
   check(cancel_orderRes, {
     "cancel-order: $statusCode == 200": (r) => r.status === 200,
   });

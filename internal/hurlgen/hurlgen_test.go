@@ -692,7 +692,7 @@ func TestGenerateEmitsOutputsAsCaptures(t *testing.T) {
 	// indexers [0] (not .0) to be valid JSONPath.
 	assertContains(t, out, `list_first: jsonpath "$.items[0].id"`)
 	assertContains(t, out, "list_code: status")
-	assertContains(t, out, "list_weird: # unsupported: $unknown.thing")
+	assertContains(t, out, "# unsupported capture (not translated): weird: $unknown.thing")
 }
 
 func TestGenerateHandlesEmptyJSONPointerSegment(t *testing.T) {
@@ -765,9 +765,9 @@ func TestGenerateFallsBackOnUnrepresentableJSONPointerSegments(t *testing.T) {
 	out, _ := Generate(wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
-	assertContains(t, out, `list_apos: # unsupported: $response.body#/it's`)
-	assertContains(t, out, `list_quote: # unsupported: $response.body#/a"b`)
-	assertContains(t, out, `list_bslash: # unsupported: $response.body#/a\b`)
+	assertContains(t, out, `# unsupported capture (not translated): apos: $response.body#/it's`)
+	assertContains(t, out, `# unsupported capture (not translated): quote: $response.body#/a"b`)
+	assertContains(t, out, `# unsupported capture (not translated): bslash: $response.body#/a\b`)
 }
 
 func TestGenerateChainsStepCaptureToLaterStepReference(t *testing.T) {
@@ -1456,20 +1456,20 @@ func TestGenerateTurnsSelfRetryIntoOptions(t *testing.T) {
 			name:    "retry without stepId polls the step",
 			crits:   ok200,
 			actions: []model.FailureAction{{Name: "notDone", Type: "retry", RetryAfter: 2, RetryLimit: 15, RetryLimitSet: true}},
-			want:    []string{"GET {{baseUrl}}/products\n[Options]\nretry: 15\nretry-interval: 2000\n\nHTTP 200\n"},
+			want:    []string{"GET {{baseUrl}}/products\n[Options]\nretry: 15\nretry-interval: 2000ms\n\nHTTP 200\n"},
 			absent:  []string{"retry approximated"},
 		},
 		{
 			name:    "default limit is one retry and no wait",
 			crits:   ok200,
 			actions: []model.FailureAction{{Name: "once", Type: "retry", StepID: "list"}},
-			want:    []string{"[Options]\nretry: 1\nretry-interval: 0\n"},
+			want:    []string{"[Options]\nretry: 1\nretry-interval: 0ms\n"},
 		},
 		{
 			name:    "fractional seconds become milliseconds",
 			crits:   ok200,
 			actions: []model.FailureAction{{Name: "fast", Type: "retry", RetryAfter: 0.25}},
-			want:    []string{"retry-interval: 250\n"},
+			want:    []string{"retry-interval: 250ms\n"},
 		},
 		{
 			name:  "conditional retry is flagged as approximated",

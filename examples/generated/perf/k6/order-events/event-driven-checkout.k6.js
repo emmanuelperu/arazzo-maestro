@@ -16,15 +16,13 @@ import { check, sleep } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://orders.example.com/api/v1";
 
-const correlationId = __ENV["correlationId"] || '';
-const productId = __ENV["productId"] || 42;
+const correlationId = __ENV["correlationId"] ?? '';
+const productId = __ENV["productId"] === undefined ? 42 : Number(__ENV["productId"]);
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively
-// and coerces numeric strings for ordering operators.
+// and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }
-function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
-function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }
 
 export const options = {
   vus: 1,
@@ -63,7 +61,7 @@ export default function () {
   };
   let getOrderRes;
   for (let attempt = 0; ; attempt++) {
-    getOrderRes = http.request('GET', `${BASE_URL}/orders/${placeOrder_orderId}`, null, { headers: {} });
+    getOrderRes = http.request('GET', `${BASE_URL}/orders/${encodeURIComponent(placeOrder_orderId)}`, null, { headers: {} });
     if (attempt === 5 || Object.values(getOrderChecks).every((f) => f(getOrderRes)) || !((r) => sameText(bodyAt(r, "status"), "awaiting-payment"))(getOrderRes)) break;
     sleep(1);
   }

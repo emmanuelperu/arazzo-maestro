@@ -16,15 +16,13 @@ import { check, sleep } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://shop.example.com/api/v1";
 
-const orderId = __ENV["orderId"] || "order-001";
-const acceptLanguage = __ENV["acceptLanguage"] || "fr-FR";
+const orderId = __ENV["orderId"] ?? "order-001";
+const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively
-// and coerces numeric strings for ordering operators.
+// and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === "" ? r.json() : r.json(path); } catch (e) { return undefined; } }
-function headerOf(r, name) { const k = Object.keys(r.headers).find((h) => h.toLowerCase() === name.toLowerCase()); return k === undefined ? undefined : r.headers[k]; }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
-function asNumber(v) { return typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN; }
 
 export const options = {
   vus: 1,
@@ -63,7 +61,7 @@ export default function () {
   };
   let pay_refusedRes;
   for (let attempt = 0; ; attempt++) {
-    pay_refusedRes = http.request('POST', `${BASE_URL}/orders/${orderId}/payment`, JSON.stringify(pay_refusedBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
+    pay_refusedRes = http.request('POST', `${BASE_URL}/orders/${encodeURIComponent(orderId)}/payment`, JSON.stringify(pay_refusedBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
     if (attempt === 2 || Object.values(pay_refusedChecks).every((f) => f(pay_refusedRes)) || !((r) => r.status >= 500)(pay_refusedRes)) break;
     sleep(2);
   }
