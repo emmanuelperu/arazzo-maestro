@@ -2,7 +2,7 @@
 # Pay, then confirm on success or cancel on failure
 #
 # Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`
-#   default (OpenAPI servers): https://shop.example.com/api/v1
+#   default (OpenAPI servers): https://checkout.example.com/api/v1
 #
 # Success criteria: 4 of 4 checked
 #
