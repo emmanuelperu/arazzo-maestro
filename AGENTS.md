@@ -57,8 +57,8 @@ Non-negotiable rules live in [`.agents/rules/`](./.agents/rules/):
   document gaps in `docs/SPEC_COMPLIANCE.md`, degrade visibly.
 
 Project skills live in [`.agents/skills/`](./.agents/skills/):
-`releasing` (cut a `vX.Y.Z` release), `checking-docs-before-release`
-(execute or grep every documented fact), `golang-pro` (generic Go).
+`releasing` (cut a `vX.Y.Z` release) and `checking-docs-before-release`
+(execute or grep every documented fact).
 
 Read these **before** implementing anything touching HTML output,
 templates, themes, generators, the linter, or external dependencies.
@@ -158,7 +158,7 @@ website/                     Documentation site (Astro Starlight, served
                              under /docs/); `make site`. Its pages are the
                              docs/ guides, copied at build time: edit docs/
 .agents/rules/               Non-negotiable rules (see above)
-.agents/skills/              Project skills: releasing, docs check, Go
+.agents/skills/              Project skills: releasing, docs check
 themes.yml.example           Annotated theme template
 Makefile                     `make help` lists targets
 Plan.md                      Maintainer working notes (gitignored, local only)
