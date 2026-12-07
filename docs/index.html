@@ -18,6 +18,8 @@
   <meta property="og:type" content="website">
   <link rel="canonical" href="https://arazzo-maestro.dev/">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="sitemap" type="application/xml" href="/sitemap.xml">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM-friendly documentation">
   <meta property="og:site_name" content="arazzo-maestro">
   <meta property="og:url" content="https://arazzo-maestro.dev/">
   <meta property="og:title" content="arazzo-maestro, lint, render and test Arazzo workflows">
@@ -27,6 +29,22 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="arazzo-maestro banner: an Arazzo workflow woven as a tapestry, with its validator, renderer, functional and performance test features">
   <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "arazzo-maestro",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, macOS, Windows",
+    "softwareVersion": "0.8.0",
+    "description": "A single Go binary that lints Arazzo 1.0 and 1.1 workflow specs, renders them to standalone HTML or Mermaid, and generates runnable Hurl and k6 tests.",
+    "url": "https://arazzo-maestro.dev/",
+    "documentation": "https://arazzo-maestro.dev/docs/",
+    "downloadUrl": "https://github.com/emmanuelperu/arazzo-maestro/releases",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "isAccessibleForFree": true
+  }
+  </script>
   <style>
     :root {
       color-scheme: dark;

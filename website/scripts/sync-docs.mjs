@@ -2,16 +2,8 @@
 // on GitHub) into Starlight's content folder: the first "# " heading becomes
 // the frontmatter title, links between guides become site links, links to
 // other repository files become GitHub links, and tables get a scroll wrapper.
-import { readFile, writeFile } from 'node:fs/promises';
-
-const repoBlob = 'https://github.com/emmanuelperu/arazzo-maestro/blob/main/';
-const guides = {
-  'GETTING_STARTED.md': 'getting-started',
-  'CLI.md': 'cli',
-  'TEST_GENERATION.md': 'test-generation',
-  'RECIPES.md': 'recipes',
-  'SPEC_COMPLIANCE.md': 'spec-compliance',
-};
+import { writeFile } from 'node:fs/promises';
+import { loadGuides, rewriteLinks } from './guides.mjs';
 
 // A wide table scrolls sideways; the wrapper is focusable so keyboard users
 // can scroll it (WCAG 2.1.1), and named after the closest heading.
@@ -39,35 +31,9 @@ function wrapTables(markdown) {
   return out.join('\n');
 }
 
-// The first prose paragraph, as plain text, becomes the page description
-// (meta description and social previews).
-function describe(markdown) {
-  const paragraph = markdown
-    .split(/\n\s*\n/)
-    .find((block) => /^[A-Za-z`*\[]/.test(block.trim()) && !block.trim().startsWith('```'));
-  if (!paragraph) return '';
-  const text = paragraph
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/[`*]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/:$/, '.');
-  return text.length <= 160 ? text : `${text.slice(0, text.lastIndexOf(' ', 157))}...`;
-}
-
-for (const [source, slug] of Object.entries(guides)) {
-  const markdown = await readFile(new URL(`../../docs/${source}`, import.meta.url), 'utf8');
-  const heading = markdown.match(/^# (.+)\n/m);
-  if (!heading) throw new Error(`docs/${source}: no "# " title heading`);
-  const body = markdown
-    .replace(heading[0], '')
-    // Repository links first: the guide links below also start with "../".
-    .replace(/\]\(\.\.\/([^)]+)\)/g, (_, path) => `](${repoBlob}${path})`)
-    .replace(/\]\(([A-Z_]+\.md)(#[^)]*)?\)/g, (link, file, anchor = '') => {
-      if (!guides[file]) throw new Error(`docs/${source}: link to ${file}, which is not published`);
-      return `](../${guides[file]}/${anchor})`;
-    });
-  const description = describe(body);
-  const page = `---\ntitle: ${JSON.stringify(heading[1])}\ndescription: ${JSON.stringify(description)}\n---\n${wrapTables(body)}`;
-  await writeFile(new URL(`../src/content/docs/${slug}.md`, import.meta.url), page);
+const guides = await loadGuides();
+for (const guide of guides) {
+  const body = rewriteLinks(guide.body, guide.file, 'starlight');
+  const page = `---\ntitle: ${JSON.stringify(guide.title)}\ndescription: ${JSON.stringify(guide.description)}\n---\n${wrapTables(body)}`;
+  await writeFile(new URL(`../src/content/docs/${guide.slug}.md`, import.meta.url), page);
 }

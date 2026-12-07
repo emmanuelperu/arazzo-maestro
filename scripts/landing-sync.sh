@@ -47,6 +47,7 @@ rewrite() {
     s{v\d+\.\d+\.\d+}{v$v}g;
     s{_\d+\.\d+\.\d+_}{_${v}_}g;
     s{(VERSION=|arazzo-maestro:)\d+\.\d+\.\d+}{$1$v}g;
+    s{("softwareVersion":\s*")\d+\.\d+\.\d+"}{$1$v"}g;
     s{<span class="rel">.*?</span>}{<span class="rel">$banner</span>};
     s{Go \d+\.\d+( or newer|\+)}{Go $go$1}g;
     s{go-version: \x27\d+\.\d+\x27}{go-version: \x27$go\x27}g;

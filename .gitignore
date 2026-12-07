@@ -35,6 +35,7 @@ REMARQUES.md
 # copied from docs/ at build time (only the docs home page is tracked)
 /website/node_modules/
 /website/dist/
+/website/dist-root/
 /website/.astro/
 /website/src/content/docs/*
 !/website/src/content/docs/index.md

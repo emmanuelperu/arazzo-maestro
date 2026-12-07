@@ -28,15 +28,26 @@ on:
       - "website/**"
       - ".github/workflows/pages.yml"
       - "scripts/landing-sync.sh"
+  pull_request:
+    branches: [main]
+    paths:
+      - "docs/index.html"
+      - "docs/screenshots/**"
+      - "docs/og-image.png"
+      - "docs/favicon.svg"
+      - "docs/*.md"
+      - "website/**"
+      - ".github/workflows/pages.yml"
+      - "scripts/landing-sync.sh"
   workflow_dispatch:
 
 # Least privilege by default; the deploy job widens what it needs.
 permissions:
   contents: read
 
-# Never run two Pages deploys at once; let a newer one supersede.
+# Never run two Pages deploys at once; keep PR validation in its own group.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: true
 
 jobs:
@@ -58,7 +69,7 @@ jobs:
           f=docs/index.html
           fail=0
           if grep -q "cdn.tailwindcss.com" "$f"; then echo "::error file=$f::Tailwind CDN reference leaked (eco-design R1: 0 requests)"; fail=1; fi
-          if grep -q "<script" "$f"; then echo "::error file=$f::<script> found, the page must stay JavaScript-free"; fail=1; fi
+          if grep -E '<script\b' "$f" | grep -vq 'type="application/ld+json"'; then echo "::error file=$f::executable <script> found, the page must stay JavaScript-free"; fail=1; fi
           if grep -Eq 'https?://[^"]+\.(css|js|woff2?)' "$f"; then echo "::error file=$f::external stylesheet, script or font referenced, the page must load local assets only"; fail=1; fi
           raw=$(wc -c < "$f"); gz=$(gzip -c "$f" | wc -c)
           echo "index.html: ${raw} B raw / ${gz} B gzipped"
@@ -87,6 +98,14 @@ jobs:
           fi
           du -sh website/dist
 
+      - name: Guard, agent assets build deterministically
+        working-directory: website
+        run: |
+          sha256sum dist-root/* dist/*.md > /tmp/agent-assets-1.sha256
+          node scripts/build-agent-assets.mjs
+          sha256sum dist-root/* dist/*.md > /tmp/agent-assets-2.sha256
+          diff -u /tmp/agent-assets-1.sha256 /tmp/agent-assets-2.sha256
+
       - name: Stage site
         run: |
           rm -rf _site
@@ -96,15 +115,24 @@ jobs:
           cp docs/og-image.png _site/og-image.png
           cp docs/favicon.svg _site/favicon.svg
           cp -r website/dist _site/docs
+          cp website/dist-root/robots.txt _site/robots.txt
+          cp website/dist-root/sitemap.xml _site/sitemap.xml
+          cp website/dist-root/llms.txt _site/llms.txt
+          cp website/dist-root/llms-full.txt _site/llms-full.txt
           # GitHub Pages serves the site-root 404.html for any missing path.
           cp website/dist/404.html _site/404.html
 
+      - name: Guard, verify staged site and agent-facing assets
+        run: node website/scripts/verify-site.mjs _site
+
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
