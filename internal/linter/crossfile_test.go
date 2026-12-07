@@ -6,10 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
-	"github.com/emmanuelperu/arazzo-maestro/internal/parser"
 )
 
 const tinyOpenAPI = `
@@ -96,7 +96,7 @@ workflows:
           - condition: $statusCode == 200
 `
 	_, base := setupArazzoProject(t, src, openAPIWithPathLevelParams)
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	for _, issue := range issues {
 		t.Errorf("unexpected finding (path-level parameters must be tolerated): %s", issue)
@@ -105,7 +105,7 @@ workflows:
 
 func TestCrossFileAcceptsValidReference(t *testing.T) {
 	_, base := setupArazzoProject(t, arazzoSingleSource, tinyOpenAPI)
-	doc, _ := parser.ParseBytes([]byte(arazzoSingleSource))
+	doc := mustParse(t, arazzoSingleSource)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	for _, issue := range issues {
 		t.Errorf("unexpected finding: %s", issue)
@@ -127,7 +127,7 @@ workflows:
         operationId: nope
 `
 	_, base := setupArazzoProject(t, src, tinyOpenAPI)
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	if !containsMessage(issues, `operation "nope" not found`) {
 		t.Errorf("expected unknown-operation issue, got %v", issues)
@@ -136,7 +136,7 @@ workflows:
 
 func TestCrossFileRejectsMissingSourceFile(t *testing.T) {
 	_, base := setupArazzoProject(t, arazzoSingleSource, "") // openapi.yaml not written
-	doc, _ := parser.ParseBytes([]byte(arazzoSingleSource))
+	doc := mustParse(t, arazzoSingleSource)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	if !containsMessage(issues, "file not found") {
 		t.Errorf("expected file-not-found issue, got %v", issues)
@@ -149,7 +149,7 @@ func TestCrossFileRejectsMissingSourceFile(t *testing.T) {
 // empty operation index produced sourceName="" downstream.
 func TestCrossFileDoesNotReportRedundantSourceErrors(t *testing.T) {
 	_, base := setupArazzoProject(t, arazzoSingleSource, "") // openapi.yaml not written
-	doc, _ := parser.ParseBytes([]byte(arazzoSingleSource))
+	doc := mustParse(t, arazzoSingleSource)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	for _, issue := range issues {
 		if containsMessage([]Issue{issue}, `source "" is not declared`) {
@@ -175,7 +175,7 @@ workflows:
       - stepId: a
         operationId: ping
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintCrossFile(doc, t.TempDir(), oasresolver.DefaultRemoteOptions())
 	if !containsMessage(issues, "--allow-remote") {
 		t.Errorf("expected HTTPS rejection hinting --allow-remote, got %v", issues)
@@ -202,7 +202,7 @@ workflows:
       - stepId: b
         operationId: nope
 `, srv.URL)
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	remote := oasresolver.DefaultRemoteOptions()
 	remote.Allow = true
 	remote.Transport = srv.Client().Transport
@@ -230,7 +230,7 @@ workflows:
         operationId: ping
 `
 	_, base := setupArazzoProject(t, src, tinyOpenAPI)
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	if !containsMessage(issues, "unqualified operationId") {
 		t.Errorf("expected qualified-form requirement, got %v", issues)
@@ -255,7 +255,7 @@ workflows:
         operationId: $sourceDescriptions.api.ping
 `
 	_, base := setupArazzoProject(t, src, tinyOpenAPI)
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	for _, issue := range issues {
 		t.Errorf("unexpected finding: %s", issue)
@@ -299,7 +299,7 @@ workflows:
           - condition: $statusCode == 200
 `
 	_, base := setupArazzoProject(t, src, tinyOpenAPI)
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	for _, issue := range issues {
 		t.Errorf("unexpected finding: %s", issue)
@@ -349,7 +349,7 @@ workflows:
           - condition: $statusCode == 200
 `
 			_, base := setupArazzoProject(t, src, tinyOpenAPI)
-			doc, _ := parser.ParseBytes([]byte(src))
+			doc := mustParse(t, src)
 			issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 			if !containsMessage(issues, tc.wantMsg) {
 				t.Errorf("expected an issue containing %q, got %v", tc.wantMsg, issues)
@@ -381,13 +381,26 @@ workflows:
         operationId: $sourceDescriptions.other.getX
 `
 	_, base := setupArazzoProject(t, src, tinyOpenAPI)
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	if !containsMessage(issues, `operationPath references source "other" of type "arazzo"`) {
 		t.Errorf("expected non-openapi operationPath issue, got %v", issues)
 	}
 	if !containsMessage(issues, `operationId references source "other" of type "arazzo"`) {
 		t.Errorf("expected non-openapi operationId issue, got %v", issues)
+	}
+}
+
+func TestCrossFileRejectsMalformedQualifiedOperationID(t *testing.T) {
+	for _, ref := range []string{"$sourceDescriptions.", "$sourceDescriptions..ping", "$sourceDescriptions.api", "$sourceDescriptions.api."} {
+		t.Run(ref, func(t *testing.T) {
+			src := strings.Replace(arazzoSingleSource, "operationId: ping", "operationId: '"+ref+"'", 1)
+			_, base := setupArazzoProject(t, src, tinyOpenAPI)
+			issues := lintCrossFile(mustParse(t, src), base, oasresolver.DefaultRemoteOptions())
+			if !containsMessage(issues, "malformed operationId") {
+				t.Errorf("expected malformed operationId issue, got %v", issues)
+			}
+		})
 	}
 }
 
@@ -406,7 +419,7 @@ workflows:
         operationId: $sourceDescriptions.ghost.ping
 `
 	_, base := setupArazzoProject(t, src, tinyOpenAPI)
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintCrossFile(doc, base, oasresolver.DefaultRemoteOptions())
 	if !containsMessage(issues, `operationId references source description "ghost" which does not exist`) {
 		t.Errorf("expected unknown-source issue, got %v", issues)

@@ -8,7 +8,7 @@ import (
 
 // FuzzParseBytes feeds arbitrary byte slices into ParseBytes. The
 // contract under test is purely structural: the parser must always
-// return either (doc, nil) or (nil, *ArazzoParseError) — it must never
+// return either (doc, nil) or (nil, *ArazzoParseError); it must never
 // panic, no matter how malformed the input.
 //
 // Run with:  go test -run=^$ -fuzz=FuzzParseBytes ./internal/parser
@@ -27,8 +27,8 @@ func FuzzParseBytes(f *testing.F) {
 		f.Add(raw)
 	}
 
-	// Pathological seeds — empty, non-mapping root, key/value collision,
-	// deep nesting — exercise the error paths the parser must handle.
+	// Pathological seeds (empty, non-mapping root, key/value collision,
+	// deep nesting) exercise the error paths the parser must handle.
 	for _, seed := range [][]byte{
 		nil,
 		[]byte(""),
@@ -45,7 +45,7 @@ func FuzzParseBytes(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		// The only invariant we care about here is "no panic, no goroutine
 		// leak, no unbounded allocation". The doc/err pair is intentionally
-		// discarded — ParseBytes is allowed to reject anything.
+		// discarded: ParseBytes is allowed to reject anything.
 		_, _ = ParseBytes(raw)
 	})
 }

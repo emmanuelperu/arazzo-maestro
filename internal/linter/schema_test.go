@@ -1,8 +1,10 @@
 package linter
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // minimalValidDoc is the smallest Arazzo document that satisfies the
@@ -31,6 +33,33 @@ func TestSchemaAcceptsMinimalDoc(t *testing.T) {
 	if len(issues) > 0 {
 		t.Errorf("expected no schema issues on minimal valid doc, got %v", issues)
 	}
+}
+
+func TestSchemaReadsTimestampsAndNonStringKeysAsJSON(t *testing.T) {
+	tests := map[string]string{
+		"date version": strings.Replace(minimalValidDoc, `version: "1.0.0"`, "version: 2026-05-01", 1),
+		"timestamp and int keys in payload": strings.Replace(minimalValidDoc, "operationId: ping",
+			"operationId: ping\n        requestBody:\n          payload: { at: 2026-05-01T10:00:00Z, codes: { 200: ok, true: yes, 1.5: x } }", 1),
+	}
+	for name, doc := range tests {
+		t.Run(name, func(t *testing.T) {
+			for _, issue := range lintSchema([]byte(doc)) {
+				t.Errorf("unexpected schema issue: %s", issue)
+			}
+		})
+	}
+	if v := toJSONTypes(map[string]any{"d": mustTime(t, "2026-05-01T00:00:00Z"), "ts": mustTime(t, "2026-05-01T10:00:00+02:00")}); fmt.Sprint(v) != "map[d:2026-05-01 ts:2026-05-01T10:00:00+02:00]" {
+		t.Errorf("toJSONTypes = %v", v)
+	}
+}
+
+func mustTime(t *testing.T, s string) time.Time {
+	t.Helper()
+	v, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 // minimalValid11Doc is minimalValidDoc declared as Arazzo 1.1.

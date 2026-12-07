@@ -128,8 +128,11 @@ func TestSemanticChecksStepDependsOn(t *testing.T) {
 	}{
 		{"current workflow step", "placeOrder", ""},
 		{"other workflow step", "$workflows.other.steps.prepare", ""},
-		{"other document step", "$sourceDescriptions.events.wf.steps.x", ""},
+		{"other document step", "$sourceDescriptions.flows.wf.steps.x", ""},
+		{"step of a non-arazzo source", "$sourceDescriptions.events.wf.steps.x", `source description "events" is of type "asyncapi"`},
 		{"itself", "confirmOrder", "cannot depend on itself"},
+		{"itself, qualified", "$workflows.wf.steps.confirmOrder", `step "confirmOrder" cannot depend on itself`},
+		{"current workflow step, qualified", "$workflows.wf.steps.placeOrder", `use the stepId "placeOrder" directly`},
 		{"unknown step", "nope", `step "nope" does not exist in this workflow`},
 		{"unknown workflow", "$workflows.nope.steps.prepare", `workflow "nope" does not exist`},
 		{"unknown step in other workflow", "$workflows.other.steps.nope", `step "nope" does not exist in workflow "other"`},
@@ -139,7 +142,8 @@ func TestSemanticChecksStepDependsOn(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			src := strings.Replace(asyncDoc, "          - placeOrder", "          - '"+tt.dep+"'", 1) +
+			src := strings.Replace(asyncDoc, "          - placeOrder", "          - '"+tt.dep+"'", 1)
+			src = strings.Replace(src, "sourceDescriptions:\n", "sourceDescriptions:\n  - { name: flows, url: ./flows.arazzo.yaml, type: arazzo }\n", 1) +
 				"  - workflowId: other\n    steps:\n      - stepId: prepare\n        operationId: $sourceDescriptions.api.ping\n"
 			doc, err := parser.ParseBytes([]byte(src))
 			if err != nil {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
 	"github.com/emmanuelperu/arazzo-maestro/internal/parser"
 )
@@ -56,7 +57,7 @@ workflows:
       - stepId: x
       - stepId: x
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, "duplicate stepId") {
 		t.Errorf("expected duplicate stepId issue, got %v", issues)
@@ -75,7 +76,7 @@ workflows:
     outputs:
       tok: $steps.ghost.outputs.token
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `step "ghost" does not exist`) {
 		t.Errorf("expected unknown-step issue, got %v", issues)
@@ -94,7 +95,7 @@ workflows:
     outputs:
       tok: $steps.a.outputs.nope
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `does not declare output "nope"`) {
 		t.Errorf("expected missing-output issue, got %v", issues)
@@ -116,7 +117,7 @@ workflows:
         outputs:
           token: $response.body#/token
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, "is not declared before") {
 		t.Errorf("expected forward-reference issue, got %v", issues)
@@ -139,7 +140,7 @@ workflows:
             type: retry
             stepId: phantom
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `target step "ghost" does not exist`) {
 		t.Errorf("expected dangling onSuccess goto issue, got %v", issues)
@@ -161,7 +162,7 @@ workflows:
             type: goto
             workflowId: missing-workflow
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `target workflow "missing-workflow" does not exist`) {
 		t.Errorf("expected dangling workflow target issue, got %v", issues)
@@ -187,7 +188,7 @@ workflows:
             type: goto
             workflowId: $sourceDescriptions.ghost.cleanup
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `source description "ghost" does not exist`) {
 		t.Errorf("expected unknown source-description issue, got %v", issues)
@@ -213,7 +214,7 @@ workflows:
         outputs:
           flag: $response.body#/flag
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, "is not declared before") {
 		t.Errorf("expected forward-reference issue in action criteria, got %v", issues)
@@ -238,7 +239,7 @@ workflows:
             criteria:
               - condition: $steps.pay.outputs.status == "pending"
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	for _, i := range issues {
 		t.Errorf("unexpected issue: %s", i)
@@ -261,7 +262,7 @@ workflows:
             type: goto
             workflowId: $sourceDescriptions.other
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, "malformed workflowId reference") {
 		t.Errorf("expected malformed-reference issue, got %v", issues)
@@ -280,7 +281,7 @@ workflows:
             type: end
             stepId: pay
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `stepId has no effect when type is "end"`) {
 		t.Errorf("expected no-effect warning, got %v", issues)
@@ -310,7 +311,7 @@ workflows:
     steps:
       - stepId: c
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	for _, i := range issues {
 		t.Errorf("unexpected issue: %s", i)
@@ -325,6 +326,15 @@ func TestIssueString(t *testing.T) {
 			t.Errorf("Issue.String() missing %q in %q", want, s)
 		}
 	}
+}
+
+func mustParse(t *testing.T, src string) *model.ArazzoDocument {
+	t.Helper()
+	doc, err := parser.ParseBytes([]byte(src))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	return doc
 }
 
 func containsMessage(issues []Issue, substr string) bool {
@@ -361,7 +371,7 @@ workflows:
       - stepId: noop
         operationId: ping
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `target workflow "ghost-flow" does not exist`) {
 		t.Errorf("expected dangling step workflowId issue, got %v", issues)
@@ -405,7 +415,7 @@ workflows:
           - reference: $components.failureActions.give-up
           - reference: $components.failureActions.missing
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `component "ghost" does not exist in components.parameters`) {
 		t.Errorf("expected dangling parameter component issue, got %v", issues)
@@ -450,7 +460,7 @@ workflows:
       - stepId: noop
         operationId: op
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `target workflow "ghost-flow" does not exist`) {
 		t.Errorf("expected dangling dependsOn issue, got %v", issues)
@@ -489,7 +499,7 @@ workflows:
         outputs:
           token: $response.body#/token
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	dangling, target := 0, 0
 	for _, i := range issues {
@@ -530,7 +540,7 @@ workflows:
       - stepId: a
         operationId: op
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `workflow "wf" cannot depend on itself`) {
 		t.Errorf("expected self-dependency issue, got %v", issues)
@@ -550,7 +560,7 @@ workflows:
             condition: $.id == 1
             type: jsonpath
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `step "ghost" does not exist`) {
 		t.Errorf("expected context reference issue, got %v", issues)
@@ -580,7 +590,7 @@ workflows:
             in: query
             value: $steps.a.outputs.user.id#/x
 `
-	doc, _ := parser.ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	issues := lintSemantic(doc)
 	if !containsMessage(issues, `does not declare output "no.such"`) {
 		t.Errorf("expected dotted-output existence issue, got %v", issues)
@@ -589,5 +599,243 @@ workflows:
 		if strings.Contains(i.Message, `"user.id"`) {
 			t.Errorf("declared dotted output wrongly flagged: %s", i)
 		}
+	}
+}
+
+// TestSemanticReviewFindings covers hostile inputs the semantic pass
+// used to accept: each document must yield an issue with the wanted
+// path and message, and none containing unwanted.
+func TestSemanticReviewFindings(t *testing.T) {
+	tests := []struct {
+		name, src, wantPath, want, unwanted string
+	}{
+		{
+			name: "duplicate source description name",
+			src: `
+arazzo: "1.1.0"
+sourceDescriptions:
+  - { name: api, url: ./a.yaml }
+  - { name: api, url: ./b.yaml }
+workflows:
+  - workflowId: wf
+    steps: [{ stepId: a }]
+`,
+			wantPath: "sourceDescriptions[api]", want: `duplicate source description name "api"`,
+		},
+		{
+			name: "workflow dependsOn cycle",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - { workflowId: a, dependsOn: [b], steps: [{ stepId: s }] }
+  - { workflowId: b, dependsOn: [c], steps: [{ stepId: s }] }
+  - { workflowId: c, dependsOn: [a], steps: [{ stepId: s }] }
+`,
+			wantPath: "workflows[a].dependsOn", want: "dependsOn cycle: a -> b -> c -> a",
+		},
+		{
+			name: "step dependsOn cycle across workflows",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: w1
+    steps:
+      - { stepId: a, dependsOn: [b] }
+      - { stepId: b, dependsOn: [$workflows.w2.steps.c] }
+  - workflowId: w2
+    steps:
+      - { stepId: c, dependsOn: [$workflows.w1.steps.a] }
+`,
+			wantPath: "workflows[w1].steps[a].dependsOn", want: "dependsOn cycle: $workflows.w1.steps.a -> $workflows.w1.steps.b -> $workflows.w2.steps.c -> $workflows.w1.steps.a",
+		},
+		{
+			name: "workflowId on a non-arazzo source",
+			src: `
+arazzo: "1.1.0"
+sourceDescriptions:
+  - { name: api, url: ./a.yaml, type: openapi }
+workflows:
+  - workflowId: wf
+    dependsOn: [$sourceDescriptions.api.other]
+    steps: [{ stepId: a, workflowId: $sourceDescriptions.api.other }]
+`,
+			wantPath: "workflows[wf].dependsOn", want: `source description "api" is of type "openapi"`,
+		},
+		{
+			name: "retry with both stepId and workflowId",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        onFailure:
+          - { name: r, type: retry, stepId: a, workflowId: wf }
+`,
+			wantPath: "workflows[wf].steps[a].onFailure[r]", want: "stepId and workflowId are mutually exclusive",
+		},
+		{
+			name: "composite parameter value",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        parameters:
+          - { name: f, in: query, value: { nested: [$steps.ghost.outputs.x] } }
+`,
+			wantPath: "workflows[wf].steps[a].parameters.f.nested[0]", want: `step "ghost" does not exist`,
+		},
+		{
+			name: "selector object parameter value",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        parameters:
+          - { name: f, in: query, value: { context: $steps.ghost.outputs.x, selector: $.id, type: jsonpath } }
+`,
+			wantPath: "workflows[wf].steps[a].parameters.f.context", want: `step "ghost" does not exist`,
+		},
+		{
+			name: "replacement value",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        requestBody:
+          payload: { id: 0 }
+          replacements:
+            - { target: /id, value: $steps.ghost.outputs.id }
+`,
+			wantPath: "workflows[wf].steps[a].requestBody.replacements[0].value", want: `step "ghost" does not exist`,
+		},
+		{
+			name: "selector object output context",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        outputs:
+          id: { context: $steps.b.outputs.body, selector: $.id, type: jsonpath }
+      - stepId: b
+        outputs: { body: $response.body }
+`,
+			wantPath: "workflows[wf].steps[a].outputs.id.context", want: `step "b" is not declared before this one`,
+		},
+		{
+			name: "action parameters",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        onSuccess:
+          - name: next
+            type: goto
+            workflowId: other
+            parameters: [{ name: id, value: $steps.ghost.outputs.id }]
+  - workflowId: other
+    steps: [{ stepId: b }]
+`,
+			wantPath: "workflows[wf].steps[a].onSuccess[next].parameters.id", want: `step "ghost" does not exist`,
+		},
+		{
+			name: "workflow-level criterion context warned",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    failureActions:
+      - name: bail
+        type: end
+        criteria: [{ context: $steps.b.outputs.body, condition: $.ok, type: jsonpath }]
+    steps:
+      - stepId: a
+      - stepId: b
+        outputs: { body: $response.body }
+`,
+			wantPath: "workflows[wf].failureActions[bail].criteria.context", want: "does not exist yet for steps running before",
+		},
+		{
+			name: "dotted stepId",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a.b
+        outputs: { x: $response.body }
+      - stepId: c
+        parameters: [{ name: p, in: query, value: $steps.a.b.outputs.y }]
+`,
+			wantPath: "workflows[wf].steps[c].parameters.p", want: `step "a.b" does not declare output "y"`,
+		},
+		{
+			name: "output name ending with a dot",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        outputs: { "foo.": $response.body }
+      - stepId: b
+        parameters: [{ name: p, in: query, value: $steps.a.outputs.foo. }]
+        successCriteria: [{ condition: "$steps.a.outputs.bar. == 1" }]
+`,
+			wantPath: "workflows[wf].steps[b].successCriteria", want: `does not declare output "bar"`, unwanted: `"foo`,
+		},
+		{
+			name: "unresolved step parameter index ignores inherited ones",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    parameters: [{ name: k, in: header, value: v }]
+    steps:
+      - stepId: a
+        parameters: [{ reference: $components.parameters.ghost }]
+`,
+			wantPath: "workflows[wf].steps[a].parameters[0]", want: `component "ghost" does not exist`,
+		},
+		{
+			name: "unresolved step action index ignores inherited ones",
+			src: `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    failureActions: [{ name: bail, type: end }]
+    steps:
+      - stepId: a
+        onFailure: [{ reference: $components.failureActions.ghost }]
+`,
+			wantPath: "workflows[wf].steps[a].onFailure[0]", want: `component "ghost" does not exist`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := lintSemantic(mustParse(t, tt.src))
+			found := false
+			for _, i := range issues {
+				if i.Path == tt.wantPath && strings.Contains(i.Message, tt.want) {
+					found = true
+				}
+				if tt.unwanted != "" && strings.Contains(i.Message, tt.unwanted) {
+					t.Errorf("unexpected issue: %s", i)
+				}
+			}
+			if !found {
+				t.Errorf("want %s: %q, got %v", tt.wantPath, tt.want, issues)
+			}
+		})
 	}
 }

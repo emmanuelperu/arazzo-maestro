@@ -6,7 +6,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 )
+
+func mustParse(t *testing.T, src string) *model.ArazzoDocument {
+	t.Helper()
+	doc, err := ParseBytes([]byte(src))
+	if err != nil {
+		t.Fatalf("ParseBytes: %v", err)
+	}
+	return doc
+}
 
 const minimalYAML = `
 arazzo: "1.1.0"
@@ -215,7 +226,7 @@ workflows:
       - stepId: b
         operationId: pong
 `
-	doc, _ := ParseBytes([]byte(src))
+	doc := mustParse(t, src)
 	first := doc.Workflows[0].Steps[0]
 	if len(first.OnSuccess) != 1 {
 		t.Fatalf("OnSuccess length = %d, want 1", len(first.OnSuccess))
@@ -802,5 +813,148 @@ func TestParseBytesRejectsHostileAliases(t *testing.T) {
 		if _, err := ParseBytes([]byte(src)); err == nil || !strings.Contains(err.Error(), "alias") {
 			t.Errorf("%s: err = %v, want an alias error", name, err)
 		}
+	}
+}
+
+func TestParseFollowsAliasesAndMergeKeys(t *testing.T) {
+	doc := mustParse(t, `
+arazzo: "1.1.0"
+x-ops: [&c-op opC]
+x-defaults:
+  step: &step
+    operationId: op
+    outputs: &outs
+      id: $response.body#/id
+  retry: &retry { name: again, type: retry, retryLimit: 2 }
+workflows:
+  - workflowId: wf
+    steps:
+      - <<: *step
+        stepId: a
+        onFailure: [*retry]
+      - <<: [{stepId: ignored, operationId: other}, *step]
+        stepId: b
+        outputs: *outs
+      - stepId: c
+        operationId: *c-op
+`)
+	steps := doc.Workflows[0].Steps
+	if len(steps) != 3 {
+		t.Fatalf("steps = %+v", steps)
+	}
+	if a := steps[0]; a.StepID != "a" || a.OperationID != "op" || len(a.Outputs) != 1 || len(a.OnFailure) != 1 || a.OnFailure[0].RetryLimit != 2 {
+		t.Errorf("merged step a = %+v", a)
+	}
+	// Explicit keys win, then earlier merged maps win over later ones.
+	if b := steps[1]; b.StepID != "b" || b.OperationID != "other" || len(b.Outputs) != 1 || b.Outputs[0].Expression != "$response.body#/id" {
+		t.Errorf("merged step b = %+v", b)
+	}
+	if c := steps[2]; c.OperationID != "opC" {
+		t.Errorf("aliased scalar = %+v", c)
+	}
+}
+
+func TestParseOutputSelectorObject(t *testing.T) {
+	doc := mustParse(t, `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        operationId: op
+        outputs:
+          plain: $response.body#/id
+          picked:
+            context: $steps.a.outputs.plain
+            selector: $.items[0].id
+            type: jsonpath
+          versioned:
+            context: $response.body
+            selector: /id
+            type: { type: jsonpointer, version: rfc6901 }
+`)
+	got := doc.Workflows[0].Steps[0].Outputs
+	want := []model.OutputEntry{
+		{Name: "plain", Expression: "$response.body#/id"},
+		{Name: "picked", Context: "$steps.a.outputs.plain", Selector: "$.items[0].id", SelectorType: "jsonpath"},
+		{Name: "versioned", Context: "$response.body", Selector: "/id", SelectorType: "jsonpointer"},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("outputs = %+v, want %+v", got, want)
+	}
+}
+
+func TestParseActionParametersAndTargetSelectorType(t *testing.T) {
+	doc := mustParse(t, `
+arazzo: "1.1.0"
+components:
+  parameters:
+    tok: { name: token, value: $steps.a.outputs.token }
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: a
+        operationId: op
+        requestBody:
+          payload: { id: 1 }
+          replacements:
+            - target: $.id
+              targetSelectorType: jsonpath
+              value: 2
+            - target: /id
+              targetSelectorType: { type: jsonpointer, version: rfc6901 }
+              value: 3
+        onSuccess:
+          - name: next
+            type: goto
+            workflowId: other
+            parameters:
+              - name: id
+                value: $steps.a.outputs.id
+        onFailure:
+          - name: cleanup
+            type: goto
+            workflowId: other
+            parameters:
+              - reference: $components.parameters.tok
+`)
+	s := doc.Workflows[0].Steps[0]
+	if r := s.RequestBody.Replacements; len(r) != 2 || r[0].TargetSelectorType != "jsonpath" || r[1].TargetSelectorType != "jsonpointer" {
+		t.Errorf("replacements = %+v", r)
+	}
+	if p := s.OnSuccess[0].Parameters; len(p) != 1 || p[0].Value != "$steps.a.outputs.id" {
+		t.Errorf("onSuccess parameters = %+v", p)
+	}
+	if p := s.OnFailure[0].Parameters; len(p) != 1 || p[0].Name != "token" || p[0].Reference != "" {
+		t.Errorf("onFailure reusable parameter not resolved: %+v", p)
+	}
+}
+
+func TestParseStepActionsPrecedeWorkflowDefaults(t *testing.T) {
+	doc := mustParse(t, `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    successActions:
+      - { name: wf-end, type: end }
+    failureActions:
+      - { name: wf-retry, type: retry, retryLimit: 1 }
+    steps:
+      - stepId: a
+        operationId: op
+        onSuccess:
+          - { name: own-end, type: end }
+        onFailure:
+          - { name: own-retry, type: retry, retryLimit: 5 }
+`)
+	s := doc.Workflows[0].Steps[0]
+	if len(s.OnFailure) != 2 || s.OnFailure[0].Name != "own-retry" || !s.OnFailure[1].Inherited {
+		t.Errorf("onFailure order = %+v", s.OnFailure)
+	}
+	if len(s.OnSuccess) != 2 || s.OnSuccess[0].Name != "own-end" || !s.OnSuccess[1].Inherited {
+		t.Errorf("onSuccess order = %+v", s.OnSuccess)
+	}
+	if _, limit, ok := s.SelfRetry(); !ok || limit != 5 {
+		t.Errorf("SelfRetry limit = %d, %v; want the step's own 5", limit, ok)
 	}
 }

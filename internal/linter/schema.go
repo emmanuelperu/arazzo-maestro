@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v5"
 	"gopkg.in/yaml.v3"
@@ -144,15 +145,42 @@ func lintSchema(raw []byte) []Issue {
 }
 
 // yamlToJSONValue decodes a YAML document into a JSON-compatible
-// interface{} tree. yaml.v3 unmarshals mappings into map[string]any
-// (unlike v2 which used map[interface{}]interface{}), so the result is
-// directly accepted by jsonschema.Schema.Validate.
+// interface{} tree, the only types jsonschema.Schema.Validate accepts.
 func yamlToJSONValue(raw []byte) (any, error) {
 	var v any
 	if err := yaml.Unmarshal(raw, &v); err != nil {
 		return nil, err
 	}
-	return v, nil
+	return toJSONTypes(v), nil
+}
+
+// toJSONTypes rewrites what yaml.v3 decodes beyond JSON: an unquoted
+// timestamp becomes time.Time and a mapping with a non-string key
+// map[any]any. JSON knows neither, so they become a string and a
+// string-keyed map, as a JSON parser would read the same text.
+func toJSONTypes(v any) any {
+	switch t := v.(type) {
+	case time.Time:
+		if t.Equal(t.Truncate(24*time.Hour)) && t.Location() == time.UTC {
+			return t.Format(time.DateOnly)
+		}
+		return t.Format(time.RFC3339Nano)
+	case map[any]any:
+		m := make(map[string]any, len(t))
+		for k, val := range t {
+			m[fmt.Sprint(k)] = toJSONTypes(val)
+		}
+		return m
+	case map[string]any:
+		for k, val := range t {
+			t[k] = toJSONTypes(val)
+		}
+	case []any:
+		for i, val := range t {
+			t[i] = toJSONTypes(val)
+		}
+	}
+	return v
 }
 
 func collectSchemaIssues(err error) []Issue {

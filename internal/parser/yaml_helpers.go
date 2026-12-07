@@ -132,3 +132,67 @@ func checkAliases(root *yaml.Node) error {
 	}
 	return walk(root)
 }
+
+// expandAliases replaces every alias with the node it names and applies
+// YAML `<<` merge keys in place, so the walkers only meet mapping,
+// sequence and scalar nodes. checkAliases must run first: it rules out
+// alias cycles and bounds the expansion.
+func expandAliases(n *yaml.Node, done map[*yaml.Node]bool) {
+	if done[n] {
+		return
+	}
+	done[n] = true
+	for i, c := range n.Content {
+		for c.Kind == yaml.AliasNode {
+			c = c.Alias
+		}
+		n.Content[i] = c
+		expandAliases(c, done)
+	}
+	if n.Kind == yaml.MappingNode {
+		applyMergeKeys(n)
+	}
+}
+
+// applyMergeKeys inlines the pairs of `<<` merge keys where they appear.
+// Per the YAML merge key spec, explicit keys win over merged ones and,
+// within a sequence of merged maps, earlier maps win over later ones.
+func applyMergeKeys(n *yaml.Node) {
+	seen := map[string]bool{}
+	hasMerge := false
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if isMergeKey(n.Content[i]) {
+			hasMerge = true
+		} else {
+			seen[n.Content[i].Value] = true
+		}
+	}
+	if !hasMerge {
+		return
+	}
+	content := make([]*yaml.Node, 0, len(n.Content))
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		if !isMergeKey(k) {
+			content = append(content, k, v)
+			continue
+		}
+		sources := []*yaml.Node{v}
+		if v.Kind == yaml.SequenceNode {
+			sources = v.Content
+		}
+		for _, src := range sources {
+			for j := 0; src.Kind == yaml.MappingNode && j+1 < len(src.Content); j += 2 {
+				if key := src.Content[j].Value; !seen[key] {
+					seen[key] = true
+					content = append(content, src.Content[j], src.Content[j+1])
+				}
+			}
+		}
+	}
+	n.Content = content
+}
+
+func isMergeKey(k *yaml.Node) bool {
+	return k.Kind == yaml.ScalarNode && k.Tag == "!!merge"
+}

@@ -135,6 +135,13 @@ func TestIsRuntimeExpression(t *testing.T) {
 		{"hello", false},
 		{"", false},
 		{"price is $5", false},
+		{"$100", false},
+		{"$urls", false},
+		{"$self", true},
+		{"$url#/x", true},
+		{"$response.body", true},
+		{"$response", false},
+		{"$foo.bar", false},
 	}
 	for _, tt := range tests {
 		if got := IsRuntimeExpression(tt.in); got != tt.want {

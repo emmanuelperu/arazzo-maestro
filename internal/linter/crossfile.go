@@ -187,6 +187,13 @@ func checkStepOperation(step model.Step, wf *model.Workflow, index operationInde
 	}
 	path := fmt.Sprintf("workflows[%s].steps[%s].operationId", wf.WorkflowID, step.StepID)
 	sourceName, opID, qualified := parseOperationRef(step.OperationID)
+	if qualified && (sourceName == "" || opID == "") {
+		return []Issue{{
+			Severity: SeverityError,
+			Path:     path,
+			Message:  fmt.Sprintf("malformed operationId %q: expected $sourceDescriptions.<name>.<operationId>", step.OperationID),
+		}}
+	}
 
 	if !qualified {
 		if multipleSources {

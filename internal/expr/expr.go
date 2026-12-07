@@ -85,12 +85,27 @@ func splitPointer(e string) (base, pointer string, ok bool) {
 	return e[:idx], e[idx+2:], true
 }
 
-// IsRuntimeExpression reports whether s is (the start of) an Arazzo
-// runtime expression: a "$"-prefixed token. It does not validate the
-// form, only the sigil, so callers can distinguish an unsupported
-// expression from plain literal data.
+// IsRuntimeExpression reports whether s starts with one of the Arazzo
+// runtime-expression sources of the ABNF. It does not validate the rest
+// of the form, so callers can tell an unsupported expression from plain
+// literal data such as "$100".
 func IsRuntimeExpression(s string) bool {
-	return strings.HasPrefix(strings.TrimSpace(s), "$")
+	s = strings.TrimSpace(s)
+	for _, prefix := range []string{"$request.", "$response.", "$message.", "$inputs.", "$outputs.", "$steps.", "$workflows.", "$sourceDescriptions.", "$components."} {
+		if strings.HasPrefix(s, prefix) {
+			return true
+		}
+	}
+	for _, name := range []string{"$url", "$method", "$statusCode", "$self"} {
+		if rest, ok := strings.CutPrefix(s, name); ok && (rest == "" || !isNameChar(rest[0])) {
+			return true
+		}
+	}
+	return false
+}
+
+func isNameChar(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
 }
 
 // IsName reports whether s is an Arazzo name. The runtime-expression

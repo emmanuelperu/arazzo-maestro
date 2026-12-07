@@ -46,8 +46,9 @@ type RequestBody struct {
 // Payload Replacement Object): the value at the `target` JSON pointer is
 // set to `Value` before the body is sent. Both fields are required.
 type Replacement struct {
-	Target string
-	Value  any
+	Target             string
+	TargetSelectorType string // Arazzo 1.1: jsonpath, xpath or jsonpointer; empty means the content type's default
+	Value              any
 }
 
 // SuccessCriterion is one assertion checked after a step. Type is one
@@ -159,6 +160,7 @@ type SuccessAction struct {
 	StepID     string // when Type == "goto" within the current workflow
 	WorkflowID string // when Type == "goto" to a different workflow
 	Criteria   []SuccessCriterion
+	Parameters []Parameter // Arazzo 1.1: passed to the workflowId target
 	Reference  string
 	Inherited  bool // merged in from the workflow-level defaults
 }
@@ -176,6 +178,7 @@ type FailureAction struct {
 	RetryLimit    int     // count, only when Type == "retry"
 	RetryLimitSet bool    // distinguishes an explicit 0 from the spec default (a single retry)
 	Criteria      []SuccessCriterion
+	Parameters    []Parameter // Arazzo 1.1: passed to the workflowId target
 	Reference     string
 	Inherited     bool // merged in from the workflow-level defaults
 }
@@ -203,10 +206,15 @@ type Workflow struct {
 
 // OutputEntry preserves the ordered key/value pairs of an `outputs` block.
 // YAML maps don't keep insertion order in Go's map[string]any, but the
-// rendered HTML should display outputs in their declared order.
+// rendered HTML should display outputs in their declared order. An
+// Arazzo 1.1 Selector Object value leaves Expression empty and sets
+// Context, Selector and SelectorType instead.
 type OutputEntry struct {
-	Name       string
-	Expression string
+	Name         string
+	Expression   string
+	Context      string
+	Selector     string
+	SelectorType string
 }
 
 // Components holds the document's reusable objects (Components Object).
