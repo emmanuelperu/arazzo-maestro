@@ -205,8 +205,8 @@ func newTranslator(wf model.Workflow, sources map[string]*oasresolver.Source, ba
 		}
 		caps := make(map[string]capture, len(step.Outputs))
 		for _, o := range step.Outputs {
-			if query, ok := translateCaptureExpr(o.Expression); ok {
-				caps[o.Name] = capture{name: claimVar(taken, hurlVar(step.StepID+"_"+o.Name)), query: query, expr: o.Expression}
+			if query, src, ok := captureQuery(o); ok {
+				caps[o.Name] = capture{name: claimVar(taken, hurlVar(step.StepID+"_"+o.Name)), query: query, expr: src}
 			}
 		}
 		tr.captures[step.StepID] = caps
@@ -518,6 +518,9 @@ func (tr *translator) writeBody(b *strings.Builder, body *model.RequestBody, eff
 	}
 	for _, r := range body.Replacements {
 		writeComment(b, "replacement: %s = %s", r.Target, compactValue(r.Value))
+		if !payload.PointerTarget(r) {
+			writeComment(b, "warning: replacement target %q not applied: %s targets are not supported", r.Target, r.TargetSelectorType)
+		}
 	}
 	for _, u := range unresolved {
 		fmt.Fprintf(b, "# warning: replacement target %q did not resolve in the payload\n", u)
@@ -879,7 +882,7 @@ func translatable(cond expr.Condition) bool {
 		return false
 	case ordering && cond.Kind != expr.LiteralNumber:
 		return false
-	case cond.Subject == expr.SubjectBody && cond.Pointer != "":
+	case cond.Subject == expr.SubjectBody && cond.HasPointer:
 		_, ok := jsonPointerToJSONPath(cond.Pointer)
 		return ok
 	}
@@ -909,7 +912,7 @@ func regexAsserts(c model.SuccessCriterion) ([]string, bool) {
 		return []string{"status toString matches " + re}, true
 	case subj.Subject == expr.SubjectHeader:
 		return []string{fmt.Sprintf("header %q matches %s", subj.HeaderName, re)}, true
-	case subj.Pointer == "":
+	case !subj.HasPointer:
 		return []string{"body matches " + re}, true
 	}
 	path, ok := jsonPointerToJSONPath(subj.Pointer)
@@ -972,11 +975,11 @@ func hurlAssert(c expr.Condition) string {
 		return fmt.Sprintf("status %s %s", c.Op, c.Value)
 	case header:
 		query = fmt.Sprintf("header %q", c.HeaderName)
-	case c.Pointer == "" && c.Kind == expr.LiteralString:
+	case !c.HasPointer && c.Kind == expr.LiteralString:
 		query = "body"
 	default:
 		path := "$"
-		if c.Pointer != "" {
+		if c.HasPointer {
 			path, _ = jsonPointerToJSONPath(c.Pointer)
 		}
 		query = fmt.Sprintf("jsonpath %q", path)
@@ -1168,6 +1171,30 @@ func translateCaptureExpr(s string) (string, bool) {
 	return "", false
 }
 
+// captureQuery maps an output to a Hurl capture query and the runtime
+// expression it stands for (empty for a JSONPath Selector Object, which
+// has none). Hurl evaluates RFC 9535 JSONPath, so a jsonpath Selector
+// Object on the response body is captured as written.
+func captureQuery(o model.OutputEntry) (query, src string, ok bool) {
+	if e, isExpr := o.RuntimeExpression(); isExpr {
+		query, ok = translateCaptureExpr(e)
+		return query, e, ok
+	}
+	sel := strings.TrimSpace(o.Selector)
+	if o.SelectorType != "jsonpath" || (o.SelectorVersion != "" && o.SelectorVersion != "rfc9535") ||
+		strings.TrimSpace(o.Context) != "$response.body" || !strings.HasPrefix(sel, "$") || !hurlStringSafe(sel) {
+		return "", "", false
+	}
+	return `jsonpath "` + sel + `"`, "", true
+}
+
+// hurlStringSafe reports whether s fits a Hurl quoted string as is: no
+// quote or backslash to escape, no control character, and no '{{' that
+// Hurl would read as a template.
+func hurlStringSafe(s string) bool {
+	return !strings.ContainsAny(s, `"\`) && !strings.Contains(s, "{{") && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
 // jsonPointerToJSONPath converts the body of a JSON Pointer (after
 // '#/') to a JSONPath expression rooted at $. Hurl's jsonpath grammar
 // offers no escape for quotes or backslashes inside a bracket segment,
@@ -1185,7 +1212,7 @@ func jsonPointerToJSONPath(ptr string) (string, bool) {
 		case isJSONPathIdent(seg):
 			b.WriteString(".")
 			b.WriteString(seg)
-		case strings.ContainsAny(seg, `'"\`), strings.Contains(seg, "{{"), strings.ContainsFunc(seg, unicode.IsControl):
+		case strings.Contains(seg, "'"), !hurlStringSafe(seg):
 			return "", false
 		default:
 			fmt.Fprintf(&b, "['%s']", seg)

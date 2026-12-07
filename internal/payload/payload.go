@@ -7,6 +7,7 @@ package payload
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,9 +19,10 @@ import (
 // JSON-pointer target. The input is never mutated (the model payload is
 // shared with the renderer and the other generator). Targets that do not
 // resolve against the payload are returned, in order, so the caller can
-// surface them instead of failing silently.
+// surface them instead of failing silently. Replacements whose target
+// is not a JSON pointer (see PointerTarget) are skipped, not reported.
 func Apply(root any, repls []model.Replacement) (any, []string) {
-	if len(repls) == 0 {
+	if !slices.ContainsFunc(repls, PointerTarget) {
 		return root, nil
 	}
 	text, isText := root.(string)
@@ -33,6 +35,9 @@ func Apply(root any, repls []model.Replacement) (any, []string) {
 	out := deepCopy(root)
 	var unresolved []string
 	for _, r := range repls {
+		if !PointerTarget(r) {
+			continue
+		}
 		next, ok := setAtPointer(out, r.Target, deepCopy(r.Value))
 		if !ok {
 			unresolved = append(unresolved, r.Target)
@@ -50,6 +55,13 @@ func Apply(root any, repls []model.Replacement) (any, []string) {
 		return strings.TrimSuffix(buf.String(), "\n"), unresolved
 	}
 	return out, unresolved
+}
+
+// PointerTarget reports whether the replacement's target is a JSON
+// pointer: an explicit jsonpointer selector type, or none (the default
+// for a JSON body). JSONPath and XPath targets are not evaluated.
+func PointerTarget(r model.Replacement) bool {
+	return r.TargetSelectorType == "" || r.TargetSelectorType == "jsonpointer"
 }
 
 // decodeJSONText parses a payload written as a JSON object or array in a

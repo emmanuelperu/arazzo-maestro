@@ -56,11 +56,82 @@ func generateHostile(t *testing.T, wf model.Workflow) string {
 	return out
 }
 
-func TestGenerateSelectorObjectOutputNamesItsSelector(t *testing.T) {
+func TestGenerateSelectorObjectOutputs(t *testing.T) {
 	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
-		{StepID: "a", OperationID: "getItem", Outputs: []model.OutputEntry{{Name: "x", Context: "$response.body", Selector: "$.a", SelectorType: "jsonpath"}}},
+		{StepID: "a", OperationID: "getItem", Outputs: []model.OutputEntry{
+			{Name: "jp", Context: " $response.body ", Selector: "$.items[0]['a b']", SelectorType: "jsonpath", SelectorVersion: "rfc9535"},
+			{Name: "ptr", Context: "$response.body", Selector: "/items/0", SelectorType: "jsonpointer"},
+			{Name: "whole", Context: "$response.body", Selector: "", SelectorType: "jsonpointer", SelectorVersion: "rfc6901"},
+			{Name: "empty_key", Context: "$response.body", Selector: "/", SelectorType: "jsonpointer"},
+			{Name: "goessner", Context: "$response.body", Selector: "$.a", SelectorType: "jsonpath", SelectorVersion: "draft-goessner-dispatch-jsonpath-00"},
+			{Name: "xml", Context: "$response.body", Selector: "/a", SelectorType: "xpath"},
+			{Name: "quoted", Context: "$response.body", Selector: `$["a"]`, SelectorType: "jsonpath"},
+			{Name: "tpl", Context: "$response.body", Selector: "$['{{x}}']", SelectorType: "jsonpath"},
+			{Name: "fragment", Context: "$response.body", Selector: "#/a", SelectorType: "jsonpointer"},
+			{Name: "header", Context: "$response.header.Location", Selector: "$.a", SelectorType: "jsonpath"},
+		}},
+		{StepID: "b", OperationID: "getItem", Parameters: []model.Parameter{
+			{Name: "X-Sub", In: "header", Value: "$steps.a.outputs.ptr#/id"},
+			{Name: "X-Jp", In: "header", Value: "$steps.a.outputs.jp#/id"},
+		}},
 	}})
-	assertContains(t, out, "# unsupported capture (not translated): x: $response.body $.a\n")
+	for _, want := range []string{
+		`a_jp: jsonpath "$.items[0]['a b']"` + "\n",
+		`a_ptr: jsonpath "$.items[0]"` + "\n",
+		`a_whole: jsonpath "$"` + "\n",
+		`a_empty_key: jsonpath "$['']"` + "\n",
+		"# unsupported capture (not translated): goessner: $response.body $.a\n",
+		"# unsupported capture (not translated): xml: $response.body /a\n",
+		"# unsupported capture (not translated): quoted: $response.body $[\"a\"]\n",
+		"# unsupported capture (not translated): tpl: $response.body $['{{x}}']\n",
+		"# unsupported capture (not translated): fragment: $response.body #/a\n",
+		"# unsupported capture (not translated): header: $response.header.Location $.a\n",
+		// A pointer sub-access folds into a jsonpointer selector's capture;
+		// a JSONPath selector has no pointer to fold into.
+		`a_ptr_id: jsonpath "$.items[0].id"` + "\n",
+		"X-Sub: {{a_ptr_id}}\n",
+		"# unsupported expression (not translated): $steps.a.outputs.jp#/id\n",
+	} {
+		assertContains(t, out, want)
+	}
+}
+
+func TestGenerateEmptyPointerAddressesTheEmptyKey(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "a", OperationID: "getItem",
+			SuccessCriteria: []model.SuccessCriterion{
+				{Condition: `$response.body#/ == "x"`},
+				{Condition: `$response.body#/a/ != 3`},
+				{Context: "$response.body#/", Condition: "^x", Type: "regex"},
+			},
+			Outputs: []model.OutputEntry{{Name: "e", Expression: "$response.body#/"}}},
+	}})
+	for _, want := range []string{
+		`jsonpath "$['']" matches /(?i)^x$/` + "\n",
+		`jsonpath "$.a['']" != 3` + "\n",
+		`jsonpath "$['']" toString matches /^x/` + "\n",
+		`a_e: jsonpath "$['']"` + "\n",
+	} {
+		assertContains(t, out, want)
+	}
+	assertNotContains(t, out, "body matches")
+}
+
+func TestGenerateNonPointerReplacementTargetsAreFlagged(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "a", OperationID: "getItem", RequestBody: &model.RequestBody{
+			ContentType: "application/json",
+			Payload:     map[string]any{"a": 1},
+			Replacements: []model.Replacement{
+				{Target: "", TargetSelectorType: "jsonpath", Value: "gone"},
+				{Target: "/a", TargetSelectorType: "jsonpointer", Value: 2},
+			},
+		}},
+	}})
+	assertContains(t, out, "# warning: replacement target \"\" not applied: jsonpath targets are not supported\n")
+	assertContains(t, out, "\"a\": 2")
+	assertNotContains(t, out, "gone\"\n```")
+	assertNotContains(t, out, "did not resolve")
 }
 
 func TestGenerateUnsupportedCaptureIsAStandaloneComment(t *testing.T) {

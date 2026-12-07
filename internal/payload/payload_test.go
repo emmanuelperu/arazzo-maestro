@@ -60,6 +60,28 @@ func TestApplySetsValues(t *testing.T) {
 			unres: []string{"/items/5"},
 		},
 		{
+			name:  "explicit jsonpointer target applied",
+			root:  map[string]any{"a": 1},
+			repls: []model.Replacement{{Target: "/a", TargetSelectorType: "jsonpointer", Value: 2}},
+			want:  map[string]any{"a": 2},
+		},
+		{
+			name: "jsonpath and xpath targets skipped, not misread as pointers",
+			root: map[string]any{"a": 1, "$.a": 1},
+			repls: []model.Replacement{
+				{Target: "", TargetSelectorType: "jsonpath", Value: "whole"},
+				{Target: "/a", TargetSelectorType: "xpath", Value: 3},
+				{Target: "/a", Value: 4},
+			},
+			want: map[string]any{"a": 4, "$.a": 1},
+		},
+		{
+			name:  "only non-pointer targets leave a JSON string payload untouched",
+			root:  `{ "b": 1,  "a": 2 }`,
+			repls: []model.Replacement{{Target: "$.a", TargetSelectorType: "jsonpath", Value: 3}},
+			want:  `{ "b": 1,  "a": 2 }`,
+		},
+		{
 			name:  "dash appends to an array",
 			root:  map[string]any{"items": []any{1}},
 			repls: []model.Replacement{{Target: "/items/-", Value: 2}},

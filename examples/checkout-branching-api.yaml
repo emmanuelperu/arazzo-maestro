@@ -13,7 +13,7 @@ info:
   version: "1.0.0"
 
 servers:
-  - url: https://shop.example.com/api/v1
+  - url: https://checkout.example.com/api/v1
     description: Production server
 
 tags:

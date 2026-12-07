@@ -820,6 +820,11 @@ func parseOutputs(n *yaml.Node) []model.OutputEntry {
 				entry.Selector = scalarString(sel.Value)
 			case "type":
 				entry.SelectorType = expressionTypeName(sel.Value)
+				for _, tv := range mappingPairs(sel.Value) {
+					if tv.Key == "version" {
+						entry.SelectorVersion = scalarString(tv.Value)
+					}
+				}
 			}
 		}
 		out = append(out, entry)
