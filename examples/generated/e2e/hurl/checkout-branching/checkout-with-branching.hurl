@@ -6,6 +6,8 @@
 #
 # Success criteria: 4 of 4 checked
 #
+# warning: goto/end actions are not followed; every step runs in document order
+#
 # Inputs (pass via `hurl --variable name=value`):
 #   - orderId (string)
 #   - acceptLanguage (string)

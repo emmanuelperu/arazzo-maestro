@@ -29,7 +29,7 @@ workflows:
       properties:
         orderId:
           type: string
-          default: order-001
+          default: ord-1
         acceptLanguage:
           type: string
           default: fr-FR

@@ -173,6 +173,9 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst) {
 		}
 		b.WriteString("\n")
 	}
+	if hasBranching(wf.Steps) {
+		b.WriteString("//\n// warning: goto/end actions are not followed; every step runs in document order\n")
+	}
 	if len(wf.Inputs) > 0 {
 		b.WriteString("//\n// Inputs: override each with `-e <name>=<value>`.\n")
 		for _, in := range wf.Inputs {
@@ -709,7 +712,11 @@ func writeUnchecked(b *strings.Builder, unchecked []string) {
 func writeCaptures(b *strings.Builder, resVar, stepID string, outs []model.OutputEntry, ids *identTable) {
 	for _, o := range outs {
 		name := ids.declare(stepOutputKey(stepID, o.Name), jsIdent(stepID)+"_"+jsIdent(o.Name))
-		fmt.Fprintf(b, "  const %s = %s;\n", name, translateCaptureExpr(resVar, o.Expression))
+		capture := translateCaptureExpr(resVar, o.Expression)
+		if o.Expression == "" {
+			capture = "null; // unsupported: " + commentText("  ", o.Source())
+		}
+		fmt.Fprintf(b, "  const %s = %s;\n", name, capture)
 	}
 }
 
@@ -1254,4 +1261,20 @@ func jsonMarshal(v any, prefix, indent string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(buf.String(), "\n"), nil
+}
+
+func hasBranching(steps []model.Step) bool {
+	for _, s := range steps {
+		for _, a := range s.OnSuccess {
+			if a.Type == "goto" || a.Type == "end" {
+				return true
+			}
+		}
+		for _, a := range s.OnFailure {
+			if a.Type == "goto" {
+				return true
+			}
+		}
+	}
+	return false
 }

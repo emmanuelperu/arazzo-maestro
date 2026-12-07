@@ -48,6 +48,7 @@ func ParseBytes(raw []byte) (*model.ArazzoDocument, error) {
 	if err := checkAliases(&root); err != nil {
 		return nil, err
 	}
+	expandAliases(&root, map[*yaml.Node]bool{})
 	top := unwrapDocument(&root)
 	if top == nil || top.Kind != yaml.MappingNode {
 		return nil, errf("Top-level YAML must be a mapping")
@@ -129,6 +130,8 @@ func parseStringSequence(n *yaml.Node) []string {
 // so the linter validates them once at the workflow level and the
 // renderer can badge their origin. Unresolved reusable entries are not
 // propagated: they carry nothing and are reported at their declaration.
+// Inherited actions come after the step's own: actions run in order, the
+// first match wins, and step-level actions take precedence.
 // The copies share inner slice/map backing (criteria, composite values)
 // with the declared defaults; consumers treat the model as read-only.
 func mergeWorkflowDefaults(doc *model.ArazzoDocument) {
@@ -190,7 +193,7 @@ func mergeSuccessActions(defaults, own []model.SuccessAction) []model.SuccessAct
 		d.Inherited = true
 		merged = append(merged, d)
 	}
-	return append(merged, own...)
+	return append(own, merged...)
 }
 
 func mergeFailureActions(defaults, own []model.FailureAction) []model.FailureAction {
@@ -211,7 +214,7 @@ func mergeFailureActions(defaults, own []model.FailureAction) []model.FailureAct
 		d.Inherited = true
 		merged = append(merged, d)
 	}
-	return append(merged, own...)
+	return append(own, merged...)
 }
 
 // overridesAction reports whether the step declares its own action with
@@ -307,6 +310,7 @@ func resolveSuccessActionRefs(actions []model.SuccessAction, components model.Co
 		if comp, ok := resolveComponent(a.Reference, "successActions", components.SuccessActions); ok {
 			*a = comp
 		}
+		resolveParameterRefs(a.Parameters, components)
 	}
 }
 
@@ -316,6 +320,7 @@ func resolveFailureActionRefs(actions []model.FailureAction, components model.Co
 		if comp, ok := resolveComponent(a.Reference, "failureActions", components.FailureActions); ok {
 			*a = comp
 		}
+		resolveParameterRefs(a.Parameters, components)
 	}
 }
 
@@ -575,6 +580,8 @@ func parseSuccessAction(item *yaml.Node) model.SuccessAction {
 			a.WorkflowID = scalarString(kv.Value)
 		case "criteria":
 			a.Criteria = parseSuccessCriteria(kv.Value)
+		case "parameters":
+			a.Parameters = parseParameters(kv.Value)
 		case "reference":
 			a.Reference = scalarString(kv.Value)
 		}
@@ -621,6 +628,8 @@ func parseFailureAction(item *yaml.Node) model.FailureAction {
 			a.RetryLimitSet = true
 		case "criteria":
 			a.Criteria = parseSuccessCriteria(kv.Value)
+		case "parameters":
+			a.Parameters = parseParameters(kv.Value)
 		case "reference":
 			a.Reference = scalarString(kv.Value)
 		}
@@ -731,6 +740,8 @@ func parseReplacements(n *yaml.Node) []model.Replacement {
 			case "target":
 				r.Target = scalarString(kv.Value)
 				hasTarget = true
+			case "targetSelectorType":
+				r.TargetSelectorType = expressionTypeName(kv.Value)
 			case "value":
 				r.Value = nodeToAny(kv.Value)
 			}
@@ -792,17 +803,37 @@ func parseSuccessCriteria(n *yaml.Node) []model.SuccessCriterion {
 	return out
 }
 
-// parseOutputs preserves the declaration order of an `outputs` mapping.
+// parseOutputs preserves the declaration order of an `outputs` mapping,
+// whose values are runtime expressions or Arazzo 1.1 Selector Objects.
 func parseOutputs(n *yaml.Node) []model.OutputEntry {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
 	}
 	out := make([]model.OutputEntry, 0, len(n.Content)/2)
 	for _, kv := range mappingPairs(n) {
-		out = append(out, model.OutputEntry{
-			Name:       kv.Key,
-			Expression: scalarString(kv.Value),
-		})
+		entry := model.OutputEntry{Name: kv.Key, Expression: scalarString(kv.Value)}
+		for _, sel := range mappingPairs(kv.Value) {
+			switch sel.Key {
+			case "context":
+				entry.Context = scalarString(sel.Value)
+			case "selector":
+				entry.Selector = scalarString(sel.Value)
+			case "type":
+				entry.SelectorType = expressionTypeName(sel.Value)
+			}
+		}
+		out = append(out, entry)
 	}
 	return out
+}
+
+// expressionTypeName reads a selector type given either as a plain
+// string or as an Expression Type Object ({type, version}).
+func expressionTypeName(n *yaml.Node) string {
+	for _, kv := range mappingPairs(n) {
+		if kv.Key == "type" {
+			return scalarString(kv.Value)
+		}
+	}
+	return scalarString(n)
 }

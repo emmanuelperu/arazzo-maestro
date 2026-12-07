@@ -24,6 +24,7 @@ workflows:
       one, the step fails and so does the workflow.
     inputs:
       type: object
+      required: [correlationId]
       properties:
         correlationId:
           type: string

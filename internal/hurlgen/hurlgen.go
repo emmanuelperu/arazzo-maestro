@@ -343,6 +343,9 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar) {
 		}
 		b.WriteString("\n")
 	}
+	if hasBranching(wf.Steps) {
+		b.WriteString("#\n# warning: goto/end actions are not followed; every step runs in document order\n")
+	}
 	if len(wf.Inputs) > 0 {
 		b.WriteString("#\n# Inputs (pass via `hurl --variable name=value`):\n")
 		dotted := false
@@ -1021,7 +1024,7 @@ func (tr *translator) writeCaptures(b *strings.Builder, stepID string, outs []mo
 	for _, o := range outs {
 		c, ok := tr.captures[stepID][o.Name]
 		if !ok {
-			writeComment(b, "unsupported capture (not translated): %s: %s", o.Name, o.Expression)
+			writeComment(b, "unsupported capture (not translated): %s: %s", o.Name, o.Source())
 			continue
 		}
 		lines = append(lines, c.name+": "+c.query)
@@ -1223,4 +1226,20 @@ func isUint(s string) bool {
 		}
 	}
 	return true
+}
+
+func hasBranching(steps []model.Step) bool {
+	for _, s := range steps {
+		for _, a := range s.OnSuccess {
+			if a.Type == "goto" || a.Type == "end" {
+				return true
+			}
+		}
+		for _, a := range s.OnFailure {
+			if a.Type == "goto" {
+				return true
+			}
+		}
+	}
+	return false
 }

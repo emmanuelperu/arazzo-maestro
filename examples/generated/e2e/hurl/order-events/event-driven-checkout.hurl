@@ -7,7 +7,7 @@
 # Success criteria: 3 of 3 checked
 #
 # Inputs (pass via `hurl --variable name=value`):
-#   - correlationId (string)
+#   - correlationId (string, required)
 #   - productId (integer)
 
 # Step: placeOrder

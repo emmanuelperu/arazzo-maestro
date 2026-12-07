@@ -15,9 +15,11 @@ package linter
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
@@ -43,14 +45,6 @@ type Issue struct {
 func (i Issue) String() string {
 	return fmt.Sprintf("[%s] %s: %s", i.Severity, i.Path, i.Message)
 }
-
-// stepsRefRe matches references of the form `$steps.<stepId>.outputs.<name>`.
-// stepId follows the spec's SHOULD pattern (no dots). The output name
-// accepts inner dots; the spec's name pattern also allows leading and
-// trailing dots, which this heuristic deliberately excludes so a ref
-// followed by prose punctuation is not swallowed into the name. A
-// #/<json-pointer> suffix naturally ends the match.
-var stepsRefRe = regexp.MustCompile(`\$steps\.([A-Za-z0-9_\-]+)\.outputs\.([A-Za-z0-9_\-](?:[A-Za-z0-9._\-]*[A-Za-z0-9_\-])?)`)
 
 // LintFile is the high-level entry point used by the CLI. It reads the
 // file, parses it, and runs the full three-pass linter.
@@ -103,18 +97,118 @@ func lintSemantic(doc *model.ArazzoDocument) []Issue {
 		})
 	}
 	issues = append(issues, checkUniqueWorkflowIDs(doc)...)
+	issues = append(issues, checkUniqueSourceNames(doc)...)
 	workflowIDs := make(map[string]bool, len(doc.Workflows))
 	for _, wf := range doc.Workflows {
 		workflowIDs[wf.WorkflowID] = true
 	}
-	sourceNames := make(map[string]bool, len(doc.SourceDescriptions))
+	sourceTypes := make(map[string]string, len(doc.SourceDescriptions))
 	for _, s := range doc.SourceDescriptions {
-		sourceNames[s.Name] = true
+		sourceTypes[s.Name] = s.Type
 	}
 	for i := range doc.Workflows {
-		issues = append(issues, lintWorkflow(&doc.Workflows[i], doc, workflowIDs, sourceNames)...)
+		issues = append(issues, lintWorkflow(&doc.Workflows[i], doc, workflowIDs, sourceTypes)...)
+	}
+	issues = append(issues, checkDependsOnCycles(doc)...)
+	return issues
+}
+
+// checkUniqueSourceNames enforces the spec's "A unique name for the
+// source description": the schema's uniqueItems only rejects entries
+// equal as a whole.
+func checkUniqueSourceNames(doc *model.ArazzoDocument) []Issue {
+	var issues []Issue
+	seen := make(map[string]bool, len(doc.SourceDescriptions))
+	for _, s := range doc.SourceDescriptions {
+		if seen[s.Name] {
+			issues = append(issues, Issue{
+				Severity: SeverityError,
+				Path:     "sourceDescriptions[" + s.Name + "]",
+				Message:  fmt.Sprintf("duplicate source description name %q", s.Name),
+			})
+		}
+		seen[s.Name] = true
 	}
 	return issues
+}
+
+// checkDependsOnCycles reports workflows and steps that transitively
+// depend on themselves: none of them could ever start. Only references
+// inside this document are followed.
+func checkDependsOnCycles(doc *model.ArazzoDocument) []Issue {
+	var issues []Issue
+	var wfOrder, stepOrder []string
+	wfEdges := map[string][]string{}
+	stepEdges := map[string][]string{}
+	stepKey := func(wfID, stepID string) string { return "$workflows." + wfID + ".steps." + stepID }
+	for _, wf := range doc.Workflows {
+		wfOrder = append(wfOrder, wf.WorkflowID)
+		for _, dep := range wf.DependsOn {
+			if !strings.HasPrefix(dep, "$") {
+				wfEdges[wf.WorkflowID] = append(wfEdges[wf.WorkflowID], dep)
+			}
+		}
+		for _, step := range wf.Steps {
+			from := stepKey(wf.WorkflowID, step.StepID)
+			stepOrder = append(stepOrder, from)
+			for _, dep := range step.DependsOn {
+				if !strings.HasPrefix(dep, "$") {
+					stepEdges[from] = append(stepEdges[from], stepKey(wf.WorkflowID, dep))
+				} else if strings.HasPrefix(dep, "$workflows.") {
+					stepEdges[from] = append(stepEdges[from], dep)
+				}
+			}
+		}
+	}
+	for _, c := range dependsOnCycles(wfOrder, wfEdges) {
+		issues = append(issues, Issue{
+			Severity: SeverityError,
+			Path:     "workflows[" + c[0] + "].dependsOn",
+			Message:  "dependsOn cycle: " + strings.Join(c, " -> "),
+		})
+	}
+	for _, c := range dependsOnCycles(stepOrder, stepEdges) {
+		wfID, stepID, _ := strings.Cut(strings.TrimPrefix(c[0], "$workflows."), ".steps.")
+		issues = append(issues, Issue{
+			Severity: SeverityError,
+			Path:     "workflows[" + wfID + "].steps[" + stepID + "].dependsOn",
+			Message:  "dependsOn cycle: " + strings.Join(c, " -> "),
+		})
+	}
+	return issues
+}
+
+// dependsOnCycles returns each cycle a depth-first walk of the graph
+// meets, as the chain from the repeated node back to itself. Self edges
+// are skipped: they are reported where they are declared.
+func dependsOnCycles(order []string, edges map[string][]string) [][]string {
+	const visiting, done = 1, 2
+	state := map[string]int{}
+	var stack []string
+	var cycles [][]string
+	var visit func(n string)
+	visit = func(n string) {
+		state[n] = visiting
+		stack = append(stack, n)
+		for _, m := range edges[n] {
+			switch {
+			case m == n:
+			case state[m] == visiting:
+				cycle := slices.Clone(stack[slices.Index(stack, m):])
+				cycles = append(cycles, append(cycle, m))
+			case state[m] == 0:
+				visit(m)
+			}
+		}
+		stack = stack[:len(stack)-1]
+		state[n] = done
+	}
+	for _, n := range order {
+		if state[n] == 0 {
+			visit(n)
+		}
+	}
+	return cycles
 }
 
 // checkComponentRef reports why a Reusable Object reference stayed
@@ -163,7 +257,7 @@ func checkUniqueWorkflowIDs(doc *model.ArazzoDocument) []Issue {
 	return issues
 }
 
-func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs, sourceNames map[string]bool) []Issue {
+func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs map[string]bool, sourceTypes map[string]string) []Issue {
 	comps := doc.Components
 	var issues []Issue
 	path := "workflows[" + wf.WorkflowID + "]"
@@ -188,6 +282,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs, so
 	// Workflow-level outputs may reference any declared step's outputs.
 	for _, out := range wf.Outputs {
 		issues = append(issues, checkStepsRef(out.Expression, wf, path+".outputs."+out.Name, -1)...)
+		issues = append(issues, checkStepsRef(out.Context, wf, path+".outputs."+out.Name+".context", -1)...)
 	}
 
 	// Each dependsOn entry must name a workflow of this document or use
@@ -201,7 +296,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs, so
 			})
 			continue
 		}
-		issues = append(issues, checkWorkflowRef(dep, workflowIDs, sourceNames, path+".dependsOn")...)
+		issues = append(issues, checkWorkflowRef(dep, workflowIDs, sourceTypes, path+".dependsOn")...)
 	}
 
 	// Workflow-level defaults are validated once, here; their inherited
@@ -213,63 +308,57 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs, so
 			issues = append(issues, checkComponentRef(p.Reference, "parameters", comps.Parameters, fmt.Sprintf("%s.parameters[%d]", path, pi))...)
 			continue
 		}
-		if s, ok := p.Value.(string); ok {
-			issues = append(issues, checkStepsRef(s, wf, path+".parameters."+p.Name, -1)...)
-			issues = append(issues, warnDefaultStepsRef(s, path+".parameters."+p.Name)...)
-		}
+		issues = append(issues, checkStepsRefInValue(p.Value, wf, path+".parameters."+p.Name, -1)...)
+		issues = append(issues, warnDefaultStepsRef(p.Value, path+".parameters."+p.Name)...)
 	}
 	for ai, a := range wf.SuccessActions {
 		if a.Reference != "" {
 			issues = append(issues, checkComponentRef(a.Reference, "successActions", comps.SuccessActions, fmt.Sprintf("%s.successActions[%d]", path, ai))...)
 			continue
 		}
-		issues = append(issues, checkAction(a.Type, a.StepID, a.WorkflowID, a.Criteria, wf, workflowIDs, sourceNames, path+".successActions["+a.Name+"]", -1)...)
-		for _, c := range a.Criteria {
-			issues = append(issues, warnDefaultStepsRef(c.Condition, path+".successActions["+a.Name+"].criteria")...)
-		}
+		issues = append(issues, checkAction(a.Type, a.StepID, a.WorkflowID, a.Criteria, a.Parameters, wf, workflowIDs, sourceTypes, path+".successActions["+a.Name+"]", -1)...)
+		issues = append(issues, warnDefaultActionStepsRefs(a.Criteria, a.Parameters, path+".successActions["+a.Name+"]")...)
 	}
 	for ai, a := range wf.FailureActions {
 		if a.Reference != "" {
 			issues = append(issues, checkComponentRef(a.Reference, "failureActions", comps.FailureActions, fmt.Sprintf("%s.failureActions[%d]", path, ai))...)
 			continue
 		}
-		issues = append(issues, checkAction(a.Type, a.StepID, a.WorkflowID, a.Criteria, wf, workflowIDs, sourceNames, path+".failureActions["+a.Name+"]", -1)...)
-		for _, c := range a.Criteria {
-			issues = append(issues, warnDefaultStepsRef(c.Condition, path+".failureActions["+a.Name+"].criteria")...)
-		}
+		issues = append(issues, checkAction(a.Type, a.StepID, a.WorkflowID, a.Criteria, a.Parameters, wf, workflowIDs, sourceTypes, path+".failureActions["+a.Name+"]", -1)...)
+		issues = append(issues, warnDefaultActionStepsRefs(a.Criteria, a.Parameters, path+".failureActions["+a.Name+"]")...)
 	}
 
 	// Step-level expressions can only reference outputs of earlier steps.
 	for i, step := range wf.Steps {
 		stepPath := fmt.Sprintf("%s.steps[%s]", path, step.StepID)
 		if step.WorkflowID != "" {
-			issues = append(issues, checkWorkflowRef(step.WorkflowID, workflowIDs, sourceNames, stepPath+".workflowId")...)
+			issues = append(issues, checkWorkflowRef(step.WorkflowID, workflowIDs, sourceTypes, stepPath+".workflowId")...)
 		}
 		for _, dep := range step.DependsOn {
-			issues = append(issues, checkStepDependsOn(dep, step.StepID, wf, doc, sourceNames, stepPath+".dependsOn")...)
+			issues = append(issues, checkStepDependsOn(dep, step.StepID, wf, doc, sourceTypes, stepPath+".dependsOn")...)
 		}
 		issues = append(issues, checkAsyncFields(step, doc.SourceDescriptions, stepPath)...)
 		issues = append(issues, checkStepsRef(step.CorrelationID, wf, stepPath+".correlationId", i)...)
-		for pi, p := range step.Parameters {
-			if p.Inherited {
-				// Validated once at the workflow level above.
-				continue
-			}
+		// Inherited parameters are validated once at the workflow level
+		// above; pi indexes the step's own YAML entries.
+		for pi, p := range model.OwnParameters(step.Parameters) {
 			if p.Reference != "" {
 				// Unresolved reusable entry: its (override) value is never
 				// used, so only the reference problem is worth reporting.
 				issues = append(issues, checkComponentRef(p.Reference, "parameters", comps.Parameters, fmt.Sprintf("%s.parameters[%d]", stepPath, pi))...)
 				continue
 			}
-			if s, ok := p.Value.(string); ok {
-				issues = append(issues, checkStepsRef(s, wf, stepPath+".parameters."+p.Name, i)...)
-			}
+			issues = append(issues, checkStepsRefInValue(p.Value, wf, stepPath+".parameters."+p.Name, i)...)
 		}
 		if step.RequestBody != nil {
 			issues = append(issues, checkStepsRefInValue(step.RequestBody.Payload, wf, stepPath+".requestBody.payload", i)...)
+			for ri, r := range step.RequestBody.Replacements {
+				issues = append(issues, checkStepsRefInValue(r.Value, wf, fmt.Sprintf("%s.requestBody.replacements[%d].value", stepPath, ri), i)...)
+			}
 		}
 		for _, out := range step.Outputs {
 			issues = append(issues, checkStepsRef(out.Expression, wf, stepPath+".outputs."+out.Name, i)...)
+			issues = append(issues, checkStepsRef(out.Context, wf, stepPath+".outputs."+out.Name+".context", i)...)
 		}
 		for _, c := range step.SuccessCriteria {
 			issues = append(issues, checkStepsRef(c.Condition, wf, stepPath+".successCriteria", i)...)
@@ -285,7 +374,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs, so
 				issues = append(issues, checkComponentRef(a.Reference, "successActions", comps.SuccessActions, fmt.Sprintf("%s.onSuccess[%d]", stepPath, ai))...)
 				continue
 			}
-			issues = append(issues, checkAction(a.Type, a.StepID, a.WorkflowID, a.Criteria, wf, workflowIDs, sourceNames, stepPath+".onSuccess["+a.Name+"]", i)...)
+			issues = append(issues, checkAction(a.Type, a.StepID, a.WorkflowID, a.Criteria, a.Parameters, wf, workflowIDs, sourceTypes, stepPath+".onSuccess["+a.Name+"]", i)...)
 		}
 		for ai, a := range step.OnFailure {
 			if a.Inherited {
@@ -295,7 +384,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs, so
 				issues = append(issues, checkComponentRef(a.Reference, "failureActions", comps.FailureActions, fmt.Sprintf("%s.onFailure[%d]", stepPath, ai))...)
 				continue
 			}
-			issues = append(issues, checkAction(a.Type, a.StepID, a.WorkflowID, a.Criteria, wf, workflowIDs, sourceNames, stepPath+".onFailure["+a.Name+"]", i)...)
+			issues = append(issues, checkAction(a.Type, a.StepID, a.WorkflowID, a.Criteria, a.Parameters, wf, workflowIDs, sourceTypes, stepPath+".onFailure["+a.Name+"]", i)...)
 		}
 	}
 	return issues
@@ -306,7 +395,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs, so
 // $workflows.<workflowId>.steps.<stepId> for another workflow of this
 // document, or $sourceDescriptions.<name>.<workflowId>.steps.<stepId>
 // for a workflow of another Arazzo document.
-func checkStepDependsOn(dep, selfID string, wf *model.Workflow, doc *model.ArazzoDocument, sourceNames map[string]bool, path string) []Issue {
+func checkStepDependsOn(dep, selfID string, wf *model.Workflow, doc *model.ArazzoDocument, sourceTypes map[string]string, path string) []Issue {
 	issue := func(format string, args ...any) []Issue {
 		return []Issue{{Severity: SeverityError, Path: path, Message: fmt.Sprintf(format, args...)}}
 	}
@@ -323,6 +412,15 @@ func checkStepDependsOn(dep, selfID string, wf *model.Workflow, doc *model.Arazz
 		wfID, stepID, found := strings.Cut(rest, ".steps.")
 		if !found || wfID == "" || stepID == "" {
 			return issue("malformed dependsOn reference %q: expected $workflows.<workflowId>.steps.<stepId>", dep)
+		}
+		if wfID == wf.WorkflowID {
+			if stepID == selfID {
+				return issue("step %q cannot depend on itself", stepID)
+			}
+			// Spec: a step of the current workflow is named by its stepId directly.
+			if _, step := findStep(wf, stepID); step != nil {
+				return []Issue{{Severity: SeverityWarning, Path: path, Message: fmt.Sprintf("dependsOn reference %q names a step of the current workflow: use the stepId %q directly", dep, stepID)}}
+			}
 		}
 		for i := range doc.Workflows {
 			if doc.Workflows[i].WorkflowID != wfID {
@@ -341,8 +439,8 @@ func checkStepDependsOn(dep, selfID string, wf *model.Workflow, doc *model.Arazz
 		if !found || name == "" || !hasStep || wfID == "" || stepID == "" {
 			return issue("malformed dependsOn reference %q: expected $sourceDescriptions.<name>.<workflowId>.steps.<stepId>", dep)
 		}
-		if !sourceNames[name] {
-			return issue("dependsOn reference %q: source description %q does not exist", dep, name)
+		if msg := sourceWorkflowProblem("dependsOn", dep, name, sourceTypes); msg != "" {
+			return issue("%s", msg)
 		}
 		return nil
 	}
@@ -406,9 +504,17 @@ func stepTargetType(step model.Step, sources []model.SourceDescription) string {
 // a workflowId references a workflow of this document, or another
 // document via the $sourceDescriptions.<name>.<workflowId> form; both
 // are only relevant when the type is goto or retry.
-func checkAction(typ, stepID, workflowID string, criteria []model.SuccessCriterion, wf *model.Workflow, workflowIDs, sourceNames map[string]bool, path string, stepIndex int) []Issue {
+func checkAction(typ, stepID, workflowID string, criteria []model.SuccessCriterion, params []model.Parameter, wf *model.Workflow, workflowIDs map[string]bool, sourceTypes map[string]string, path string, stepIndex int) []Issue {
 	var issues []Issue
 	targetRelevant := typ == "goto" || typ == "retry"
+	if stepID != "" && workflowID != "" {
+		// The embedded schemas enforce this oneOf for goto only.
+		issues = append(issues, Issue{
+			Severity: SeverityError,
+			Path:     path,
+			Message:  "stepId and workflowId are mutually exclusive",
+		})
+	}
 	if stepID != "" {
 		if !targetRelevant {
 			issues = append(issues, Issue{
@@ -432,7 +538,7 @@ func checkAction(typ, stepID, workflowID string, criteria []model.SuccessCriteri
 				Message:  fmt.Sprintf("workflowId has no effect when type is %q", typ),
 			})
 		} else {
-			issues = append(issues, checkWorkflowRef(workflowID, workflowIDs, sourceNames, path)...)
+			issues = append(issues, checkWorkflowRef(workflowID, workflowIDs, sourceTypes, path)...)
 		}
 	}
 	// Action criteria evaluate after the step has run, so the current
@@ -447,6 +553,9 @@ func checkAction(typ, stepID, workflowID string, criteria []model.SuccessCriteri
 		issues = append(issues, checkStepsRef(c.Condition, wf, path+".criteria", critIndex)...)
 		issues = append(issues, checkStepsRef(c.Context, wf, path+".criteria.context", critIndex)...)
 	}
+	for _, p := range params {
+		issues = append(issues, checkStepsRefInValue(p.Value, wf, path+".parameters."+p.Name, critIndex)...)
+	}
 	return issues
 }
 
@@ -455,7 +564,7 @@ func checkAction(typ, stepID, workflowID string, criteria []model.SuccessCriteri
 // document, and the $sourceDescriptions.<name>.<workflowId> form must be
 // well-formed and name a declared source description (the referenced
 // document itself is not loaded).
-func checkWorkflowRef(workflowID string, workflowIDs, sourceNames map[string]bool, path string) []Issue {
+func checkWorkflowRef(workflowID string, workflowIDs map[string]bool, sourceTypes map[string]string, path string) []Issue {
 	switch {
 	case strings.HasPrefix(workflowID, "$sourceDescriptions."):
 		rest := strings.TrimPrefix(workflowID, "$sourceDescriptions.")
@@ -467,12 +576,8 @@ func checkWorkflowRef(workflowID string, workflowIDs, sourceNames map[string]boo
 				Message:  fmt.Sprintf("malformed workflowId reference %q: expected $sourceDescriptions.<name>.<workflowId>", workflowID),
 			}}
 		}
-		if !sourceNames[name] {
-			return []Issue{{
-				Severity: SeverityError,
-				Path:     path,
-				Message:  fmt.Sprintf("workflowId reference %q: source description %q does not exist", workflowID, name),
-			}}
+		if msg := sourceWorkflowProblem("workflowId", workflowID, name, sourceTypes); msg != "" {
+			return []Issue{{Severity: SeverityError, Path: path, Message: msg}}
 		}
 	case !workflowIDs[workflowID]:
 		return []Issue{{
@@ -484,21 +589,93 @@ func checkWorkflowRef(workflowID string, workflowIDs, sourceNames map[string]boo
 	return nil
 }
 
+// sourceWorkflowProblem explains why a $sourceDescriptions.<name> workflow
+// reference cannot hold, or returns "": the source must be declared and,
+// per the spec, workflows live in an `arazzo` type source. An omitted
+// type is not flagged, the field being optional.
+func sourceWorkflowProblem(field, ref, name string, sourceTypes map[string]string) string {
+	typ, declared := sourceTypes[name]
+	switch {
+	case !declared:
+		return fmt.Sprintf("%s reference %q: source description %q does not exist", field, ref, name)
+	case typ != "" && typ != "arazzo":
+		return fmt.Sprintf("%s reference %q: source description %q is of type %q; workflows live in an arazzo source", field, ref, name, typ)
+	}
+	return ""
+}
+
+// warnDefaultActionStepsRefs applies warnDefaultStepsRef to the
+// criteria and parameter values of a workflow-level action.
+func warnDefaultActionStepsRefs(criteria []model.SuccessCriterion, params []model.Parameter, path string) []Issue {
+	var issues []Issue
+	for _, c := range criteria {
+		issues = append(issues, warnDefaultStepsRef(c.Condition, path+".criteria")...)
+		issues = append(issues, warnDefaultStepsRef(c.Context, path+".criteria.context")...)
+	}
+	for _, p := range params {
+		issues = append(issues, warnDefaultStepsRef(p.Value, path+".parameters."+p.Name)...)
+	}
+	return issues
+}
+
 // warnDefaultStepsRef warns when a workflow-level default carries a
 // $steps reference: the default applies to every step, including the
 // referenced step itself and the ones that run before it, where the
 // output does not exist yet. Existence and output checks still run via
 // checkStepsRef; this only surfaces the ordering hazard.
-func warnDefaultStepsRef(expr, path string) []Issue {
+func warnDefaultStepsRef(value any, path string) []Issue {
 	var issues []Issue
-	for _, m := range stepsRefRe.FindAllStringSubmatch(expr, -1) {
-		issues = append(issues, Issue{
-			Severity: SeverityWarning,
-			Path:     path,
-			Message:  fmt.Sprintf("workflow-level default references $steps.%s.outputs.%s, which does not exist yet for steps running before %q", m[1], m[2], m[1]),
-		})
+	for _, s := range stringsIn(value) {
+		for _, ref := range stepsRefs(s) {
+			issues = append(issues, Issue{
+				Severity: SeverityWarning,
+				Path:     path,
+				Message:  fmt.Sprintf("workflow-level default references $steps.%s.outputs.%s, which does not exist yet for steps running before %q", ref.step, strings.TrimRight(ref.output, "."), ref.step),
+			})
+		}
 	}
 	return issues
+}
+
+// stringsIn lists the strings of a parsed YAML value, nested ones included.
+func stringsIn(v any) []string {
+	switch t := v.(type) {
+	case string:
+		return []string{t}
+	case map[string]any:
+		var out []string
+		for _, k := range slices.Sorted(maps.Keys(t)) {
+			out = append(out, stringsIn(t[k])...)
+		}
+		return out
+	case []any:
+		var out []string
+		for _, val := range t {
+			out = append(out, stringsIn(val)...)
+		}
+		return out
+	}
+	return nil
+}
+
+type stepsRef struct{ step, output string }
+
+// stepsRefRe finds the name run after `$steps.`; stepsRefs splits it.
+var stepsRefRe = regexp.MustCompile(`\$steps\.([A-Za-z0-9_.\-]+)`)
+
+// stepsRefs finds the `$steps.<stepId>.outputs.<name>` references in s.
+// Names may contain dots (stepId has no pattern in either schema, output
+// names allow them), so the split is on ".outputs.". The output keeps
+// trailing dots: whether they belong to the name or to the prose around
+// it depends on what the step declares (see checkStepsRef).
+func stepsRefs(s string) []stepsRef {
+	var refs []stepsRef
+	for _, m := range stepsRefRe.FindAllStringSubmatch(s, -1) {
+		if step, out, ok := strings.Cut(m[1], ".outputs."); ok && step != "" && strings.Trim(out, ".") != "" {
+			refs = append(refs, stepsRef{step, out})
+		}
+	}
+	return refs
 }
 
 // checkStepsRef inspects a single string for `$steps.X.outputs.Y` refs.
@@ -509,14 +686,14 @@ func checkStepsRef(expr string, wf *model.Workflow, path string, stepIndex int) 
 	if expr == "" {
 		return nil
 	}
-	matches := stepsRefRe.FindAllStringSubmatch(expr, -1)
-	if len(matches) == 0 {
-		return nil
-	}
 	var issues []Issue
-	for _, m := range matches {
-		targetStep, targetOutput := m[1], m[2]
+	for _, ref := range stepsRefs(expr) {
+		targetStep, targetOutput := ref.step, ref.output
 		idx, step := findStep(wf, targetStep)
+		if step == nil || !hasOutput(step, targetOutput) {
+			// Trailing dots then end the sentence, not the name.
+			targetOutput = strings.TrimRight(targetOutput, ".")
+		}
 		if step == nil {
 			issues = append(issues, Issue{
 				Severity: SeverityError,

@@ -8,8 +8,8 @@
 // Success criteria: 3 of 3 checked
 //
 // Inputs: override each with `-e <name>=<value>`.
-//   - username (string)
-//   - password (string)
+//   - username (string, required)
+//   - password (string, required)
 
 import http from 'k6/http';
 import { check } from 'k6';

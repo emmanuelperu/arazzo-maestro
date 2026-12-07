@@ -5,6 +5,8 @@
 package payload
 
 import (
+	"bytes"
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -21,6 +23,13 @@ func Apply(root any, repls []model.Replacement) (any, []string) {
 	if len(repls) == 0 {
 		return root, nil
 	}
+	text, isText := root.(string)
+	var parsed any
+	if isText && decodeJSONText(text, &parsed) {
+		root = parsed
+	} else {
+		isText = false
+	}
 	out := deepCopy(root)
 	var unresolved []string
 	for _, r := range repls {
@@ -31,7 +40,43 @@ func Apply(root any, repls []model.Replacement) (any, []string) {
 		}
 		out = next
 	}
+	if isText {
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(out); err != nil {
+			return text, targets(repls)
+		}
+		return strings.TrimSuffix(buf.String(), "\n"), unresolved
+	}
 	return out, unresolved
+}
+
+// decodeJSONText parses a payload written as a JSON object or array in a
+// string (the form the Arazzo specification's own requestBody example
+// uses); numbers stay json.Number so re-encoding keeps their exact text.
+func decodeJSONText(text string, out *any) bool {
+	if !json.Valid([]byte(text)) {
+		return false
+	}
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	if err := dec.Decode(out); err != nil {
+		return false
+	}
+	switch (*out).(type) {
+	case map[string]any, []any:
+		return true
+	}
+	return false
+}
+
+func targets(repls []model.Replacement) []string {
+	out := make([]string, len(repls))
+	for i, r := range repls {
+		out[i] = r.Target
+	}
+	return out
 }
 
 // setAtPointer sets value at the RFC 6901 pointer and returns the
@@ -47,9 +92,23 @@ func setAtPointer(root any, pointer string, value any) (any, bool) {
 	}
 	tokens := strings.Split(pointer[1:], "/")
 	for i := range tokens {
+		if !validEscapes(tokens[i]) {
+			return root, false
+		}
 		tokens[i] = expr.UnescapeJSONPointer(tokens[i])
 	}
 	return setTokens(root, tokens, value)
+}
+
+// validEscapes reports whether every '~' in a reference token starts one
+// of the two escapes RFC 6901 section 3 defines, '~0' and '~1'.
+func validEscapes(token string) bool {
+	for i := 0; i < len(token); i++ {
+		if token[i] == '~' && (i+1 == len(token) || (token[i+1] != '0' && token[i+1] != '1')) {
+			return false
+		}
+	}
+	return true
 }
 
 func setTokens(node any, tokens []string, value any) (any, bool) {
@@ -72,6 +131,11 @@ func setTokens(node any, tokens []string, value any) (any, bool) {
 		n[token] = newChild
 		return n, true
 	case []any:
+		// '-' names the element after the last one (RFC 6901 section 4);
+		// setting it appends, as JSON Patch 'add' does.
+		if token == "-" && last {
+			return append(n, value), true
+		}
 		idx, err := strconv.Atoi(token)
 		// RFC 6901 array indices are canonical decimals: reject a leading
 		// '+' or leading zeros (Atoi accepts both) so "/items/01" does not

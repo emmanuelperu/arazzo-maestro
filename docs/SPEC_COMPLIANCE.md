@@ -43,7 +43,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `arazzo` version 1.0.x / 1.1.x | ✅ | ✅ | n/a | n/a | ✅ | Picks the embedded official 1.0 or 1.1 schema (#112), see [1.1 schema overrides](#embedded-11-schema-overrides) |
 | `$self` (1.1) | ❌ | 😶 accepted | ❌ | ❌ | 😶 | Accepted structurally since #47; no base-URI / identity-based reference resolution |
 | `info` | ✅ | ✅ | 🟡 | n/a | 🟡 | `description` and `version` parsed but never rendered |
-| `sourceDescriptions` | ✅ | ✅ | 🟡 | 🟡 | 🟡 | Rendered as the loaded source names in the page header, and each step shows the method and path resolved from its local OpenAPI source (#154); the descriptions themselves are not rendered; `type: arazzo` sources accepted but never resolved; `type: asyncapi` sources have their local file checked, their content is not parsed; HTTPS URLs fetched only with the opt-in `--allow-remote` ([#106](https://github.com/emmanuelperu/arazzo-maestro/issues/106)), plain HTTP always rejected; generated tests read one base URL per `openapi` source when a workflow calls several ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128)) |
+| `sourceDescriptions` | ✅ | ✅ | 🟡 | 🟡 | 🟡 | `name` uniqueness linted (the schema's `uniqueItems` only compares whole entries); rendered as the loaded source names in the page header, and each step shows the method and path resolved from its local OpenAPI source (#154); the descriptions themselves are not rendered; `type: arazzo` sources accepted but never resolved; `type: asyncapi` sources have their local file checked, their content is not parsed; HTTPS URLs fetched only with the opt-in `--allow-remote` ([#106](https://github.com/emmanuelperu/arazzo-maestro/issues/106)), plain HTTP always rejected; generated tests read one base URL per `openapi` source when a workflow calls several ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128)) |
 | `components` + Reusable Objects | ✅ | ✅ refs checked | ✅ inlined | ✅ inlined | 🟡 | `parameters`/`successActions`/`failureActions` parsed, `$components.*` references inlined at parse time (`value` override honoured), dangling/malformed/kind-mismatched refs linted, unresolved entries surfaced instead of blank (#52); reusable `inputs` schemas still schema-only (not covered by the closed [#57](https://github.com/emmanuelperu/arazzo-maestro/issues/57)) |
 | `x-` extensions | 😶 | ✅ | ❌ | ❌ | 🟡 | Accepted, never surfaced |
 
@@ -54,11 +54,11 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `workflowId` | ✅ | ✅ uniqueness | ✅ | ✅ | ✅ | SHOULD-pattern not enforced (spec allows) |
 | `summary` / `description` | ✅ | ✅ | ✅ | ✅ | ✅ | CommonMark rendered as plain text |
 | `inputs` (JSON Schema 2020-12) | 🟡 | ✅ schema | ✅ | ✅ | 🟡 | `required` carried through (render marker + generator doc-comment) and nested object properties flattened to dotted names for declaration (#57); arrays/items, enums and `$ref` remain schema-only |
-| `dependsOn` | ✅ | ✅ targets | ✅ Start block | n/a | ✅ | Each entry checked as a local workflowId or $sourceDescriptions form; rendered with links to local workflows (#50) |
+| `dependsOn` | ✅ | ✅ targets + cycles | ✅ Start block | n/a | ✅ | Each entry checked as a local workflowId or $sourceDescriptions form (a source declared with a type other than `arazzo` is rejected); cycles between local workflows reported; rendered with links to local workflows (#50) |
 | `steps` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `successActions` / `failureActions` (workflow-level) | ✅ | ✅ once at workflow level | ✅ badged per step | n/a | ✅ | Merged into every step at parse time with the per-step override-by-name rule; inherited copies badged `workflow` (#50) |
 | `parameters` (workflow-level) | ✅ | ✅ once at workflow level | ✅ badged per step | ✅ | ✅ | Merged into every step at parse time (override by name+in); workflow-wide params now reach every generated request (#50) |
-| `outputs` | ✅ | ✅ refs | ✅ | n/a | 🟡 | Selector Object form coerced to string |
+| `outputs` | ✅ | ✅ refs | 🟡 | n/a | 🟡 | 1.1 Selector Object parsed (`context`, `selector`, `type`) and its `context` linted; not rendered |
 
 ## Step object and request body
 
@@ -73,13 +73,13 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `action` (1.1, `send` / `receive`) | ✅ | ✅ enum + applicability | ✅ step tag | 🟡 explicit skip | 🟡 | Warned when the step does not target an `asyncapi` source; generators emit a named not-supported comment and no request (Hurl and k6 scripts speak HTTP only) |
 | `correlationId` (1.1) | ✅ | ✅ | ✅ | ❌ | 🟡 | Warned unless `action: receive`, per the spec; `$steps` references checked |
 | `timeout` (1.1) | ✅ | ✅ schema | ✅ `N ms` | ❌ | 🟡 | Not translated to a Hurl or k6 timeout |
-| Step `dependsOn` (1.1) | ✅ | ✅ refs checked | ✅ | n/a | ✅ | Current-workflow `stepId`, `$workflows.<id>.steps.<id>` and `$sourceDescriptions.<name>.<id>.steps.<id>` forms; generated scripts run steps in document order |
+| Step `dependsOn` (1.1) | ✅ | ✅ refs + cycles | ✅ | n/a | ✅ | Current-workflow `stepId`, `$workflows.<id>.steps.<id>` and `$sourceDescriptions.<name>.<id>.steps.<id>` forms (`arazzo` sources only); a `$workflows` form naming the current workflow is warned (the spec names such steps by `stepId`); cycles across this document's steps reported; generated scripts run steps in document order |
 | `parameters` | ✅ | ✅ schema | ✅ | ✅ | 🟡 | All five `in` locations emitted (cookie as `[Cookies]`/`cookies:`, querystring appended to the URL); Reusable entries inlined at parse time (#52); `in` conditional rule unvalidated |
 | `requestBody.contentType` / `payload` | ✅ | ✅ | ✅ | ✅ | ✅ | Whole-string and embedded `{$expr}` substitution; an omitted `contentType` defers to the operation's declared type, and a real `Content-Type` header reaches the request (#66) |
-| `requestBody.replacements` | ✅ | 😶 schema-only | ✅ shown | ✅ applied | ✅ | JSON-pointer target applied to the payload before expression substitution; unresolved targets flagged (#55) |
+| `requestBody.replacements` | ✅ | ✅ `$steps` refs in values | ✅ shown | ✅ applied | 🟡 | JSON-pointer target applied to the payload before expression substitution; unresolved targets flagged (#55); 1.1 `targetSelectorType` parsed but every target is still applied as a JSON pointer |
 | `successCriteria` | ✅ | ✅ | ✅ | ✅ | ✅ | `context` and `type` carried through, incl. the Expression Type Object in the 1.1 nested form and the 1.0 schema's flat form (`version` next to `type`, rejected by the 1.1 schema, which has no criterion-level `version`); rendered as badges, named in generator comments, `context` references linted (#51) |
-| `onSuccess` / `onFailure` | ✅ | ✅ targets + criteria | ✅ | 🟡 | 🟡 | Mutual exclusivity stepId/workflowId only schema-checked; generators poll a step on a `retry` targeting itself (Hurl `[Options] retry`, k6 loop; retry `criteria` honoured in k6, approximated in Hurl) (#132); `goto`/`end` and retries on another step are not generated |
-| `outputs` | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| `onSuccess` / `onFailure` | ✅ | ✅ targets + criteria | ✅ | 🟡 | 🟡 | Mutual exclusivity stepId/workflowId linted for every type (the schemas enforce it for `goto` only); 1.1 action `parameters` parsed and their `$steps` references linted, never generated; generators poll a step on a `retry` targeting itself (Hurl `[Options] retry`, k6 loop; retry `criteria` honoured in k6, approximated in Hurl) (#132); `goto`/`end` and retries on another step are not generated |
+| `outputs` | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 1.1 Selector Object parsed (`context`, `selector`, `type`) and its `context` linted; neither rendered nor generated |
 
 ## Criteria and actions
 
@@ -103,7 +103,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 | Embedded `{$expr}` in strings | n/a | ✅ | ✅ (declared `$inputs`/`$steps` only) | 🟡 |
 | `$response.header/...`, `$request.*` (captures) | n/a | ✅ | 🟡 explicit `unsupported` marker | 🟡 |
 | `$url`, `$method`, `$request.*`, `$message.*`, `$outputs.*`, `$workflows.*`, `$components.*`, `$self` (inline) | ❌ | 🟡 highlighted if `$`-prefixed | ✅ named `unsupported` comment by the request | ✅ #56 |
-| Names containing dots (legal per ABNF `identifier`) | ❌ | ✅ | 🟡 k6 translates, Hurl flags (no dotted var) | 🟡 Hurl limitation, noted in the generated header ([#49](https://github.com/emmanuelperu/arazzo-maestro/issues/49), closed) |
+| Names containing dots (legal per ABNF `identifier`) | ✅ `$steps` refs split on `.outputs.` | ✅ | 🟡 k6 translates, Hurl flags (no dotted var) | 🟡 Hurl limitation, noted in the generated header ([#49](https://github.com/emmanuelperu/arazzo-maestro/issues/49), closed) |
 | Expression grammar validation | ❌ | n/a | n/a | ❌ no ABNF validation pass exists |
 
 AsyncAPI steps are parsed, linted for form and rendered (see

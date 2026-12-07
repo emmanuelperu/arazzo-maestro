@@ -786,6 +786,7 @@ func TestGenerateEmitsCapturesNamespacedByStep(t *testing.T) {
 				{Name: "first", Expression: "$response.body#/items/0/id"},
 				{Name: "code", Expression: "$statusCode"},
 				{Name: "weird", Expression: "$unknown.thing"},
+				{Name: "sel", Context: "$response.body", Selector: "$.a", SelectorType: "jsonpath"},
 			},
 		}},
 	}
@@ -793,6 +794,7 @@ func TestGenerateEmitsCapturesNamespacedByStep(t *testing.T) {
 	assertContains(t, out, `const list_first = listRes.json("items.0.id");`)
 	assertContains(t, out, "const list_code = listRes.status;")
 	assertContains(t, out, "const list_weird = null; // unsupported: $unknown.thing")
+	assertContains(t, out, "const list_sel = null; // unsupported: $response.body $.a")
 }
 
 func TestGenerateChainsStepCaptureToLaterReference(t *testing.T) {

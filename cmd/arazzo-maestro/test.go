@@ -245,21 +245,24 @@ func generatePerfFiles(opts *testGenPerfOptions, remote oasresolver.RemoteOption
 	return files, nil
 }
 
+var thresholdMetricRe = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_]*(?:\{[^}]*\})?)\s*=(.*)$`)
+
 // parseThresholds turns the repeatable --threshold flag into a k6
 // thresholds map. Each entry is 'metric=expression'; a bare 'expression'
-// (no '=') defaults the metric to http_req_duration. Multiple entries
-// for the same metric accumulate.
+// defaults the metric to http_req_duration. Multiple entries for the
+// same metric accumulate. The '=' only separates a metric when the left
+// side is a metric name, so 'p(95)<=500' stays a bare expression.
 func parseThresholds(raw []string) (map[string][]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
 	out := make(map[string][]string)
 	for _, t := range raw {
-		metric, expr := "http_req_duration", t
-		if i := strings.Index(t, "="); i >= 0 {
-			metric, expr = strings.TrimSpace(t[:i]), strings.TrimSpace(t[i+1:])
+		metric, expr := "http_req_duration", strings.TrimSpace(t)
+		if m := thresholdMetricRe.FindStringSubmatch(t); m != nil && !strings.HasPrefix(m[2], "=") {
+			metric, expr = m[1], strings.TrimSpace(m[2])
 		}
-		if metric == "" || expr == "" {
+		if expr == "" || strings.HasPrefix(expr, "=") {
 			return nil, fmt.Errorf("invalid --threshold %q (expected 'metric=expression')", t)
 		}
 		out[metric] = append(out[metric], expr)

@@ -32,17 +32,19 @@ const (
 // "<subject> <op> <literal>", the subset both test generators assert on.
 type Condition struct {
 	Subject    Subject
-	Pointer    string // JSON-pointer body after "#/" for SubjectBody, "" for the whole body
+	Pointer    string // JSON-pointer body after "#/" for SubjectBody, set when HasPointer
+	HasPointer bool   // false for the whole body; "#/" alone points at the "" key (RFC 6901)
 	HeaderName string // for SubjectHeader
 	Op         string // ==, !=, <, <=, >, >=
 	Kind       LiteralKind
 	Value      string // unquoted string, number text, "true"/"false", or "null"
 }
 
+const maxConditionLen = 4096
+
 var (
-	conditionRe = regexp.MustCompile(`^(\$[^\s<>=!]+)\s*(==|!=|<=|>=|<|>)\s*(.+)$`)
-	numberRe    = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
-	headerRe    = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+	numberRe = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+	headerRe = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 )
 
 // ParseCondition recognises a simple condition comparing $statusCode,
@@ -52,18 +54,51 @@ var (
 // Anything else (&&, ||, !, grouping, an expression on the right, a
 // literal on the left) returns ok=false so callers keep it a comment.
 func ParseCondition(cond string) (Condition, bool) {
-	m := conditionRe.FindStringSubmatch(strings.TrimSpace(cond))
-	if m == nil {
+	s := strings.TrimSpace(cond)
+	// shortcut: each operator position re-parses the rest, so cap the
+	// length to keep hostile input linear; raise it if a real condition hits it.
+	if len(s) > maxConditionLen {
 		return Condition{}, false
 	}
-	c := Condition{Op: m[2]}
-	if !parseSubject(m[1], &c) || !parseLiteral(strings.TrimSpace(m[3]), &c) {
-		return Condition{}, false
+	// A JSON pointer or header name may itself hold operator characters,
+	// so every operator position is tried, left to right, until both
+	// sides parse. The subject never spans whitespace.
+	for i := 1; i < len(s); i++ {
+		subject := strings.TrimSpace(s[:i])
+		if strings.ContainsAny(subject, " \t\r\n") {
+			break
+		}
+		op := operatorAt(s, i)
+		if op == "" {
+			continue
+		}
+		c := Condition{Op: op}
+		if parseSubject(subject, &c) && parseLiteral(strings.TrimSpace(s[i+len(op):]), &c) && validOperands(c) {
+			return c, true
+		}
 	}
+	return Condition{}, false
+}
+
+func operatorAt(s string, i int) string {
+	for _, op := range []string{"==", "!=", "<=", ">=", "<", ">"} {
+		if strings.HasPrefix(s[i:], op) {
+			return op
+		}
+	}
+	return ""
+}
+
+// validOperands rejects comparisons that cannot hold: a status code
+// against a non-number, and ordering against a boolean or null.
+func validOperands(c Condition) bool {
 	if c.Subject == SubjectStatus && c.Kind != LiteralNumber {
-		return Condition{}, false
+		return false
 	}
-	return c, true
+	if c.Op != "==" && c.Op != "!=" {
+		return c.Kind == LiteralNumber || c.Kind == LiteralString
+	}
+	return true
 }
 
 // ParseConjunction recognises one simple condition or several joined by
@@ -119,7 +154,7 @@ func parseSubject(s string, c *Condition) bool {
 	case e.Kind == KindStatusCode:
 		c.Subject = SubjectStatus
 	case e.Kind == KindResponseBody:
-		c.Subject, c.Pointer = SubjectBody, e.Pointer
+		c.Subject, c.Pointer, c.HasPointer = SubjectBody, e.Pointer, e.HasPointer
 	case strings.HasPrefix(s, "$response.header."):
 		name := strings.TrimPrefix(s, "$response.header.")
 		if !headerRe.MatchString(name) {

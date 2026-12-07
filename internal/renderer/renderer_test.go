@@ -228,6 +228,33 @@ func TestRenderWorkflowShowsRetryLoopWhenStepIDOmitted(t *testing.T) {
 	}
 }
 
+func TestRenderWorkflowNoRetryLoopForRetryElsewhere(t *testing.T) {
+	// A retry that first runs another workflow or step is not a
+	// self-retry: no loop curve, the action list still shows the target.
+	w := model.Workflow{
+		WorkflowID: "wf",
+		Steps: []model.Step{
+			{StepID: "login", OperationID: "login"},
+			{StepID: "pay", OperationID: "payOrder", OnFailure: []model.FailureAction{
+				{Name: "refresh", Type: "retry", WorkflowID: "refresh-auth"},
+				{Name: "relogin", Type: "retry", StepID: "login"},
+			}},
+		},
+	}
+	html, err := RenderWorkflow(w, loadTheme(t, "light"), LayoutPortrait, nil)
+	if err != nil {
+		t.Fatalf("RenderWorkflow: %v", err)
+	}
+	if strings.Contains(html, `class="step-loop"`) {
+		t.Error("retry targeting another workflow or step must not draw a self-retry loop")
+	}
+	for _, want := range []string{`href="refresh-auth.html"`, `href="#step-login"`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("output missing %q", want)
+		}
+	}
+}
+
 func TestRenderWorkflowShowsRetryAction(t *testing.T) {
 	// The enriched payment-refused-path workflow declares an onFailure
 	// retry action on the pay-refused step, the renderer must surface

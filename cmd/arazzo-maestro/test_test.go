@@ -272,6 +272,39 @@ func TestGenPerfBareThresholdDefaultsMetric(t *testing.T) {
 	}
 }
 
+func TestParseThresholds(t *testing.T) {
+	cases := []struct {
+		in   string
+		want map[string][]string
+	}{
+		{"p(95)<500", map[string][]string{"http_req_duration": {"p(95)<500"}}},
+		{"p(95)<=500", map[string][]string{"http_req_duration": {"p(95)<=500"}}},
+		{"avg>=100", map[string][]string{"http_req_duration": {"avg>=100"}}},
+		{"med!=5", map[string][]string{"http_req_duration": {"med!=5"}}},
+		{"avg==5", map[string][]string{"http_req_duration": {"avg==5"}}},
+		{"http_req_failed=rate<0.01", map[string][]string{"http_req_failed": {"rate<0.01"}}},
+		{" checks = rate>=0.99 ", map[string][]string{"checks": {"rate>=0.99"}}},
+		{"http_req_duration{status:200}=p(99)<=300", map[string][]string{"http_req_duration{status:200}": {"p(99)<=300"}}},
+		{"http_req_duration{url:/a?b=c}=max<1000", map[string][]string{"http_req_duration{url:/a?b=c}": {"max<1000"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.in, func(t *testing.T) {
+			got, err := parseThresholds([]string{tc.in})
+			if err != nil {
+				t.Fatalf("parseThresholds: %v", err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+	for _, bad := range []string{"=oops", "checks=", "  ", "==5"} {
+		if _, err := parseThresholds([]string{bad}); err == nil {
+			t.Errorf("parseThresholds(%q): expected an error", bad)
+		}
+	}
+}
+
 func TestGenPerfHelpAdvertisesLoadFlags(t *testing.T) {
 	stdout, _, err := runCmd(t, "test", "gen", "perf", "--help")
 	if err != nil {
