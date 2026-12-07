@@ -56,6 +56,19 @@ func TestOperationPathTarget(t *testing.T) {
 			ref:    "{$sourceDescriptions.petstore.url}#/paths/~1a~0b/post",
 			method: "POST", path: "/a~b", ok: true,
 		},
+		{
+			name:   "percent-encoded braces",
+			ref:    "{$sourceDescriptions.petstore.url}#/paths/~1users~1%7Bid%7D/get",
+			method: "GET", path: "/users/{id}", ok: true,
+		},
+		{
+			name:   "percent-encoded tilde escape",
+			ref:    "{$sourceDescriptions.petstore.url}#/paths/~1a%7E0b/post",
+			method: "POST", path: "/a~b", ok: true,
+		},
+		{name: "invalid percent escape", ref: "{$sourceDescriptions.petstore.url}#/paths/~1users~1%zz/get"},
+		{name: "uppercase method key", ref: "{$sourceDescriptions.petstore.url}#/paths/~1pet/GET"},
+		{name: "mixed-case method key", ref: "{$sourceDescriptions.petstore.url}#/paths/~1pet/Get"},
 		{name: "pointer outside /paths", ref: "{$sourceDescriptions.petstore.url}#/components/schemas/Pet"},
 		{name: "pointer to a path item", ref: "{$sourceDescriptions.petstore.url}#/paths/~1pet"},
 		{name: "pointer past the operation", ref: "{$sourceDescriptions.petstore.url}#/paths/~1pet/get/responses"},
@@ -70,6 +83,31 @@ func TestOperationPathTarget(t *testing.T) {
 			}
 			if method != tc.method || path != tc.path {
 				t.Errorf("got (%q, %q), want (%q, %q)", method, path, tc.method, tc.path)
+			}
+		})
+	}
+}
+
+func TestChannelPathTarget(t *testing.T) {
+	cases := []struct {
+		name, ref, channel string
+		ok                 bool
+	}{
+		{name: "plain", ref: "{$sourceDescriptions.events.url}#/channels/orderPlaced", channel: "orderPlaced", ok: true},
+		{name: "tilde escape", ref: "{$sourceDescriptions.events.url}#/channels/a~1b", channel: "a/b", ok: true},
+		{name: "percent-encoded braces", ref: "{$sourceDescriptions.events.url}#/channels/user%7Bid%7D", channel: "user{id}", ok: true},
+		{name: "invalid percent escape", ref: "{$sourceDescriptions.events.url}#/channels/a%zz"},
+		{name: "nested pointer", ref: "{$sourceDescriptions.events.url}#/channels/a/messages"},
+		{name: "not a channel", ref: "{$sourceDescriptions.events.url}#/operations/send"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			source, channel, ok := ChannelPathTarget(tc.ref)
+			if ok != tc.ok {
+				t.Fatalf("ok = %v, want %v", ok, tc.ok)
+			}
+			if ok && (source != "events" || channel != tc.channel) {
+				t.Errorf("got (%q, %q), want (%q, %q)", source, channel, "events", tc.channel)
 			}
 		})
 	}
@@ -99,6 +137,7 @@ func TestResolveOperationPointerUnknownPathOrMethod(t *testing.T) {
 		"unknown method":     "/paths/~1users/patch",
 		"not an op pointer":  "/components/schemas/User",
 		"uppercased pointer": "/PATHS/~1users/get",
+		"uppercased method":  "/paths/~1users/GET",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := src.ResolveOperationPointer(pointer); err == nil {

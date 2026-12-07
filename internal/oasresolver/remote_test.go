@@ -91,6 +91,35 @@ func TestLoadAllHTTPSAllowed(t *testing.T) {
 	}
 }
 
+func TestLoadAllHTTPSResolvesRelativeServers(t *testing.T) {
+	srv := newSpecServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, serverEdgeSpec)
+	})
+	opts := trustedRemote(srv)
+	host := strings.TrimPrefix(srv.URL, "https://")
+	r := loadOne(t, "https://user:secret@"+host+"/specs/api.yaml?rev=2", opts)
+	if r.Err != nil {
+		t.Fatalf("unexpected error: %v", r.Err)
+	}
+	cases := []struct{ opID, want string }{
+		{"relative", srv.URL + "/api/v1"},
+		{"relativeDir", srv.URL + "/specs/v2"},
+		{"root", srv.URL},
+		{"vars", "https://staging.example.com:8443/staging/v1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.opID, func(t *testing.T) {
+			op, err := r.Source.Resolve(tc.opID)
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			if op.BaseURL != tc.want {
+				t.Errorf("BaseURL = %q, want %q (no userinfo, no document query)", op.BaseURL, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadAllHTTPRejectedEvenWhenAllowed(t *testing.T) {
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { requests.Add(1) }))

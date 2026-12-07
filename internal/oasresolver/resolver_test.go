@@ -162,6 +162,71 @@ paths:
 	}
 }
 
+const serverEdgeSpec = `
+openapi: "3.1.0"
+info: { title: Servers, version: "1.0.0" }
+paths:
+  /vars:
+    get:
+      operationId: vars
+      servers:
+        - url: https://{env}.example.com:{port}/{env}/v1/
+          variables:
+            env: { default: staging, enum: [staging, prod] }
+            port: { default: "8443" }
+      responses: { "200": { description: ok } }
+  /undeclared:
+    get:
+      operationId: undeclared
+      servers:
+        - url: https://{region}.example.com
+      responses: { "200": { description: ok } }
+  /relative:
+    get:
+      operationId: relative
+      servers:
+        - url: /api/v1/
+      responses: { "200": { description: ok } }
+  /relative-dir:
+    get:
+      operationId: relativeDir
+      servers:
+        - url: v2
+      responses: { "200": { description: ok } }
+  /root:
+    get:
+      operationId: root
+      servers:
+        - url: /
+      responses: { "200": { description: ok } }
+`
+
+func TestServerURLEdgeCases(t *testing.T) {
+	src, err := Load(writeSpec(t, serverEdgeSpec))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cases := []struct{ opID, want string }{
+		{"vars", "https://staging.example.com:8443/staging/v1"},
+		{"undeclared", "https://{region}.example.com"},
+		// A local file has no host to resolve a relative URL against.
+		{"relative", "/api/v1"},
+		{"relativeDir", "v2"},
+		{"root", "/"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.opID, func(t *testing.T) {
+			op, err := src.Resolve(tc.opID)
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			if op.BaseURL != tc.want {
+				t.Errorf("BaseURL = %q, want %q", op.BaseURL, tc.want)
+			}
+		})
+	}
+}
+
 func TestServerURLEmptyWhenNoServersDeclared(t *testing.T) {
 	const spec = `
 openapi: "3.1.0"

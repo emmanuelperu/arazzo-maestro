@@ -9,6 +9,7 @@ package oasresolver
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -96,12 +97,13 @@ func Load(path string) (*Source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("oasresolver: read %s: %w", path, err)
 	}
-	return parse(raw, path)
+	return parse(raw, path, nil)
 }
 
 // parse builds a Source from raw OpenAPI bytes; origin names the file or
-// URL in error messages.
-func parse(raw []byte, origin string) (*Source, error) {
+// URL in error messages. docURL is the URL a remote document was fetched
+// from, nil for a local file.
+func parse(raw []byte, origin string, docURL *url.URL) (*Source, error) {
 	doc, err := libopenapi.NewDocument(raw)
 	if err != nil {
 		return nil, fmt.Errorf("oasresolver: parse %s: %w", origin, err)
@@ -111,7 +113,7 @@ func parse(raw []byte, origin string) (*Source, error) {
 		return nil, fmt.Errorf("oasresolver: build model from %s: %w", origin, err)
 	}
 	s := &Source{doc: &model.Model}
-	s.indexOperations()
+	s.indexOperations(docURL)
 	return s, nil
 }
 
@@ -257,10 +259,10 @@ func (s *Source) OperationIDs() map[string]bool {
 	return out
 }
 
-func (s *Source) indexOperations() {
+func (s *Source) indexOperations(docURL *url.URL) {
 	s.byOpID = make(map[string]Operation)
 	s.byPathMethod = make(map[string]Operation)
-	docBase := firstServerURL(s.doc.Servers)
+	docBase := firstServerURL(s.doc.Servers, docURL)
 
 	if s.doc.Paths == nil || s.doc.Paths.PathItems == nil {
 		return
@@ -271,7 +273,7 @@ func (s *Source) indexOperations() {
 		if item == nil {
 			continue
 		}
-		pathBase := firstServerURL(item.Servers)
+		pathBase := firstServerURL(item.Servers, docURL)
 		if pathBase == "" {
 			pathBase = docBase
 		}
@@ -279,7 +281,7 @@ func (s *Source) indexOperations() {
 			if mo.op == nil {
 				continue
 			}
-			opBase := firstServerURL(mo.op.Servers)
+			opBase := firstServerURL(mo.op.Servers, docURL)
 			if opBase == "" {
 				opBase = pathBase
 			}
@@ -324,9 +326,32 @@ func methodOps(item *v3.PathItem) []methodOp {
 	}
 }
 
-func firstServerURL(servers []*v3.Server) string {
+// firstServerURL returns the first server's URL with its variables set to
+// their defaults and no trailing slash (generators append the operation
+// path, which starts with one). A relative URL is resolved against docURL
+// when the document was fetched remotely; for a local file it is kept as
+// is, there being no host to resolve it against.
+func firstServerURL(servers []*v3.Server, docURL *url.URL) string {
 	if len(servers) == 0 || servers[0] == nil {
 		return ""
 	}
-	return servers[0].URL
+	raw := servers[0].URL
+	if servers[0].Variables != nil {
+		for v := servers[0].Variables.First(); v != nil; v = v.Next() {
+			if v.Value() != nil {
+				raw = strings.ReplaceAll(raw, "{"+v.Key()+"}", v.Value().Default)
+			}
+		}
+	}
+	if docURL != nil {
+		if ref, err := url.Parse(raw); err == nil && !ref.IsAbs() {
+			base := *docURL
+			base.User = nil
+			raw = base.ResolveReference(ref).String()
+		}
+	}
+	if trimmed := strings.TrimRight(raw, "/"); trimmed != "" {
+		return trimmed
+	}
+	return raw
 }

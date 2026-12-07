@@ -8,6 +8,7 @@ package oasresolver
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	v3 "github.com/pb33f/libopenapi/datamodel/high/v3"
@@ -69,6 +70,10 @@ func ChannelPathTarget(ref string) (sourceName, channel string, ok bool) {
 	if !ok {
 		return "", "", false
 	}
+	pointer, err := url.PathUnescape(pointer)
+	if err != nil {
+		return "", "", false
+	}
 	name, found := strings.CutPrefix(pointer, "/channels/")
 	if !found || name == "" || strings.Contains(name, "/") {
 		return "", "", false
@@ -78,12 +83,16 @@ func ChannelPathTarget(ref string) (sourceName, channel string, ok bool) {
 
 // OperationPointerTarget decodes a '/paths/<escaped-path>/<method>' JSON
 // Pointer into the method (uppercased) and the unescaped path template.
+// The pointer comes from a URI fragment, so it is percent-decoded first
+// (RFC 6901 section 6), and the method key must be lowercase as the
+// OpenAPI Path Item Object declares it.
 func OperationPointerTarget(pointer string) (method, path string, ok bool) {
-	if !strings.HasPrefix(pointer, "/") {
+	pointer, err := url.PathUnescape(pointer)
+	if err != nil || !strings.HasPrefix(pointer, "/") {
 		return "", "", false
 	}
 	segs := strings.Split(pointer[1:], "/")
-	if len(segs) != 3 || segs[0] != "paths" {
+	if len(segs) != 3 || segs[0] != "paths" || segs[2] != strings.ToLower(segs[2]) {
 		return "", "", false
 	}
 	method = strings.ToUpper(segs[2])

@@ -52,7 +52,7 @@ func loadRemote(u *url.URL, remote RemoteOptions) (*Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parse(raw, u.Redacted())
+	return parse(raw, u.Redacted(), u)
 }
 
 // ResolveURL turns a local Arazzo source url into an absolute path.
