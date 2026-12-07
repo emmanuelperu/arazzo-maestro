@@ -1,2 +1,8 @@
-# The documentation site is not part of the CLI image.
+# Only the Go module (go.mod, go.sum, cmd/, internal/) is needed to build.
+.git/
+bin/
+dist/
+docs/
 website/
+examples/
+mocking/

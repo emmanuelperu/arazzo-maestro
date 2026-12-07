@@ -35,25 +35,6 @@ linters:
         - (*bytes.Buffer).WriteString
         - (*strings.Builder).WriteString
 
-    gosec:
-      excludes:
-        # G304: variable file path is the entire point of our CLI tool
-        # (the user passes the file to lint/view).
-        - G304
-        # G306: 0644 is the right mode for a generated HTML output.
-        - G306
-        # G204: `test run e2e` shells out to `hurl` (constant program
-        # name); only flags plus generated/temp .hurl paths and the
-        # user-supplied --base-url / --variable values form the args,
-        # all under the CLI's control. Same rationale as G304.
-        - G204
-        # G203: every call to `template.HTML(...)` / `template.CSS(...)`
-        # in internal/renderer/renderer.go is preceded by an explicit
-        # `html.EscapeString(...)` on the user-controlled portion, or
-        # wraps a hardcoded string (FontStack). Manual review > gosec
-        # here.
-        - G203
-
     # No locale set, the linter only flags real typos, not regional
     # variants (the codebase is a mix of British and American English).
     misspell: {}
@@ -77,6 +58,25 @@ linters:
         linters:
           - gosec
           - errcheck
+      # G304: reading the file the user passes is the point of the CLI.
+      - path: internal/(linter/linter|oasresolver/resolver|parser/parser|theme/theme)\.go
+        linters: [gosec]
+        text: G304
+      # G306: 0644 is the right mode for generated HTML and test files.
+      - path: (cmd/arazzo-maestro/(main|test)|internal/renderer/renderer)\.go
+        linters: [gosec]
+        text: G306
+      # G204: `test run e2e` runs the constant program `hurl`; only flags,
+      # generated .hurl paths and user-supplied --base-url / --variable
+      # values form the args.
+      - path: cmd/arazzo-maestro/test\.go
+        linters: [gosec]
+        text: G204
+      # G203: every template.HTML / template.CSS conversion escapes its
+      # user-controlled part with html.EscapeString or wraps a constant.
+      - path: internal/renderer/renderer\.go
+        linters: [gosec]
+        text: G203
 
 # Gofmt moved from linters to formatters in v2.
 formatters:
@@ -84,6 +84,6 @@ formatters:
     - gofmt
 
 issues:
-  # Don't gate the first PR on legacy noise; opt-in stricter later.
+  # 0 lifts the default caps, so every issue is reported.
   max-issues-per-linter: 0
   max-same-issues: 0

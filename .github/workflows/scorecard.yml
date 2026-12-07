@@ -22,8 +22,8 @@ on:
   push:
     branches: [main]
 
-# Least privilege at the workflow level.
-permissions: read-all
+# No permission at the workflow level; the job grants what it needs.
+permissions: {}
 
 jobs:
   analysis:

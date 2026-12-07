@@ -44,7 +44,7 @@ rewrite() {
     my ($v, $go, $deps, $h) = @ENV{qw(version go_minor deps_word headline)};
     (my $hh = $h) =~ s/&/&amp;/g; $hh =~ s/</&lt;/g; $hh =~ s/>/&gt;/g;
     my $banner = length $h ? "v$v is out: " . ucfirst($hh) . "." : "v$v is out.";
-    s{v\d+\.\d+\.\d+}{v$v}g;
+    s{(releases/tag/|Get |Download |arazzo-maestro |latest )v\d+\.\d+\.\d+}{$1v$v}g;
     s{_\d+\.\d+\.\d+_}{_${v}_}g;
     s{(VERSION=|arazzo-maestro:)\d+\.\d+\.\d+}{$1$v}g;
     s{("softwareVersion":\s*")\d+\.\d+\.\d+"}{$1$v"}g;
@@ -56,9 +56,10 @@ rewrite() {
 }
 
 status=0
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
 for f in docs/index.html README.md docs/RECIPES.md AGENTS.md; do
   if [ "$check" = 1 ]; then
-    tmp=$(mktemp)
     cp "$f" "$tmp"
     rewrite "$tmp"
     if ! diff -u "$f" "$tmp" > /dev/null; then
@@ -66,7 +67,6 @@ for f in docs/index.html README.md docs/RECIPES.md AGENTS.md; do
       diff -u "$f" "$tmp" | grep -E '^[-+][^-+]' || true
       status=1
     fi
-    rm -f "$tmp"
   else
     rewrite "$f"
   fi

@@ -2,8 +2,7 @@
 
 Boots a local [Microcks](https://microcks.io) instance and imports the
 OpenAPI contracts from [`examples/`](../examples), so the generated e2e
-(Hurl) and perf (k6) tests run against real HTTP mocks instead of the
-in-memory demo mock (`go run ./scripts/hurl-demo`, shop only).
+(Hurl) and perf (k6) tests run against real HTTP mocks.
 
 ```bash
 ./mocking/start-mock-server.sh   # up + import + dispatchers, prints ready-to-copy commands

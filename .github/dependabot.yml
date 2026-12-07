@@ -1,4 +1,4 @@
-# Keep Go modules and GitHub Actions in lock-step with upstream
+# Keep Go modules, GitHub Actions, npm and Docker base images in lock-step with upstream
 # releases. Dependabot opens a PR whenever an update is available; CI
 # (.github/workflows/ci.yml) gates the merge.
 #
@@ -57,3 +57,15 @@ updates:
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+      include: scope

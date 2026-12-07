@@ -6,8 +6,8 @@ BIN := bin/arazzo-maestro
 ARAZZO_FILES := $(wildcard examples/*.arazzo.yaml)
 
 # Version stamped into the binary. Override with `make build VERSION=0.1.0`
-# (or `docker build --build-arg VERSION=…` for the image). When goreleaser
-# takes over in OpenSSF Phase 2, it will set this from the git tag.
+# (or `docker build --build-arg VERSION=…` for the image). Release builds
+# get it from the git tag through goreleaser.
 VERSION  ?= 0.0.1
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 
@@ -45,7 +45,7 @@ lint: $(BIN) ## Lint every examples/*.arazzo.yaml.
 
 dist: $(BIN) ## Render every examples/*.arazzo.yaml in every built-in + user theme under dist/<workflow>/<theme>/.
 	@rm -rf dist
-	@themes=$$($(BIN) view --list-themes | awk '{print $$1}'); \
+	@set -e; themes=$$($(BIN) view --list-themes | awk '{print $$1}'); \
 	for f in $(ARAZZO_FILES); do \
 		name=$$(basename $$f .arazzo.yaml); \
 		echo "→ $$f → dist/$$name/{$$(echo $$themes | tr ' ' ',')}/"; \
@@ -56,14 +56,14 @@ dist: $(BIN) ## Render every examples/*.arazzo.yaml in every built-in + user the
 
 hurl: $(BIN) ## Generate Hurl e2e tests for every examples/*.arazzo.yaml under examples/generated/e2e/hurl/.
 	@rm -rf examples/generated/e2e
-	@for f in $(ARAZZO_FILES); do \
+	@set -e; for f in $(ARAZZO_FILES); do \
 		echo "→ $$f"; \
 		$(BIN) test gen e2e $$f -o examples/generated; \
 	done
 
 perf: $(BIN) ## Generate k6 perf tests for every examples/*.arazzo.yaml under examples/generated/perf/k6/.
 	@rm -rf examples/generated/perf
-	@for f in $(ARAZZO_FILES); do \
+	@set -e; for f in $(ARAZZO_FILES); do \
 		echo "→ $$f"; \
 		$(BIN) test gen perf $$f -o examples/generated; \
 	done
