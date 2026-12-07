@@ -88,8 +88,8 @@
     .bar nav .pill:hover { color: var(--bg); background: var(--text); }
 
     /* hero */
-    .hero { position: relative; padding: 4.5rem 0 1rem; text-align: center; content-visibility: auto; contain-intrinsic-size: auto 60rem; }
-    /* the glow fades out before the edges of its box: content-visibility clips paint to the hero */
+    .hero { position: relative; padding: 4.5rem 1rem 1rem; text-align: center; }
+    /* the glow fades out before the edges of its box */
     .hero::before { content: ""; position: absolute; inset: 0 0 auto; height: 36rem; z-index: -1;
       background: radial-gradient(30rem 16rem at 30% 50%, rgba(167, 139, 250, 0.28), transparent 70%),
                   radial-gradient(30rem 14rem at 70% 42%, rgba(45, 212, 191, 0.22), transparent 70%),
@@ -114,20 +114,17 @@
     .flow { padding: 1.5rem; }
     .flow-scroll { overflow-x: auto; }
     .flow svg { display: block; width: 100%; min-width: 760px; height: auto; font-family: var(--mono); }
-    .flow .rail { fill: none; stroke: var(--line); stroke-width: 3; }
+    .flow .rail { fill: none; }
     .flow .rail.soon { stroke-dasharray: 6 8; }
-    .flow .node.soon { stroke-dasharray: 6 6; fill: none; }
     .flow .pulse { fill: none; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 22; }
-    .flow .node { fill: var(--bg-2); stroke: var(--line); stroke-width: 1.5; }
-    .flow .core { fill: var(--bg); stroke-width: 2.5; }
     /* the wide diagram is drawn at 1000 units and shown at 0.88 to 0.98 scale, so its text is set
        a little above 14 px; the tall one is drawn at 260 units and never shown below 1:1 */
-    .flow .t { fill: var(--text); font-size: 18px; font-weight: 700; }
-    .flow .s { fill: var(--muted); font-size: 16px; }
+    .flow .t { font-size: 18px; font-weight: 700; }
+    .flow .s { font-size: 16px; }
     .flow .tall { display: none; }
     .flow .tall .t { font-size: 17px; }
     .flow .tall .s { font-size: 14px; }
-    .flow figcaption { margin-top: 1rem; color: var(--muted); font-size: 0.95rem; text-align: center; }
+    .flow figcaption { font-size: 0.95rem; text-align: center; }
 
     /* pillars: what the tool is made of, no figures here (the real ones live in the spec sheet) */
     .pillars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 5rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -248,7 +245,6 @@
     /* closing */
     .closing { padding: 4rem 1.5rem 3rem; text-align: center; }
     .closing h2 { margin: 0 auto; max-width: 18ch; }
-    .closing p { color: #e2e8f5; font-size: 1.15rem; }
 
     /* install tabs (CSS radio group, same pattern as the before / after switch) */
     .tabs { margin-top: 2.5rem; }
@@ -286,9 +282,7 @@
     .demo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; margin: 2.5rem 0 0; align-items: start; }
     .pane { margin: 0; padding: 1.25rem 1.4rem; border-radius: 16px; background: var(--bg-term); border: 1px solid var(--line); font: 0.875rem/1.7 var(--mono); }
     .pane-tab { margin: -0.3rem 0 0.8rem; color: var(--muted); font: 700 0.875rem var(--mono); }
-    .pane pre { margin: 0; font: inherit; }
-    .editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-    .console pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .pane pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
     .ln { display: inline-block; width: 3ch; color: var(--muted); }
     .typo { display: inline-flex; column-gap: 0.6ch; vertical-align: bottom; }
     .typo > span { white-space: pre; }
@@ -435,7 +429,7 @@
     }
     @media (max-width: 960px) {
       /* below this width the wide diagram would scale its text under 14 px: swap it for the tall one */
-      .flow { margin-left: 1rem; margin-right: 1rem; padding: 0.75rem; }
+      .flow { padding: 0.75rem; }
       .flow-scroll { display: none; }
       .flow .tall { display: block; width: 100%; max-width: 340px; min-width: 0; margin: 0 auto; }
     }
@@ -458,10 +452,9 @@
       .pillars div:nth-child(3) { border-left: 0; }
       .pillars div:nth-child(n+3) { border-top: 1px solid var(--line); }
       .vs-panel { grid-template-columns: minmax(0, 1fr); }
-      .band, .tab-panel, .recipes, .sheet, .demo { grid-template-columns: minmax(0, 1fr); }
+      .tab-panel, .sheet { grid-template-columns: minmax(0, 1fr); }
       .rules { grid-template-columns: minmax(0, 1fr); }
       .pane { padding: 1rem; }
-      .editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
       .pods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .iso-stage { height: 320px; }
       .plate.p1 { --i: -0.75; } .plate.p3 { --i: 0.75; }
@@ -471,7 +464,6 @@
       .foot > div:first-child { grid-column: 1 / -1; }
       .hero { padding-top: 2.5rem; }
       section { padding-top: 5rem; }
-      .flow { padding: 0.75rem; }
     }
   </style>
   <style>
@@ -483,9 +475,7 @@
     .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
     html { scrollbar-color: var(--line) var(--bg); accent-color: var(--teal); }
     ::selection { background: var(--yellow); color: #10162b; }
-    .hero, .closing { content-visibility: visible; }
-    /* .hero sits on the .wrap element and its padding shorthand dropped the side gutters */
-    .hero.wrap { padding-left: 1rem; padding-right: 1rem; }
+    .closing { content-visibility: visible; }
     .pillars b { text-wrap: balance; }
     .flow, .closing { position: relative; border: 0; border-radius: 4px; color: var(--ink);
       background-color: var(--linen);
@@ -525,7 +515,6 @@
     .flow figcaption { margin-top: 1.25rem; color: var(--ink-2); }
     .flow figcaption b { color: var(--ink); }
     /* the closing banner reads ink on linen */
-    .closing p { color: var(--ink-2); }
     .closing .btn-alt { color: var(--ink); border-color: var(--ink); }
     .closing .btn-alt:hover { border-color: var(--t-violet); color: var(--t-violet); }
     /* the logo is stitched in the four yarns */
@@ -704,7 +693,7 @@
         <div class="faces">
         <div class="face front">
         <div class="flow-scroll" tabindex="0" role="region" aria-label="How arazzo-maestro works, scrollable diagram">
-          <svg class="wide" viewBox="0 0 1000 430" role="img" aria-labelledby="flow-title flow-desc">
+          <svg viewBox="0 0 1000 430" role="img" aria-labelledby="flow-title flow-desc">
             <title id="flow-title">How arazzo-maestro works</title>
             <desc id="flow-desc">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI steps are linted and rendered; resolving the AsyncAPI document and testing message steps are coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML or Mermaid pages, Hurl end-to-end tests, and k6 load tests.</desc>
             <!-- rails -->
@@ -864,7 +853,7 @@ outputs:
         <h2 id="demo-lint-title">Three renames. Three stale references. One run.</h2>
         <p class="intro">A step, an output and a retry target were renamed in <code>shop.arazzo.yaml</code>. The YAML is still valid and the OpenAPI contract has not changed, so a schema check sees nothing. <code>lint</code> follows every expression and names the three places that still use the old names, each by its YAML path.</p>
         <figure class="demo" aria-label="A lint session on shop.arazzo.yaml after three renames">
-          <div class="pane editor" role="img" aria-label="shop.arazzo.yaml, the three lines that still use the old names. Line 66 references $steps.list-catalog, a step renamed catalog. Line 120 references $steps.pay.outputs.transactionId, an output renamed txId. Line 185 retries stepId pay-refused, a step renamed retry-payment. Each line is then corrected to the new name.">
+          <div class="pane" role="img" aria-label="shop.arazzo.yaml, the three lines that still use the old names. Line 66 references $steps.list-catalog, a step renamed catalog. Line 120 references $steps.pay.outputs.transactionId, an output renamed txId. Line 185 retries stepId pay-refused, a step renamed retry-payment. Each line is then corrected to the new name.">
             <p class="pane-tab">shop.arazzo.yaml</p>
             <pre><span class="ln">66</span>            value: $steps.<span class="typo"><span class="bad">list-catalog</span><span class="good">catalog</span></span>.outputs.firstProductId
 <span class="ln">…</span>
