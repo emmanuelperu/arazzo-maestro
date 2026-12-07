@@ -11,6 +11,8 @@ export default defineConfig({
       description: 'Guides for arazzo-maestro: lint, render and test Arazzo workflows from one Go binary.',
       // Social previews reuse the landing page's 1200x630 card.
       head: [
+        { tag: 'link', attrs: { rel: 'sitemap', type: 'application/xml', href: '/sitemap.xml' } },
+        { tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: '/llms.txt', title: 'LLM-friendly documentation' } },
         { tag: 'meta', attrs: { property: 'og:image', content: 'https://arazzo-maestro.dev/og-image.png' } },
         { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
         { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
