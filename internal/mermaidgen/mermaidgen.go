@@ -18,10 +18,13 @@
 //	onSuccess goto <workflow>   -> solid edge to a subroutine node
 //	onSuccess end               -> solid edge to [End]
 //	onFailure goto / end        -> dotted "on failure" edge
-//	onFailure retry             -> dotted self-loop "retry xN"
+//	onFailure retry             -> dotted self-loop "retry xN", or a
+//	                              dotted edge to the step or workflow
+//	                              run before the retry
 //
-// An explicit onSuccess action replaces the implicit "continue to the
-// next step", matching the Arazzo control-flow semantics. Step criteria
+// An unconditional onSuccess action replaces the implicit "continue to
+// the next step", matching the Arazzo control-flow semantics; actions
+// that all carry criteria keep it, since none may match. Step criteria
 // are not put on edge labels, the labels stay fixed safe strings.
 package mermaidgen
 
@@ -34,7 +37,7 @@ import (
 )
 
 // Reserved node ids for the workflow terminals. Step nodes are "s0",
-// "s1", ... and external-workflow nodes are "wf_<sanitized id>", neither
+// "s1", ... and external-workflow nodes are "wf0", "wf1", ..., neither
 // of which can collide with these.
 const (
 	startNode = "wfStart"
@@ -47,7 +50,7 @@ const (
 func Generate(wf model.Workflow) string {
 	f := &flowchart{
 		nodeOf: make(map[string]string, len(wf.Steps)),
-		ext:    make(map[string]struct{}),
+		ext:    make(map[string]string),
 	}
 	for i, step := range wf.Steps {
 		f.nodeOf[step.StepID] = fmt.Sprintf("s%d", i)
@@ -63,8 +66,8 @@ func Generate(wf model.Workflow) string {
 // across the build steps.
 type flowchart struct {
 	b      strings.Builder
-	nodeOf map[string]string   // stepId -> node id
-	ext    map[string]struct{} // already-declared external-workflow node ids
+	nodeOf map[string]string // stepId -> node id
+	ext    map[string]string // workflowId -> declared external node id
 }
 
 func (f *flowchart) line(s string) {
@@ -74,7 +77,7 @@ func (f *flowchart) line(s string) {
 func (f *flowchart) declareNodes(steps []model.Step) {
 	f.line("  " + startNode + "([Start])")
 	for i, step := range steps {
-		label := fmt.Sprintf("%02d %s", i+1, step.StepID)
+		label := fmt.Sprintf("%02d %s", i+1, escape(step.StepID))
 		var target string
 		switch {
 		case step.OperationID != "":
@@ -100,9 +103,9 @@ func (f *flowchart) declareNodes(steps []model.Step) {
 			target = strings.TrimSpace(step.Action + " " + target)
 		}
 		if target != "" {
-			label += "<br/>" + target
+			label += "<br/>" + escape(target)
 		}
-		f.line(fmt.Sprintf("  s%d[%q]", i, escape(label)))
+		f.line(fmt.Sprintf(`  s%d["%s"]`, i, label))
 	}
 	f.line("  " + endNode + "([End])")
 }
@@ -124,13 +127,14 @@ func (f *flowchart) edges(steps []model.Step) {
 		// edge instead of turning the step into a dead end. Inherited
 		// workflow-level actions draw their edge on every step but do not
 		// replace the implicit continue: suppressing it on all steps at
-		// once would disconnect the whole chain.
+		// once would disconnect the whole chain. Conditional actions keep
+		// it too: when no criteria match, the step continues.
 		hasOwnAction := false
 		for _, a := range step.OnSuccess {
 			if a.Reference != "" {
 				continue
 			}
-			if !a.Inherited {
+			if !a.Inherited && len(a.Criteria) == 0 {
 				hasOwnAction = true
 			}
 			if dst := f.target(a.Type, a.StepID, a.WorkflowID); dst != "" {
@@ -149,7 +153,7 @@ func (f *flowchart) edges(steps []model.Step) {
 				continue
 			}
 			if a.Type == "retry" {
-				f.dotted(src, retryLabel(a), f.retryTarget(src, step.StepID, a.StepID))
+				f.dotted(src, retryLabel(a), f.retryTarget(src, step.StepID, a))
 				continue
 			}
 			f.dotted(src, "on failure", f.target(a.Type, a.StepID, a.WorkflowID))
@@ -181,26 +185,29 @@ func (f *flowchart) target(typ, stepID, workflowID string) string {
 	}
 }
 
-// retryTarget resolves a retry action. An omitted or self-referential
-// stepId (per the Arazzo spec) retries the current step.
-func (f *flowchart) retryTarget(currentNode, currentStepID, targetStepID string) string {
-	if targetStepID == "" || targetStepID == currentStepID {
+// retryTarget resolves a retry action: an omitted or self-referential
+// stepId retries the current step, a workflowId or another stepId runs
+// that target first, and an unknown stepId draws no edge.
+func (f *flowchart) retryTarget(currentNode, currentStepID string, a model.FailureAction) string {
+	switch {
+	case a.WorkflowID != "":
+		return f.declareExternal(a.WorkflowID)
+	case a.StepID == "" || a.StepID == currentStepID:
 		return currentNode
+	default:
+		return f.nodeOf[a.StepID]
 	}
-	if n, ok := f.nodeOf[targetStepID]; ok {
-		return n
-	}
-	return currentNode
 }
 
 // declareExternal emits a subroutine node for a goto to another workflow
 // the first time it is seen and returns its node id.
 func (f *flowchart) declareExternal(workflowID string) string {
-	id := "wf_" + sanitizeID(workflowID)
-	if _, done := f.ext[id]; !done {
-		f.line(fmt.Sprintf("  %s[[%q]]", id, escape(workflowID)))
-		f.ext[id] = struct{}{}
+	if id, done := f.ext[workflowID]; done {
+		return id
 	}
+	id := fmt.Sprintf("wf%d", len(f.ext))
+	f.line(fmt.Sprintf(`  %s[["%s"]]`, id, escape(workflowID)))
+	f.ext[workflowID] = id
 	return id
 }
 
@@ -215,7 +222,7 @@ func (f *flowchart) dotted(src, label, dst string) {
 	if dst == "" {
 		return
 	}
-	f.line(fmt.Sprintf("  %s -. %q .-> %s", src, escape(label), dst))
+	f.line(fmt.Sprintf(`  %s -. "%s" .-> %s`, src, escape(label), dst))
 }
 
 func retryLabel(a model.FailureAction) string {
@@ -230,27 +237,23 @@ func retryLabel(a model.FailureAction) string {
 	return label
 }
 
-// escape neutralises the one character that would break a double-quoted
-// Mermaid label, using the numeric entity code Mermaid decodes, and
-// flattens newlines. The intentional <br/> line break is left intact.
-func escape(s string) string {
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.ReplaceAll(s, `"`, "#34;")
-	return s
-}
+// labelEscaper turns every character that is Mermaid or HTML syntax
+// into a Mermaid entity code (decimal, decoded by Mermaid itself), so a
+// label renders as literal text. Escaping "#" is safe because Replacer
+// never rescans its own output.
+var labelEscaper = strings.NewReplacer(
+	"#", "#35;",
+	`"`, "#34;",
+	"&", "#38;",
+	"<", "#60;",
+	">", "#62;",
+	"`", "#96;",
+	"\r\n", " ",
+	"\n", " ",
+	"\r", " ",
+	"\t", " ",
+)
 
-// sanitizeID turns an arbitrary workflow id into a Mermaid-safe node id
-// suffix ([A-Za-z0-9_] only).
-func sanitizeID(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	return b.String()
+func escape(s string) string {
+	return labelEscaper.Replace(s)
 }

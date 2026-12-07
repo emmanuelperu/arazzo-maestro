@@ -8,7 +8,7 @@
 // Success criteria: 3 of 3 checked
 //
 // Inputs: override each with `-e <name>=<value>`.
-//   - correlationId (string)
+//   - correlationId (string, required)
 //   - productId (integer)
 
 import http from 'k6/http';

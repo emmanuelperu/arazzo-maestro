@@ -190,3 +190,26 @@ func TestGenerateJSONPathEdgeKeys(t *testing.T) {
 	assertContains(t, out, "# unsupported capture (not translated): nl:")
 	assertContains(t, out, "# unsupported capture (not translated): tpl:")
 }
+
+func TestGenerateWarnsWhenBranchingIsNotFollowed(t *testing.T) {
+	const warning = "# warning: goto/end actions are not followed; every step runs in document order\n"
+	cases := []struct {
+		name string
+		step model.Step
+		want bool
+	}{
+		{"linear", model.Step{StepID: "a", OperationID: "getItem"}, false},
+		{"failure end and retry only", model.Step{StepID: "a", OperationID: "getItem", OnFailure: []model.FailureAction{{Type: "end"}, {Type: "retry"}}}, false},
+		{"success end", model.Step{StepID: "a", OperationID: "getItem", OnSuccess: []model.SuccessAction{{Type: "end"}}}, true},
+		{"success goto workflow", model.Step{StepID: "a", OperationID: "getItem", OnSuccess: []model.SuccessAction{{Type: "goto", WorkflowID: "other"}}}, true},
+		{"failure goto", model.Step{StepID: "a", OperationID: "getItem", OnFailure: []model.FailureAction{{Type: "goto", StepID: "a"}}}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{c.step}})
+			if got := strings.Contains(out, warning); got != c.want {
+				t.Errorf("warning present = %v, want %v\n%s", got, c.want, out)
+			}
+		})
+	}
+}

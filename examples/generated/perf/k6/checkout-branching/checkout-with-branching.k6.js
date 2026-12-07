@@ -7,6 +7,8 @@
 //
 // Success criteria: 4 of 4 checked
 //
+// warning: goto/end actions are not followed; every step runs in document order
+//
 // Inputs: override each with `-e <name>=<value>`.
 //   - orderId (string)
 //   - acceptLanguage (string)
@@ -16,7 +18,7 @@ import { check } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://shop.example.com/api/v1";
 
-const orderId = __ENV["orderId"] ?? "order-001";
+const orderId = __ENV["orderId"] ?? "ord-1";
 const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively

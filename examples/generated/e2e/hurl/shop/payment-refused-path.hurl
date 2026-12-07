@@ -18,7 +18,7 @@ Content-Type: application/json
 # requestBody content-type: application/json
 ```
 {
-  "productId": "prod-002",
+  "productId": "p-002",
   "quantity": 1
 }
 ```

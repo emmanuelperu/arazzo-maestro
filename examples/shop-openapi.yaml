@@ -4,8 +4,9 @@ info:
   title: Shop API
   description: |
     Minimal OpenAPI contract referenced by `shop.arazzo.yaml` (Arazzo). Defines
-    the three operations used by the workflows: listing the catalog,
-    adding a product to a cart, and processing a payment.
+    the four operations used by the workflows: listing the catalog,
+    fetching one product, adding a product to a cart, and processing a
+    payment.
 
     Kept intentionally lean, schemas are skeletal because the goal is
     to demonstrate the Arazzo ↔ OpenAPI relationship, not to be a
@@ -151,7 +152,7 @@ paths:
                 productId:
                   type: string
                   description: Identifier of the product to add.
-                  example: prod-001
+                  example: p-001
                 quantity:
                   type: integer
                   description: Quantity to add (≥1).
@@ -197,7 +198,7 @@ paths:
           required: true
           schema:
             type: string
-            example: order-001
+            example: ord-1
           examples:
             success:
               value: ord-1
@@ -280,8 +281,6 @@ components:
           value: p-001
         not_found:
           value: p-999
-        server_error:
-          value: error
 
   schemas:
     Product:

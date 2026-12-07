@@ -16,7 +16,7 @@ import { check, sleep } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://shop.example.com/api/v1";
 
-const orderId = __ENV["orderId"] ?? "order-001";
+const orderId = __ENV["orderId"] ?? "ord-1";
 const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively
@@ -34,7 +34,7 @@ export default function () {
   // Add a product to the cart
   // requestBody content-type: application/json
   const add_to_cartBody = {
-    "productId": "prod-002",
+    "productId": "p-002",
     "quantity": 1
   };
   const add_to_cartRes = http.request('POST', `${BASE_URL}/cart/items`, JSON.stringify(add_to_cartBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });

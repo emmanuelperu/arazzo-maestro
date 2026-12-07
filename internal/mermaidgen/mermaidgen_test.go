@@ -94,10 +94,10 @@ func TestGenerateGotoOtherWorkflowDeclaresSubroutine(t *testing.T) {
 	}
 	out := Generate(wf)
 
-	if !strings.Contains(out, `wf_confirm_order[["confirm-order"]]`) {
+	if !strings.Contains(out, `wf0[["confirm-order"]]`) {
 		t.Errorf("missing external workflow subroutine node\n---\n%s", out)
 	}
-	if !strings.Contains(out, "s0 --> wf_confirm_order") {
+	if !strings.Contains(out, "s0 --> wf0") {
 		t.Errorf("missing solid success edge to external workflow\n---\n%s", out)
 	}
 }
@@ -214,5 +214,91 @@ func TestGenerateBrokenGotoIsADeadEnd(t *testing.T) {
 	out := Generate(wf)
 	if strings.Contains(out, "s0 --> s1") {
 		t.Errorf("broken goto must not fall back to the implicit continue edge:\n%s", out)
+	}
+}
+
+func TestGenerateRetryTargets(t *testing.T) {
+	wf := model.Workflow{
+		WorkflowID: "wf",
+		Steps: []model.Step{
+			{StepID: "a", OnFailure: []model.FailureAction{{Type: "retry", WorkflowID: "refresh-auth"}}},
+			{StepID: "b", OnFailure: []model.FailureAction{{Type: "retry", StepID: "a", RetryLimit: 3, RetryLimitSet: true}}},
+			{StepID: "c", OnFailure: []model.FailureAction{{Type: "retry", StepID: "ghost"}}},
+		},
+	}
+	out := Generate(wf)
+	for _, want := range []string{
+		`wf0[["refresh-auth"]]`,
+		`s0 -. "retry x1" .-> wf0`,
+		`s1 -. "retry x3" .-> s0`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\n---\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{`s0 -. "retry x1" .-> s0`, `s2 -. "retry x1" .->`} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("unexpected retry edge %q\n---\n%s", unwanted, out)
+		}
+	}
+}
+
+func TestGenerateConditionalSuccessKeepsImplicitEdge(t *testing.T) {
+	cond := []model.SuccessCriterion{{Condition: "$statusCode == 202"}}
+	wf := model.Workflow{
+		Steps: []model.Step{
+			{StepID: "a", OnSuccess: []model.SuccessAction{{Type: "goto", StepID: "c", Criteria: cond}}},
+			{StepID: "b", OnSuccess: []model.SuccessAction{{Type: "goto", StepID: "a", Criteria: cond}, {Type: "end"}}},
+			{StepID: "c"},
+		},
+	}
+	out := Generate(wf)
+	for _, want := range []string{"s0 --> s2", "s0 --> s1", "s1 --> s0", "s1 --> wfEnd"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\n---\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "s1 --> s2") {
+		t.Errorf("an unconditional onSuccess must still replace the implicit edge\n---\n%s", out)
+	}
+}
+
+func TestGenerateEscapesHostileLabels(t *testing.T) {
+	wf := model.Workflow{
+		Steps: []model.Step{
+			{StepID: "x<img src=y>&amp;", OperationID: "op\\path\t#34;\r\nnext`md`",
+				OnSuccess: []model.SuccessAction{{Type: "goto", WorkflowID: `<b>"wf"</b>`}}},
+		},
+	}
+	out := Generate(wf)
+	for _, want := range []string{
+		`s0["01 x#60;img src=y#62;#38;amp;<br/>op\path #35;34; next#96;md#96;"]`,
+		`wf0[["#60;b#62;#34;wf#34;#60;/b#62;"]]`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\n---\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "<img") || strings.Contains(out, "<b>") {
+		t.Errorf("raw HTML leaked into a label\n---\n%s", out)
+	}
+}
+
+func TestGenerateDistinctWorkflowsGetDistinctNodes(t *testing.T) {
+	wf := model.Workflow{
+		Steps: []model.Step{
+			{StepID: "a", OnSuccess: []model.SuccessAction{{Type: "goto", WorkflowID: "foo-bar"}}},
+			{StepID: "b", OnSuccess: []model.SuccessAction{{Type: "goto", WorkflowID: "foo_bar"}}},
+			{StepID: "c", OnSuccess: []model.SuccessAction{{Type: "goto", WorkflowID: "foo-bar"}}},
+		},
+	}
+	out := Generate(wf)
+	for _, want := range []string{`wf0[["foo-bar"]]`, `wf1[["foo_bar"]]`, "s0 --> wf0", "s1 --> wf1", "s2 --> wf0"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\n---\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "[[") != 2 {
+		t.Errorf("each external workflow must be declared once\n---\n%s", out)
 	}
 }

@@ -39,7 +39,7 @@ paths:
           required: true
           schema:
             type: string
-            example: order-001
+            example: ord-1
           # Named examples drive mock servers (Microcks): a request example
           # and the response example with the SAME name form one mockable
           # exchange.
@@ -107,7 +107,7 @@ paths:
           required: true
           schema:
             type: string
-            example: order-001
+            example: ord-1
           examples:
             success:
               value: ord-1
@@ -144,7 +144,7 @@ paths:
           required: true
           schema:
             type: string
-            example: order-001
+            example: ord-1
           examples:
             success:
               value: ord-1

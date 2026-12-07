@@ -2,7 +2,7 @@ arazzo: "1.1.0"
 
 info:
   title: Shop workflows
-  summary: Business workflows orchestrating openapi-contract-blank operations
+  summary: Business workflows orchestrating Shop API operations
   description: |
     Describes end-to-end customer journeys (browse, add-to-cart, pay) on top of
     the OpenAPI contract. Each step references an `operationId` from
@@ -30,10 +30,10 @@ workflows:
       properties:
         productId:
           type: string
-          default: prod-001
+          default: p-001
         orderId:
           type: string
-          default: order-001
+          default: ord-1
         acceptLanguage:
           type: string
           default: fr-FR
@@ -132,7 +132,7 @@ workflows:
       properties:
         orderId:
           type: string
-          default: order-001
+          default: ord-1
         acceptLanguage:
           type: string
           default: fr-FR
@@ -149,7 +149,7 @@ workflows:
         requestBody:
           contentType: application/json
           payload:
-            productId: prod-002
+            productId: p-002
             quantity: 1
         successCriteria:
           - condition: $statusCode == 201

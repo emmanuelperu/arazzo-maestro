@@ -173,6 +173,9 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst) {
 		}
 		b.WriteString("\n")
 	}
+	if hasBranching(wf.Steps) {
+		b.WriteString("//\n// warning: goto/end actions are not followed; every step runs in document order\n")
+	}
 	if len(wf.Inputs) > 0 {
 		b.WriteString("//\n// Inputs: override each with `-e <name>=<value>`.\n")
 		for _, in := range wf.Inputs {
@@ -1254,4 +1257,20 @@ func jsonMarshal(v any, prefix, indent string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(buf.String(), "\n"), nil
+}
+
+func hasBranching(steps []model.Step) bool {
+	for _, s := range steps {
+		for _, a := range s.OnSuccess {
+			if a.Type == "goto" || a.Type == "end" {
+				return true
+			}
+		}
+		for _, a := range s.OnFailure {
+			if a.Type == "goto" {
+				return true
+			}
+		}
+	}
+	return false
 }

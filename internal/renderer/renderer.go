@@ -260,13 +260,10 @@ func buildTemplate() (*template.Template, error) {
 		// opposed to the $sourceDescriptions.<name>.<workflowId> form.
 		"isLocalWorkflowRef": func(id string) bool { return !strings.HasPrefix(id, "$") },
 		// stepRetrySelfAction returns the first onFailure retry action
-		// targeting the step itself (an omitted stepId retries the
-		// current step per the Arazzo spec), or nil.
+		// targeting the step itself, or nil.
 		"stepRetrySelfAction": func(step model.Step) *model.FailureAction {
-			for i, a := range step.OnFailure {
-				if a.Type == "retry" && (a.StepID == "" || a.StepID == step.StepID) {
-					return &step.OnFailure[i]
-				}
+			if a, _, ok := step.SelfRetry(); ok {
+				return &a
 			}
 			return nil
 		},

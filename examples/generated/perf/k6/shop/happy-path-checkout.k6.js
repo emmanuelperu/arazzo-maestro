@@ -17,8 +17,8 @@ import { check } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || "https://shop.example.com/api/v1";
 
-const productId = __ENV["productId"] ?? "prod-001";
-const orderId = __ENV["orderId"] ?? "order-001";
+const productId = __ENV["productId"] ?? "p-001";
+const orderId = __ENV["orderId"] ?? "ord-1";
 const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
 // Success-criteria helpers: Arazzo compares strings case-insensitively

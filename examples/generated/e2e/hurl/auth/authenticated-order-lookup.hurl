@@ -7,8 +7,8 @@
 # Success criteria: 3 of 3 checked
 #
 # Inputs (pass via `hurl --variable name=value`):
-#   - username (string)
-#   - password (string)
+#   - username (string, required)
+#   - password (string, required)
 
 # Step: login
 # Exchange the credentials for a bearer token.
