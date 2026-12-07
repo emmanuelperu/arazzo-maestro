@@ -134,16 +134,16 @@ func ResolveStepOperation(step model.Step, sources map[string]*Source) (Operatio
 	switch {
 	case step.OperationID != "":
 		srcName, opID := splitOperationRef(step.OperationID, sources)
-		src, exists := sources[srcName]
-		if srcName == "" || !exists {
+		src := sources[srcName]
+		if srcName == "" || src == nil {
 			return Operation{}, false
 		}
 		op, err := src.Resolve(opID)
 		return op, err == nil
 	case step.OperationPath != "":
 		srcName, pointer, valid := SplitOperationPath(step.OperationPath)
-		src, exists := sources[srcName]
-		if !valid || !exists {
+		src := sources[srcName]
+		if !valid || src == nil {
 			return Operation{}, false
 		}
 		op, err := src.ResolveOperationPointer(pointer)
@@ -176,8 +176,7 @@ func StepSource(step model.Step, sources map[string]*Source) (string, bool) {
 	case step.OperationPath != "":
 		name, _, _ = SplitOperationPath(step.OperationPath)
 	}
-	_, ok := sources[name]
-	return name, ok && name != ""
+	return name, name != "" && sources[name] != nil
 }
 
 // SourceBase is a source the workflow sends HTTP requests to, with its
@@ -269,6 +268,9 @@ func (s *Source) indexOperations() {
 	for entry := s.doc.Paths.PathItems.First(); entry != nil; entry = entry.Next() {
 		path := entry.Key()
 		item := entry.Value()
+		if item == nil {
+			continue
+		}
 		pathBase := firstServerURL(item.Servers)
 		if pathBase == "" {
 			pathBase = docBase
@@ -323,7 +325,7 @@ func methodOps(item *v3.PathItem) []methodOp {
 }
 
 func firstServerURL(servers []*v3.Server) string {
-	if len(servers) == 0 {
+	if len(servers) == 0 || servers[0] == nil {
 		return ""
 	}
 	return servers[0].URL

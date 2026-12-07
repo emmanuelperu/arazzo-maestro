@@ -81,3 +81,14 @@ func TestStepSelfRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowFileNameRejectsEscapingIDs(t *testing.T) {
+	for _, id := range []string{"", "..", "../escaped", "a/b", `a\b`, "/abs"} {
+		if name, err := (Workflow{WorkflowID: id}).FileName(".html"); err == nil {
+			t.Errorf("FileName(%q) = %q, want an error", id, name)
+		}
+	}
+	if name, err := (Workflow{WorkflowID: "place-order_2"}).FileName(".hurl"); err != nil || name != "place-order_2.hurl" {
+		t.Errorf("FileName = %q, %v", name, err)
+	}
+}

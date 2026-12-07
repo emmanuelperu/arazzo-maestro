@@ -232,7 +232,11 @@ func generatePerfFiles(opts *testGenPerfOptions, remote oasresolver.RemoteOption
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate workflow %q: %w", wf.WorkflowID, err)
 		}
-		outPath := filepath.Join(outDir, wf.WorkflowID+".k6.js")
+		name, err := wf.FileName(".k6.js")
+		if err != nil {
+			return nil, err
+		}
+		outPath := filepath.Join(outDir, name)
 		if err := os.WriteFile(outPath, []byte(body), 0o644); err != nil {
 			return nil, fmt.Errorf("failed to write %s: %w", outPath, err)
 		}
@@ -554,7 +558,11 @@ func generateE2EFiles(spec e2eGenSpec, path string) ([]string, []hurlgen.BaseURL
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to generate workflow %q: %w", wf.WorkflowID, err)
 		}
-		outPath := filepath.Join(outDir, wf.WorkflowID+".hurl")
+		name, err := wf.FileName(".hurl")
+		if err != nil {
+			return nil, nil, err
+		}
+		outPath := filepath.Join(outDir, name)
 		if err := os.WriteFile(outPath, []byte(body), 0o644); err != nil {
 			return nil, nil, fmt.Errorf("failed to write %s: %w", outPath, err)
 		}
@@ -588,11 +596,19 @@ func selectWorkflows(doc *model.ArazzoDocument, workflowID string) ([]model.Work
 func arazzoBaseName(path string) string {
 	name := filepath.Base(path)
 	for _, ext := range []string{".arazzo.yaml", ".arazzo.yml"} {
-		if strings.HasSuffix(name, ext) {
-			return strings.TrimSuffix(name, ext)
+		if stem := strings.TrimSuffix(name, ext); stem != name && localDirName(stem) {
+			return stem
 		}
 	}
-	return strings.TrimSuffix(name, filepath.Ext(name))
+	stem := strings.TrimSuffix(name, filepath.Ext(name))
+	if !localDirName(stem) {
+		return name
+	}
+	return stem
+}
+
+func localDirName(name string) bool {
+	return strings.Trim(name, ".") != "" && filepath.IsLocal(name)
 }
 
 func loadArazzoSources(doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) (map[string]*oasresolver.Source, error) {

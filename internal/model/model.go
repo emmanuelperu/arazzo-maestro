@@ -3,7 +3,11 @@
 // validator is supposed to run upstream.
 package model
 
-import "strings"
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+)
 
 // InputProperty is a single property listed under a workflow's `inputs`
 // block. Nested object properties are flattened to dotted names
@@ -273,4 +277,15 @@ func InlineValues(s Step, effectiveBody any) []any {
 		values = append(values, effectiveBody)
 	}
 	return values
+}
+
+// FileName returns the workflowId followed by ext, or an error when the id
+// would name a file outside the output directory (path separators, dot-only,
+// empty or reserved names): workflowId is free text in both Arazzo schemas.
+func (w Workflow) FileName(ext string) (string, error) {
+	name := w.WorkflowID + ext
+	if strings.Trim(w.WorkflowID, ".") == "" || strings.ContainsAny(w.WorkflowID, `/\`) || !filepath.IsLocal(name) {
+		return "", fmt.Errorf("workflowId %q cannot be used as a file name", w.WorkflowID)
+	}
+	return name, nil
 }

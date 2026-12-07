@@ -402,3 +402,50 @@ func TestHurlBaseURLArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestOutputWritersRejectEscapingWorkflowID(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "in")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"shop.arazzo.yaml", "shop-openapi.yaml"} {
+		b, err := os.ReadFile(filepath.Join(examplesDir(t), f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = []byte(strings.Replace(string(b), "workflowId: happy-path-checkout", "workflowId: ../../escaped", 1))
+		if err := os.WriteFile(filepath.Join(dir, f), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := filepath.Join(dir, "shop.arazzo.yaml")
+	for _, args := range [][]string{
+		{"test", "gen", "e2e", src},
+		{"test", "gen", "perf", src},
+		{"view", src},
+		{"view", src, "--format", "mermaid"},
+	} {
+		out := filepath.Join(dir, "out", "nested")
+		_, _, err := runCmd(t, append(args, "-o", out)...)
+		if err == nil || !strings.Contains(err.Error(), "cannot be used as a file name") {
+			t.Errorf("%v: err = %v, want the file name refusal", args, err)
+		}
+		matches, _ := filepath.Glob(filepath.Join(dir, "*", "escaped*"))
+		matches2, _ := filepath.Glob(filepath.Join(dir, "escaped*"))
+		if len(matches)+len(matches2) > 0 {
+			t.Errorf("%v wrote outside -o: %v %v", args, matches, matches2)
+		}
+	}
+}
+
+func TestArazzoBaseNameStaysLocal(t *testing.T) {
+	for in, want := range map[string]string{
+		"a/shop.arazzo.yaml": "shop",
+		"...arazzo.yaml":     "...arazzo",
+		"..yaml":             "..yaml",
+	} {
+		if got := arazzoBaseName(in); got != want {
+			t.Errorf("arazzoBaseName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

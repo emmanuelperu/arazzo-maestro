@@ -4,10 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -25,6 +28,7 @@ var (
 	ErrTooLarge         = errors.New("remote source exceeds the size limit")
 	ErrTimeout          = errors.New("remote source fetch timed out")
 	ErrTooManyRedirects = errors.New("remote source exceeds the redirect limit")
+	ErrBlockedAddress   = errors.New("remote source resolves to a blocked address")
 )
 
 // RemoteOptions controls whether and how HTTPS sources are fetched.
@@ -34,7 +38,8 @@ type RemoteOptions struct {
 	MaxSize      int64
 	Timeout      time.Duration
 	MaxRedirects int
-	// Transport overrides the HTTP transport; nil uses http.DefaultTransport.
+	// Transport overrides the HTTP transport; nil uses a copy of
+	// http.DefaultTransport that refuses blockedIP addresses.
 	Transport http.RoundTripper
 }
 
@@ -67,6 +72,15 @@ func fetch(u *url.URL, opts RemoteOptions) ([]byte, error) {
 	if !opts.Allow {
 		return nil, fmt.Errorf("%w\n\turl: %s\n\thint: pass --allow-remote to fetch HTTPS sources, or use a local file", ErrRemoteDisabled, rawURL)
 	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = DefaultRemoteTimeout
+	}
+	if opts.MaxSize <= 0 {
+		opts.MaxSize = DefaultRemoteMaxSize
+	}
+	if opts.Transport == nil {
+		opts.Transport = guardedTransport()
+	}
 	client := &http.Client{
 		Transport: opts.Transport,
 		Timeout:   opts.Timeout,
@@ -91,7 +105,7 @@ func fetch(u *url.URL, opts RemoteOptions) ([]byte, error) {
 	if resp.ContentLength > opts.MaxSize {
 		return nil, tooLargeError(rawURL, opts)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, opts.MaxSize+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, min(opts.MaxSize, math.MaxInt64-1)+1))
 	if err != nil {
 		return nil, fetchError(rawURL, err, opts)
 	}
@@ -99,6 +113,31 @@ func fetch(u *url.URL, opts RemoteOptions) ([]byte, error) {
 		return nil, tooLargeError(rawURL, opts)
 	}
 	return raw, nil
+}
+
+// blockedIP reports addresses a source URL must never reach: link-local
+// (cloud metadata endpoints such as 169.254.169.254), the AWS IPv6 metadata
+// address, unspecified and multicast. Loopback and private networks stay
+// reachable because contracts are often served from internal hosts.
+func blockedIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() ||
+		ip.IsUnspecified() || ip == netip.MustParseAddr("fd00:ec2::254")
+}
+
+// guardedTransport checks the resolved address at dial time, so neither a
+// redirect nor a DNS answer can lead the fetch to a blocked address.
+func guardedTransport() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil || blockedIP(ap.Addr()) {
+			return fmt.Errorf("%w (%s)", ErrBlockedAddress, address)
+		}
+		return nil
+	}}
+	t.DialContext = dialer.DialContext
+	return t
 }
 
 func fetchError(rawURL string, err error, opts RemoteOptions) error {

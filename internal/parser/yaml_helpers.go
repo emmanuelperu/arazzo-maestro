@@ -96,3 +96,39 @@ func scalarToAny(n *yaml.Node) any {
 	}
 	return n.Value
 }
+
+// maxExpandedNodes bounds the nodes a document may expand to once aliases
+// are followed, which stops "billion laughs" alias bombs.
+const maxExpandedNodes = 1_000_000
+
+// checkAliases rejects alias cycles and alias bombs before the tree is
+// walked: yaml.v3 guards both when decoding into Go values, not when
+// decoding into a yaml.Node.
+func checkAliases(root *yaml.Node) error {
+	expanded := 0
+	active := map[*yaml.Node]bool{}
+	var walk func(n *yaml.Node) error
+	walk = func(n *yaml.Node) error {
+		if n == nil {
+			return nil
+		}
+		if active[n] {
+			return errf("invalid YAML: line %d: alias refers to the node that contains it", n.Line)
+		}
+		if expanded++; expanded > maxExpandedNodes {
+			return errf("invalid YAML: aliases expand to more than %d nodes", maxExpandedNodes)
+		}
+		active[n] = true
+		defer delete(active, n)
+		if n.Kind == yaml.AliasNode {
+			return walk(n.Alias)
+		}
+		for _, c := range n.Content {
+			if err := walk(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(root)
+}
