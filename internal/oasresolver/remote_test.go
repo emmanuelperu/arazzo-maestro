@@ -105,6 +105,7 @@ func TestLoadAllHTTPSResolvesRelativeServers(t *testing.T) {
 		{"relative", srv.URL + "/api/v1"},
 		{"relativeDir", srv.URL + "/specs/v2"},
 		{"root", srv.URL},
+		{"empty", ""},
 		{"vars", "https://staging.example.com:8443/staging/v1"},
 	}
 	for _, tc := range cases {

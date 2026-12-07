@@ -199,6 +199,12 @@ paths:
       servers:
         - url: /
       responses: { "200": { description: ok } }
+  /empty:
+    get:
+      operationId: empty
+      servers:
+        - url: ""
+      responses: { "200": { description: ok } }
 `
 
 func TestServerURLEdgeCases(t *testing.T) {

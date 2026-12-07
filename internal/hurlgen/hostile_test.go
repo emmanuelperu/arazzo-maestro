@@ -56,6 +56,13 @@ func generateHostile(t *testing.T, wf model.Workflow) string {
 	return out
 }
 
+func TestGenerateSelectorObjectOutputNamesItsSelector(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "a", OperationID: "getItem", Outputs: []model.OutputEntry{{Name: "x", Context: "$response.body", Selector: "$.a", SelectorType: "jsonpath"}}},
+	}})
+	assertContains(t, out, "# unsupported capture (not translated): x: $response.body $.a\n")
+}
+
 func TestGenerateUnsupportedCaptureIsAStandaloneComment(t *testing.T) {
 	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
 		{StepID: "a", OperationID: "getItem", Outputs: []model.OutputEntry{{Name: "loc", Expression: "$response.header.Location"}}},

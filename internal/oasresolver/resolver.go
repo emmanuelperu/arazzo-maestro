@@ -343,6 +343,9 @@ func firstServerURL(servers []*v3.Server, docURL *url.URL) string {
 			}
 		}
 	}
+	if raw == "" {
+		return ""
+	}
 	if docURL != nil {
 		if ref, err := url.Parse(raw); err == nil && !ref.IsAbs() {
 			base := *docURL

@@ -40,6 +40,8 @@ type Condition struct {
 	Value      string // unquoted string, number text, "true"/"false", or "null"
 }
 
+const maxConditionLen = 4096
+
 var (
 	numberRe = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 	headerRe = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
@@ -53,6 +55,11 @@ var (
 // literal on the left) returns ok=false so callers keep it a comment.
 func ParseCondition(cond string) (Condition, bool) {
 	s := strings.TrimSpace(cond)
+	// shortcut: each operator position re-parses the rest, so cap the
+	// length to keep hostile input linear; raise it if a real condition hits it.
+	if len(s) > maxConditionLen {
+		return Condition{}, false
+	}
 	// A JSON pointer or header name may itself hold operator characters,
 	// so every operator position is tried, left to right, until both
 	// sides parse. The subject never spans whitespace.

@@ -712,7 +712,11 @@ func writeUnchecked(b *strings.Builder, unchecked []string) {
 func writeCaptures(b *strings.Builder, resVar, stepID string, outs []model.OutputEntry, ids *identTable) {
 	for _, o := range outs {
 		name := ids.declare(stepOutputKey(stepID, o.Name), jsIdent(stepID)+"_"+jsIdent(o.Name))
-		fmt.Fprintf(b, "  const %s = %s;\n", name, translateCaptureExpr(resVar, o.Expression))
+		capture := translateCaptureExpr(resVar, o.Expression)
+		if o.Expression == "" {
+			capture = "null; // unsupported: " + commentText("  ", o.Source())
+		}
+		fmt.Fprintf(b, "  const %s = %s;\n", name, capture)
 	}
 }
 

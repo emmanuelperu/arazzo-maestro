@@ -217,6 +217,15 @@ type OutputEntry struct {
 	SelectorType string
 }
 
+// Source returns the output's expression, or its Selector Object as
+// "context selector" text.
+func (o OutputEntry) Source() string {
+	if o.Expression != "" || o.Context == "" {
+		return o.Expression
+	}
+	return strings.TrimSpace(o.Context + " " + o.Selector)
+}
+
 // Components holds the document's reusable objects (Components Object).
 // Reusable `inputs` schemas are accepted by the schema pass but not
 // modelled: workflow inputs only keep per-property type/default/required

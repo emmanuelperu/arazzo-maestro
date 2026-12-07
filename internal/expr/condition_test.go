@@ -1,6 +1,9 @@
 package expr
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseCondition(t *testing.T) {
 	tests := []struct {
@@ -52,6 +55,13 @@ func TestParseCondition(t *testing.T) {
 				t.Errorf("ParseCondition(%q) = %+v, %v; want %+v, %v", tt.in, got, ok, tt.want, tt.ok)
 			}
 		})
+	}
+}
+
+func TestParseConditionRejectsOversizedInput(t *testing.T) {
+	cond := "$response.body#/" + strings.Repeat("<1", maxConditionLen)
+	if _, ok := ParseCondition(cond); ok {
+		t.Fatal("oversized condition parsed")
 	}
 }
 

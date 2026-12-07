@@ -1024,7 +1024,7 @@ func (tr *translator) writeCaptures(b *strings.Builder, stepID string, outs []mo
 	for _, o := range outs {
 		c, ok := tr.captures[stepID][o.Name]
 		if !ok {
-			writeComment(b, "unsupported capture (not translated): %s: %s", o.Name, o.Expression)
+			writeComment(b, "unsupported capture (not translated): %s: %s", o.Name, o.Source())
 			continue
 		}
 		lines = append(lines, c.name+": "+c.query)
