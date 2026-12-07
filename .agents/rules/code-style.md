@@ -3,8 +3,9 @@
 ## Language
 
 - **All documentation in this repo is written in English.** README,
-  Plan.md, files in this directory, inline Markdown, everything that
-  gets committed. Reason: open source project, international audience.
+  the local `Plan.md` when present, files in this directory, inline
+  Markdown, everything that gets committed. Reason: open source
+  project, international audience.
 - **Code, identifiers, and comments**: English (this was already the
   case).
 - **User-facing CLI messages**: English.
@@ -36,8 +37,8 @@
 ## Structure
 
 - Standard Go layout (`cmd/`, `internal/`)
-- One package per clear responsibility (`parser`, `linter`, `renderer`,
-  `theme`, `model`)
+- One package per clear responsibility (e.g. `parser`, `linter`,
+  `renderer`, `hurlgen`; the full map is in AGENTS.md)
 - Business structs live in `internal/model`; other packages consume
   them without mutating
 - No catch-all `internal/utils`
@@ -64,7 +65,7 @@
 
 ## Git
 
-- No automatic `Co-Authored-By` (see global instructions)
+- No automatic `Co-Authored-By`
 - One commit = one intent (no mixing refactor + feature)
 - Messages: imperative present, subject ≤ 70 characters
 - Check the current branch before committing; never directly on `main`

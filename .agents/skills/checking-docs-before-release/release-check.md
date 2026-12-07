@@ -17,7 +17,7 @@ or n/a (with the reason). Run from the repo root.
 | Binary size | `go build -ldflags '-s -w' -o /tmp/am ./cmd/arazzo-maestro && du -h /tmp/am` (or release asset sizes) | | README, landing pillars | |
 | Dependencies | `go list -m -json all \| jq -r 'select(.Indirect!=true and .Main!=true).Path'` | | AGENTS.md Stack, README, landing specs | |
 | Themes | `go run ./cmd/arazzo-maestro view --list-themes` | | README Themes, AGENTS.md | |
-| CLI flags and defaults | `for c in lint view 'test gen e2e' 'test gen perf' 'test run e2e'; do go run ./cmd/arazzo-maestro $c --help; done` | | README Built-in CLI, TEST_GENERATION, landing commands | |
+| CLI flags and defaults | `for c in lint view 'test gen e2e' 'test gen perf' 'test run e2e'; do go run ./cmd/arazzo-maestro $c --help; done` | | docs/CLI.md (primary reference), README Built-in CLI, TEST_GENERATION, landing commands | |
 | Arg count of lint | `grep -n 'Args:' cmd/arazzo-maestro/*.go` (MinimumNArgs(1) since #116) | | pre-commit recipe (passes the staged files), `make lint` (one call) | |
 | Rendered page deps | `grep -rn 'cdn\|<script\|https://' internal/renderer/templates` | | "offline", "standalone", "no JavaScript" claims | |
 | Hurl asserts | `make hurl && grep -A2 '\[Asserts\]' examples/generated/e2e/hurl/shop/happy-path-checkout.hurl \| head` | | "criteria become asserts" claims | |
@@ -38,6 +38,7 @@ or n/a (with the reason). Run from the repo root.
 | Lint demo reproduces | copy `examples/shop.arazzo.yaml` and `shop-openapi.yaml` to `$S`, apply the three renames shown (`sed -i '' -e '42s/list-catalog/catalog/' -e '116s/transactionId:/txId:/' -e '157s/pay-refused/retry-payment/'`), run `bin/arazzo-maestro lint`: the three errors, their order and the line numbers 66, 120, 185 must match docs/index.html; then fix the references (`-e '66s/list-catalog/catalog/' -e '120s/outputs.transactionId/outputs.txId/' -e '185s/pay-refused/retry-payment/'`) and expect `OK`. README.md keeps its own sample (version pattern + createOrder). | |
 | Rule cards on the landing | every message quoted in the `.rules` cards must come out of the binary: write one scratch file per card (unknown field, forward `$steps` reference, unknown `goto` target, wrong method in `operationPath`) and diff the messages; `warnings do not` fail: a `stepId` on a `type: end` action must print `[warning]` and exit 0 | |
 | Every `$ arazzo-maestro ...` line in README, docs and landing | run it (or `--help` when it needs a live endpoint), flags must exist | |
+| Documentation site builds | `make site` (needs Node, and `npm ci` downloads packages); catches broken frontmatter and links before the Pages deploy. `n/a` when Node is absent, run it before tagging | |
 | Full local gate | see `.agents/rules/testing.md` V1, then `git status --short examples/generated` (must be empty) | |
 
 ## 3. Risky phrases to grep
@@ -55,7 +56,7 @@ command), mark OK or FIX.
 Dispatch read-only, medium effort, then verify every finding yourself.
 
 ```
-Read-only review of arazzo-maestro documentation accuracy. Compare README.md, AGENTS.md, docs/ROADMAP.md, docs/SPEC_COMPLIANCE.md, docs/TEST_GENERATION.md, docs/RECIPES.md and the text of docs/index.html against the code: cmd/, internal/, Makefile, Dockerfile, .github/workflows, go.mod, examples/generated. For every claim that names a version, a number, a flag, a path, a command output, an issue number or a behaviour, find the source in the code and say whether it matches. Report only mismatches, each as: file:line, the claim, what the code does, severity (high = a copied snippet fails, medium = a false statement, low = stale wording). Then list what you checked and found correct. Do not edit files.
+Read-only review of arazzo-maestro documentation accuracy. Compare README.md, AGENTS.md, docs/GETTING_STARTED.md, docs/CLI.md, docs/ROADMAP.md, docs/SPEC_COMPLIANCE.md, docs/TEST_GENERATION.md, docs/RECIPES.md and the text of docs/index.html against the code: cmd/, internal/, Makefile, Dockerfile, .github/workflows, go.mod, examples/generated. For every claim that names a version, a number, a flag, a path, a command output, an issue number or a behaviour, find the source in the code and say whether it matches. Report only mismatches, each as: file:line, the claim, what the code does, severity (high = a copied snippet fails, medium = a false statement, low = stale wording). Then list what you checked and found correct. Do not edit files.
 ```
 
 ## 5. Result

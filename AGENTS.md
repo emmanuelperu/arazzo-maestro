@@ -43,8 +43,9 @@ Non-negotiable rules live in [`.agents/rules/`](./.agents/rules/):
   stacks; Google Fonts and `@font-face` are forbidden.
 - [`accessibility.md`](./.agents/rules/accessibility.md), WCAG 2.2 AA
   target, semantic HTML, contrast checks. **Hard example**: every
-  built-in theme must pass 4.5:1 contrast on the 11 critical
-  foreground/background pairs (enforced by `theme.Audit()` + tests).
+  built-in theme must pass every pair of `criticalPairs` in
+  `internal/theme/theme.go` (4.5:1 for text, 3:1 for UI), enforced by
+  `theme.Audit()` + tests.
 - [`code-style.md`](./.agents/rules/code-style.md), Go conventions,
   comments policy (default: no comments), tests, git.
 - [`testing.md`](./.agents/rules/testing.md), verification before a
@@ -258,8 +259,8 @@ go mod tidy                                                 # keep go.mod clean
   unmodified; the 1.1 overrides are listed in `docs/SPEC_COMPLIANCE.md`,
   each tied to the spec text or an upstream issue, and nothing else
 - ❌ **Don't add a flag to the linter for "skip cross-file"** unless
-  asked, the current design is deliberately all-on (see Plan.md
-  decision)
+  asked, the current design is deliberately all-on (decision recorded
+  in the maintainer's local Plan.md)
 - ❌ **Don't change the rendered page silently**: any change to the
   default (`maestro`) or `light` output of `examples/shop.arazzo.yaml` must
   be deliberate and reviewed: there is no byte-for-byte golden test, so
@@ -284,6 +285,6 @@ When you finish a task, report:
 
 - What you changed (files + brief reason)
 - Whether the gate of [`testing.md`](./.agents/rules/testing.md) is
-  clean, and which of its optional checks (V3 to V5) you ran
+  clean, and which of its optional checks (V3 to V7) you ran
 - Anything you noticed but didn't fix (so the user / next agent can
   pick it up)

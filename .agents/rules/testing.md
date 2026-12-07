@@ -43,8 +43,10 @@ When a change touches `internal/hurlgen` or `internal/k6gen`, check the
 regenerated files with the real tools:
 
 ```sh
-for f in examples/generated/e2e/hurl/*/*.hurl; do hurlfmt --check "$f" >/dev/null 2>&1; [ $? -eq 2 ] && echo "$f"; done
-for f in examples/generated/perf/k6/*/*.k6.js; do k6 archive "$f" -O /tmp/k6-check.tar || echo "$f"; done
+fail=0
+for f in examples/generated/e2e/hurl/*/*.hurl; do hurlfmt --check "$f" >/dev/null 2>&1; [ $? -eq 2 ] && { echo "$f"; fail=1; }; done
+for f in examples/generated/perf/k6/*/*.k6.js; do k6 archive "$f" -O /tmp/k6-check.tar >/dev/null || { echo "$f"; fail=1; }; done
+[ $fail -eq 0 ]
 ```
 
 `hurlfmt --check` exits 3 on a file it would only reformat (the
@@ -81,7 +83,18 @@ requests. `order-events` has AsyncAPI steps this mock does not serve.
 A run that passed before the change and fails after it is a
 regression, not a flaky mock.
 
-### V6, A permissive server proves nothing
+### V6, Docs stay in step with the release
+
+When a change touches `README.md`, `docs/index.html`,
+`docs/RECIPES.md` or `AGENTS.md` (the files `scripts/landing-sync.sh`
+stamps), run `make landing-check`: it fails when a release-bound fact
+(version, Go minor, dependency count) lags behind the latest release or
+`go.mod`. Fix with `make landing-sync`. It reads the latest release
+with `gh release view`, so it needs `gh` and the GitHub API; the other
+guides under `docs/` are covered by the `checking-docs-before-release`
+skill.
+
+### V7, A permissive server proves nothing
 
 A 200 from a mock does not prove a request carried the right value:
 Hurl 8 parses some placeholder filters and silently ignores them. When
@@ -90,8 +103,9 @@ a test depends on a substituted value, inspect the rendered request
 
 ## Checklist
 
-- [ ] V1: `go test -race ./...`, `make vet lint dist hurl perf` and `golangci-lint run` clean
+- [ ] V1: `go test -race -cover ./...`, `make vet lint dist hurl perf` and `golangci-lint run` clean
 - [ ] V2: `git status --short examples/generated` empty, or the diff is intended and explained
 - [ ] V3: generator change, every `.hurl` and `.k6.js` parses
 - [ ] V4: new path covered by a scratch example
 - [ ] V5: runtime change, mock run with zero regression
+- [ ] V6: docs change, `make landing-check` clean

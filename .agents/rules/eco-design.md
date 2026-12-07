@@ -21,14 +21,15 @@ of today: none, the CSS is embedded in the page (R8).
 - Self-hosted fonts as long as a system stack works
 
 **Rationale**: every third-party request costs a TCP/TLS handshake,
-~30–100 kB transferred, and can track the user (GDPR). A system stack
+~30 to 100 kB transferred, and can track the user (GDPR). A system stack
 is instantaneous, free, and already loaded.
 
 ### R2, Fonts: system stacks only
 
 `font:` in `themes.yml` is limited to `sans` / `serif` / `mono`. No
-Google Fonts, no remote `@font-face`. See Plan.md > Themes feature for
-the cross-justification with accessibility.
+Google Fonts, no remote `@font-face`. Fonts are also an
+accessibility matter: a system stack renders at once and in the
+user's own font settings.
 
 ### R3, Prefer static over dynamic
 
@@ -53,7 +54,11 @@ where transitions are needed (focus, hover…).
 - No cgo (breaks cross-compilation and bloats the `FROM scratch`
   Docker image)
 - `goreleaser` configured to strip symbols in release
-  (`-ldflags="-s -w"`), target size: < 10 MB
+  (`-ldflags="-s -w"`)
+- Size: no regression against the baseline below. Build with
+  `go build -trimpath -ldflags "-s -w"`; growth > 10 % needs an
+  explicit discussion in the PR, as for the HTML in R7. The former
+  < 10 MB target is dropped
 - Measured dependencies: prefer stdlib when the gap is small (e.g. no
   ORM framework here, we only parse YAML)
 
@@ -92,6 +97,6 @@ If a `watch` mode is added, it must be **opt-in** (`--watch`) and use
 
 ## Current baseline
 
-- HTML `happy-path-checkout.html`: ~34 kB raw, ~6 kB gzipped (CSS included)
+- HTML `happy-path-checkout.html` (shop, default theme): ~38 kB raw, ~7 kB gzipped (CSS included)
 - Requests at page load: 0
 - Binary: ~20 MB with `-s -w -trimpath` (~30 MB without)

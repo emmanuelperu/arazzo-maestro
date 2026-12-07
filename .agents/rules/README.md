@@ -3,7 +3,7 @@
 This directory holds the rules **every agent** (Claude Code, Cursor,
 Copilot, Aider, …) must follow when coding in this project. Rules are
 **non-negotiable** unless the maintainer explicitly overrides them,
-with the rationale recorded in `Plan.md`.
+with the rationale recorded in the PR that changes the rule.
 
 Read these files **before** implementing anything touching HTML
 output, templates, themes, generators, the linter, or external
@@ -23,7 +23,8 @@ dependencies.
 ## Priority
 
 1. The rules in this directory
-2. The project `Plan.md`
+2. `docs/ROADMAP.md`, `docs/SPEC_COMPLIANCE.md` and, when present,
+   the maintainer's local `Plan.md` (gitignored)
 3. Implicit conventions of the existing code
 4. The agent's global preferences
 
