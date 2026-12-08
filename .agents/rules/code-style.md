@@ -3,8 +3,9 @@
 ## Language
 
 - **All documentation in this repo is written in English.** README,
-  Plan.md, files in this directory, inline Markdown, everything that
-  gets committed. Reason: open source project, international audience.
+  the local `Plan.md` when present, files in this directory, inline
+  Markdown, everything that gets committed. Reason: open source
+  project, international audience.
 - **Code, identifiers, and comments**: English (this was already the
   case).
 - **User-facing CLI messages**: English.
@@ -13,16 +14,15 @@
 
 ## Go
 
-- `gofmt` is non-negotiable (enforced by `go build`)
+- `gofmt` is non-negotiable (enforced by the golangci-lint formatter)
 - `goimports` for import ordering
-- `go vet` must pass; eventually `golangci-lint` (see Plan.md
-  industrialisation)
+- `go vet` and `golangci-lint` (v2, config in `.golangci.yml`, version
+  pinned in `.github/workflows/ci.yml`) must pass
 - Errors: `fmt.Errorf("context: %w", err)` to wrap; no panics on the
   normal path (only for impossible invariants)
 - Tests: table-driven when several similar cases exist, otherwise one
   `t.Run` per case
-- No external test framework: stdlib `testing` + `go-cmp` for
-  structured diffs
+- No external test framework or assertion library: stdlib `testing`
 
 ## Comments
 
@@ -37,8 +37,8 @@
 ## Structure
 
 - Standard Go layout (`cmd/`, `internal/`)
-- One package per clear responsibility (`parser`, `linter`, `renderer`,
-  `theme`, `model`)
+- One package per clear responsibility (e.g. `parser`, `linter`,
+  `renderer`, `hurlgen`; the full map is in AGENTS.md)
 - Business structs live in `internal/model`; other packages consume
   them without mutating
 - No catch-all `internal/utils`
@@ -46,8 +46,11 @@
 ## Tests
 
 - Cover happy paths plus at least one error case per public function
-- Golden files for HTML rendering: one frozen file per built-in theme,
-  compared byte-for-byte
+- No golden file for the HTML rendering: a change to the rendered page
+  is compared by hand (see the AGENTS.md pitfalls). The checked-in
+  `examples/generated/` tree is the golden output of the test generators
+- Generators and file writers also get hostile-input tests, see
+  [`generated-code.md`](./generated-code.md)
 - End-to-end CLI tests live in `cmd/.../*_test.go`
 
 ## CSS and HTML in `docs/`
@@ -62,7 +65,7 @@
 
 ## Git
 
-- No automatic `Co-Authored-By` (see global instructions)
+- No automatic `Co-Authored-By`
 - One commit = one intent (no mixing refactor + feature)
 - Messages: imperative present, subject ≤ 70 characters
 - Check the current branch before committing; never directly on `main`

@@ -34,15 +34,10 @@ All built-in themes must reach:
 - Bold text / ≥ 18px: ≥ 3:1
 - UI components (card borders, focus indicators): ≥ 3:1
 
-To verify across **all** colour/background pairs:
-
-- `text` on `bg`
-- `text` on `cardBg`
-- `textMuted` on `cardBg`
-- `runtime` on `bg` **and** `cardBg`
-- `apiLink` on `cardBg`
-- `successText` on `successBg`
-- `jsonText` on `jsonBg`
+The pairs to verify are the `criticalPairs` list in
+`internal/theme/theme.go` (text pairs at 4.5:1, UI pairs at 3:1),
+audited by `theme.Audit()` and `TestBuiltinThemesPassWCAG`. A new
+colour key that the page draws on a background gets a pair there.
 
 A user custom theme must trigger a **warning** at load time if any of
 these ratios falls below the threshold (not a hard block, the user
@@ -84,13 +79,15 @@ If a transition is added (focus, hover), wrap it in:
 
 ### A8, Screen readers: `aria-label` where useful
 
-- Decorative vertical arrows (`vertical-arrow`) are pure CSS →
-  `aria-hidden="true"` if they appear in the DOM
-- Decorative icons (▶, ■, 🔗, ←, →) are decorative → wrap in
-  `<span aria-hidden="true">`
+- Decorative glyphs and icons (the `→`/`←` arrows, the `=` separator,
+  the terminus glyph, the step number, the SVG icons) carry
+  `aria-hidden="true"`
 - Surrounding text content is what the screen reader relies on
 
 ### A9, CLI output is accessible too
+
+The CLI emits no colour today; the colour items below apply as soon as
+some is added.
 
 - No essential info conveyed only by ANSI colour
 - Prefix severity levels with a word (`error:`, `warning:`), not just

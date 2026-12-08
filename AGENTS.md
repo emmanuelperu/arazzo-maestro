@@ -6,13 +6,17 @@ Aider, …) working on this project.
 ## TL;DR for a fresh agent
 
 1. Read [`.agents/rules/`](./.agents/rules/) (eco-design, accessibility,
-   code-style) **before touching any code**. These rules are
+   code-style, testing, generated-code, spec-fidelity) **before touching
+   any code**. These rules are
    non-negotiable.
 2. The public roadmap is [`docs/ROADMAP.md`](./docs/ROADMAP.md) and the
    spec coverage matrix is [`docs/SPEC_COMPLIANCE.md`](./docs/SPEC_COMPLIANCE.md).
    The maintainer's `Plan.md` (gitignored, local only) holds the long-form
    decision history when present.
-3. Run `go test ./...` and `go vet ./...`: both must stay clean.
+3. Before pushing, run the full gate of
+   [`testing.md`](./.agents/rules/testing.md): `go test -race ./...`,
+   `make vet lint dist hurl perf`, `golangci-lint run`, no diff under
+   `examples/generated/`.
 4. All committed text is in **English** (see Language rule below).
 
 ## Hard rules, read before doing anything
@@ -39,13 +43,26 @@ Non-negotiable rules live in [`.agents/rules/`](./.agents/rules/):
   stacks; Google Fonts and `@font-face` are forbidden.
 - [`accessibility.md`](./.agents/rules/accessibility.md), WCAG 2.2 AA
   target, semantic HTML, contrast checks. **Hard example**: every
-  built-in theme must pass 4.5:1 contrast on the 11 critical
-  foreground/background pairs (enforced by `theme.Audit()` + tests).
+  built-in theme must pass every pair of `criticalPairs` in
+  `internal/theme/theme.go` (4.5:1 for text, 3:1 for UI), enforced by
+  `theme.Audit()` + tests.
 - [`code-style.md`](./.agents/rules/code-style.md), Go conventions,
   comments policy (default: no comments), tests, git.
+- [`testing.md`](./.agents/rules/testing.md), verification before a
+  change is done: full local gate, unchanged `examples/generated/`,
+  generated files parsed by Hurl and k6, mock runs.
+- [`generated-code.md`](./.agents/rules/generated-code.md), the Arazzo
+  document is untrusted input: escaping, identifier collisions, paths,
+  no network by default, hostile-input tests.
+- [`spec-fidelity.md`](./.agents/rules/spec-fidelity.md), cite the spec,
+  document gaps in `docs/SPEC_COMPLIANCE.md`, degrade visibly.
+
+Project skills live in [`.agents/skills/`](./.agents/skills/):
+`releasing` (cut a `vX.Y.Z` release) and `checking-docs-before-release`
+(execute or grep every documented fact).
 
 Read these **before** implementing anything touching HTML output,
-templates, themes, or external dependencies.
+templates, themes, generators, the linter, or external dependencies.
 
 ## Project context
 
@@ -142,6 +159,7 @@ website/                     Documentation site (Astro Starlight, served
                              under /docs/); `make site`. Its pages are the
                              docs/ guides, copied at build time: edit docs/
 .agents/rules/               Non-negotiable rules (see above)
+.agents/skills/              Project skills: releasing, docs check
 themes.yml.example           Annotated theme template
 Makefile                     `make help` lists targets
 Plan.md                      Maintainer working notes (gitignored, local only)
@@ -220,10 +238,10 @@ go mod tidy                                                 # keep go.mod clean
 
 ## Verification before declaring a change done
 
-- `make test vet` clean
-- `make lint` returns `OK` on every `examples/*.arazzo.yaml`
-- `make dist` regenerates every example without errors; spot-check at
-  least one `dist/<example>/light/index.html` opens in a browser
+- The gate of [`testing.md`](./.agents/rules/testing.md) passes
+  (V1, V2), with `make lint` printing `OK` for every example
+- Spot-check that at least one `dist/<example>/light/index.html` opens
+  in a browser
 - If you touched a theme: `theme.Audit()` produces no warnings on
   built-ins (covered by `TestBuiltinThemesPassWCAG`)
 - If you touched the linter: all linter tests still pass
@@ -241,8 +259,8 @@ go mod tidy                                                 # keep go.mod clean
   unmodified; the 1.1 overrides are listed in `docs/SPEC_COMPLIANCE.md`,
   each tied to the spec text or an upstream issue, and nothing else
 - ❌ **Don't add a flag to the linter for "skip cross-file"** unless
-  asked, the current design is deliberately all-on (see Plan.md
-  decision)
+  asked, the current design is deliberately all-on (decision recorded
+  in the maintainer's local Plan.md)
 - ❌ **Don't change the rendered page silently**: any change to the
   default (`maestro`) or `light` output of `examples/shop.arazzo.yaml` must
   be deliberate and reviewed: there is no byte-for-byte golden test, so
@@ -266,7 +284,7 @@ go mod tidy                                                 # keep go.mod clean
 When you finish a task, report:
 
 - What you changed (files + brief reason)
-- Whether `go test ./...`, `go vet ./...`, and the lint+view e2e on
-  `examples/shop.arazzo.yaml` are all clean
+- Whether the gate of [`testing.md`](./.agents/rules/testing.md) is
+  clean, and which of its optional checks (V3 to V7) you ran
 - Anything you noticed but didn't fix (so the user / next agent can
   pick it up)
