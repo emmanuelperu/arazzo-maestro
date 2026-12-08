@@ -20,10 +20,11 @@ on:
 permissions:
   contents: read
 
-# Cancel in-flight runs when a new commit lands on the same ref.
+# Cancel in-flight runs when a new commit lands on the same pull request;
+# every push to main runs to completion.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Tells whether a pull request touches anything besides docs/,
@@ -75,6 +76,8 @@ jobs:
       - name: Checkout
         if: env.RUN == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         if: env.RUN == 'true'
@@ -103,13 +106,11 @@ jobs:
             /tmp/arazzo-maestro lint "$f"
           done
 
-      - name: Render the demo files (eco-design guard)
+      - name: Render every example in every theme (eco-design guard)
         if: env.RUN == 'true'
         run: |
-          /tmp/arazzo-maestro view examples/shop.arazzo.yaml -o /tmp/dist/shop --theme light
-          for f in /tmp/dist/shop/*.html; do
-            if grep -q "ZgotmplZ" "$f"; then echo "::error file=$f::ZgotmplZ leaked"; exit 1; fi
-          done
+          make dist
+          if grep -rl "ZgotmplZ" dist; then echo "::error::ZgotmplZ leaked"; exit 1; fi
 
   golangci-lint:
     name: golangci-lint
@@ -117,6 +118,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -142,6 +145,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -150,7 +155,24 @@ jobs:
           cache: true
 
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
       - name: govulncheck ./...
         run: govulncheck ./...
+
+  # Fails when the release-bound facts of the landing page, README, recipes
+  # or AGENTS.md lag behind the latest release or go.mod (`make landing-sync`
+  # fixes them).
+  landing-check:
+    name: landing-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docs in step with the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make landing-check

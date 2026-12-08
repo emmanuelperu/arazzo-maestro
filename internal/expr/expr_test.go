@@ -1,6 +1,9 @@
 package expr
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestParse(t *testing.T) {
 	tests := []struct {
@@ -188,5 +191,27 @@ func TestParsePointerSuffixes(t *testing.T) {
 		if e.Kind != tc.kind || e.Name != tc.name || e.OutputName != tc.out || e.Pointer != tc.pointer || e.HasPointer != tc.hasPtr {
 			t.Errorf("Parse(%q) = %+v, want kind=%v name=%q out=%q ptr=%q hasPtr=%v", tc.in, e, tc.kind, tc.name, tc.out, tc.pointer, tc.hasPtr)
 		}
+	}
+}
+
+func TestUnsupportedInline(t *testing.T) {
+	translate := func(e string) string {
+		if e == "$inputs.id" {
+			return "{{id}}"
+		}
+		return e
+	}
+	values := []any{
+		"$inputs.id",
+		map[string]any{"b": "{$response.header.X}", "a": "$steps.s.outputs.o"},
+		[]any{"$steps.s.outputs.o", "literal", 42},
+	}
+	got := UnsupportedInline(values, translate)
+	want := []string{"$steps.s.outputs.o", "$response.header.X"}
+	if !slices.Equal(got, want) {
+		t.Errorf("UnsupportedInline = %v, want %v", got, want)
+	}
+	if got := UnsupportedInline(nil, translate); got != nil {
+		t.Errorf("UnsupportedInline(nil) = %v, want nil", got)
 	}
 }

@@ -425,3 +425,33 @@ workflows:
 		t.Errorf("expected unknown-source issue, got %v", issues)
 	}
 }
+
+func TestCrossFileChecksSyntaxWithoutBasePath(t *testing.T) {
+	src := strings.Replace(arazzoSingleSource, "operationId: ping", "operationId: $sourceDescriptions.nope.ping", 1)
+	doc := mustParse(t, src)
+	if issues := lintCrossFile(doc, "", oasresolver.DefaultRemoteOptions()); !containsMessage(issues, `source description "nope" which does not exist`) {
+		t.Errorf("want the unknown source reported without a base path, got %v", issues)
+	}
+}
+
+func TestCrossFileAsyncAPISourceChecks(t *testing.T) {
+	tests := []struct{ name, url, want string }{
+		{"plain http", "http://user:secret@example.com/events.yaml", "plain HTTP"},
+		{"directory", "./", "is a directory"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := strings.Replace(asyncDoc, "url: ./events.asyncapi.yaml", "url: "+tt.url, 1)
+			issues, err := LintFile(writeAsyncProject(t, src, false), oasresolver.DefaultRemoteOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !containsMessage(issues, tt.want) {
+				t.Errorf("want %q, got %v", tt.want, issues)
+			}
+			if containsMessage(issues, "secret") {
+				t.Errorf("credentials leaked: %v", issues)
+			}
+		})
+	}
+}

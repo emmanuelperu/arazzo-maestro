@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,8 +14,8 @@ import (
 
 // remoteShopProject serves the shop OpenAPI contract from a local TLS
 // server and writes a copy of shop.arazzo.yaml pointing at it. The
-// server's certificate is trusted for the duration of the test.
-func remoteShopProject(t *testing.T) string {
+// returned context makes commands trust the server's certificate.
+func remoteShopProject(t *testing.T) (string, context.Context) {
 	t.Helper()
 	spec, err := os.ReadFile(filepath.Join(examplesDir(t), "shop-openapi.yaml"))
 	if err != nil {
@@ -24,8 +25,7 @@ func remoteShopProject(t *testing.T) string {
 		_, _ = w.Write(spec)
 	}))
 	t.Cleanup(srv.Close)
-	remoteTransport = srv.Client().Transport
-	t.Cleanup(func() { remoteTransport = nil })
+	ctx := context.WithValue(context.Background(), remoteTransportKey{}, srv.Client().Transport)
 
 	arazzo, err := os.ReadFile(filepath.Join(examplesDir(t), "shop.arazzo.yaml"))
 	if err != nil {
@@ -39,12 +39,12 @@ func remoteShopProject(t *testing.T) string {
 	if err := os.WriteFile(path, []byte(remote), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return path
+	return path, ctx
 }
 
 func TestLintRemoteSourceRequiresAllowRemote(t *testing.T) {
-	path := remoteShopProject(t)
-	out, _, err := runCmd(t, "lint", path)
+	path, ctx := remoteShopProject(t)
+	out, _, err := runCmdContext(t, ctx, "lint", path)
 	if err == nil {
 		t.Fatalf("lint must refuse an HTTPS source without --allow-remote\n%s", out)
 	}
@@ -54,8 +54,8 @@ func TestLintRemoteSourceRequiresAllowRemote(t *testing.T) {
 }
 
 func TestLintRemoteSourceWithAllowRemote(t *testing.T) {
-	path := remoteShopProject(t)
-	out, _, err := runCmd(t, "lint", path, "--allow-remote")
+	path, ctx := remoteShopProject(t)
+	out, _, err := runCmdContext(t, ctx, "lint", path, "--allow-remote")
 	if err != nil {
 		t.Fatalf("lint should pass with --allow-remote, got %v\n%s", err, out)
 	}
@@ -65,21 +65,21 @@ func TestLintRemoteSourceWithAllowRemote(t *testing.T) {
 }
 
 func TestLintRemoteSourceLimitHint(t *testing.T) {
-	path := remoteShopProject(t)
-	out, _, err := runCmd(t, "lint", path, "--allow-remote", "--remote-max-size", "1KiB")
+	path, ctx := remoteShopProject(t)
+	out, _, err := runCmdContext(t, ctx, "lint", path, "--allow-remote", "--remote-max-size", "1KiB")
 	if err == nil || !strings.Contains(out, "--remote-max-size") {
 		t.Errorf("want a size-limit finding naming --remote-max-size, got %v\n%s", err, out)
 	}
 }
 
 func TestTestGenRemoteSource(t *testing.T) {
-	path := remoteShopProject(t)
+	path, ctx := remoteShopProject(t)
 	for _, kind := range []string{"e2e", "perf"} {
 		t.Run(kind, func(t *testing.T) {
-			if _, _, err := runCmd(t, "test", "gen", kind, path, "-o", t.TempDir()); err == nil || !strings.Contains(err.Error(), "--allow-remote") {
+			if _, _, err := runCmdContext(t, ctx, "test", "gen", kind, path, "-o", t.TempDir()); err == nil || !strings.Contains(err.Error(), "--allow-remote") {
 				t.Errorf("want an --allow-remote hint without the flag, got %v", err)
 			}
-			out, _, err := runCmd(t, "test", "gen", kind, path, "-o", t.TempDir(), "--allow-remote")
+			out, _, err := runCmdContext(t, ctx, "test", "gen", kind, path, "-o", t.TempDir(), "--allow-remote")
 			if err != nil {
 				t.Fatalf("generation with --allow-remote failed: %v", err)
 			}

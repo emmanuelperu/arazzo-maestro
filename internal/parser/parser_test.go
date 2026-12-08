@@ -164,6 +164,17 @@ func TestArazzoParseErrorMessage(t *testing.T) {
 	}
 }
 
+func TestParseErrorWrapsYAMLCause(t *testing.T) {
+	_, err := ParseBytes([]byte("a: [unclosed"))
+	var parseErr *ArazzoParseError
+	if !errors.As(err, &parseErr) || parseErr.Unwrap() == nil {
+		t.Fatalf("want an ArazzoParseError wrapping the YAML error, got %T: %v", err, err)
+	}
+	if !strings.HasPrefix(err.Error(), "invalid YAML: ") {
+		t.Errorf("message = %q", err.Error())
+	}
+}
+
 func TestParseFileMissing(t *testing.T) {
 	if _, err := ParseFile("/no/such/path.yaml"); err == nil {
 		t.Error("expected error for missing file")
@@ -524,7 +535,6 @@ workflows:
           - name: apiKey
             in: header
             value: override-key
-        failureActions: []
         onFailure:
           - name: retry-later
             type: end
@@ -956,5 +966,51 @@ workflows:
 	}
 	if _, limit, ok := s.SelfRetry(); !ok || limit != 5 {
 		t.Errorf("SelfRetry limit = %d, %v; want the step's own 5", limit, ok)
+	}
+}
+
+func TestParseYAMLNumberFormsAndNullRetryLimit(t *testing.T) {
+	src := `
+arazzo: "1.1.0"
+workflows:
+  - workflowId: wf
+    inputs:
+      type: object
+      required: [id]
+      properties:
+        id: { type: [string, "null"] }
+        n: { type: integer, default: 0x10 }
+    steps:
+      - stepId: a
+        operationId: op
+        timeout: 1_000
+        correlationId: { order: $inputs.id, n: 2 }
+        onFailure:
+          - { name: hex, type: retry, retryAfter: 0x2, retryLimit: 0o7 }
+          - { name: nil, type: retry, retryLimit: null }
+`
+	doc, err := ParseBytes([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := doc.Workflows[0]
+	step := wf.Steps[0]
+	if step.Timeout != 1000 {
+		t.Errorf("Timeout = %d, want 1000", step.Timeout)
+	}
+	if hex := step.OnFailure[0]; hex.RetryAfter != 2 || hex.RetryLimit != 7 || !hex.RetryLimitSet {
+		t.Errorf("hex/octal retry = %+v", hex)
+	}
+	if nilLimit := step.OnFailure[1]; nilLimit.RetryLimitSet {
+		t.Errorf("retryLimit: null must keep the default, got %+v", nilLimit)
+	}
+	if got := wf.Inputs[1].Default; got != int64(16) {
+		t.Errorf("hex default = %#v, want int64(16)", got)
+	}
+	if got := wf.Inputs[0].TypeLabel(); got != "string | null, required" {
+		t.Errorf("array type label = %q", got)
+	}
+	if step.CorrelationID != `{"n":2,"order":"$inputs.id"}` {
+		t.Errorf("CorrelationID = %q", step.CorrelationID)
 	}
 }

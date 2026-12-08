@@ -401,14 +401,14 @@ func TestHurlBaseURLArgs(t *testing.T) {
 		want    []string
 		err     string
 	}{
-		{"bare URL, single source", []string{"https://a.test"}, single, []string{"--variable", "baseUrl=https://a.test"}, ""},
-		{"named entry, single source", []string{"shop=https://a.test"}, single, []string{"--variable", "baseUrl=https://a.test"}, ""},
-		{"no source resolves", []string{"https://a.test"}, []hurlgen.BaseURLVar{{Name: "baseUrl"}}, []string{"--variable", "baseUrl=https://a.test"}, ""},
+		{"bare URL, single source", []string{"https://a.test"}, single, []string{"--variable=baseUrl=https://a.test"}, ""},
+		{"named entry, single source", []string{"shop=https://a.test"}, single, []string{"--variable=baseUrl=https://a.test"}, ""},
+		{"no source resolves", []string{"https://a.test"}, []hurlgen.BaseURLVar{{Name: "baseUrl"}}, []string{"--variable=baseUrl=https://a.test"}, ""},
 		{"one host per source", []string{"flights=https://f.test", "hotels=https://h.test"}, multi,
-			[]string{"--variable", "baseUrl_flights=https://f.test", "--variable", "baseUrl_hotels=https://h.test"}, ""},
+			[]string{"--variable=baseUrl_flights=https://f.test", "--variable=baseUrl_hotels=https://h.test"}, ""},
 		{"bare URL fills the unnamed sources", []string{"hotels=https://h.test", "https://gw.test"}, multi,
-			[]string{"--variable", "baseUrl_flights=https://gw.test", "--variable", "baseUrl_hotels=https://h.test"}, ""},
-		{"bare URL with a query is not a named entry", []string{"https://a.test/x?k=v"}, single, []string{"--variable", "baseUrl=https://a.test/x?k=v"}, ""},
+			[]string{"--variable=baseUrl_flights=https://gw.test", "--variable=baseUrl_hotels=https://h.test"}, ""},
+		{"bare URL with a query is not a named entry", []string{"https://a.test/x?k=v"}, single, []string{"--variable=baseUrl=https://a.test/x?k=v"}, ""},
 		{"missing source", []string{"flights=https://f.test"}, multi, nil, "pass --base-url hotels=<url>"},
 		{"missing bare URL", nil, []hurlgen.BaseURLVar{{Name: "baseUrl"}}, nil, "pass --base-url <url>"},
 		{"unknown source", []string{"https://gw.test", "hotel=https://h.test"}, multi, nil, `no request to a source named "hotel"`},

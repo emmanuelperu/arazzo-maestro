@@ -85,8 +85,12 @@ func fetch(u *url.URL, opts RemoteOptions) ([]byte, error) {
 		Transport: opts.Transport,
 		Timeout:   opts.Timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if req.URL.Scheme != "https" {
+			switch strings.ToLower(req.URL.Scheme) {
+			case "https":
+			case "http":
 				return plainHTTPError(req.URL.Redacted())
+			default:
+				return fmt.Errorf("redirect to unsupported url scheme %q: %s", req.URL.Scheme, req.URL.Redacted())
 			}
 			if len(via) > opts.MaxRedirects {
 				return fmt.Errorf("%w (%d)\n\thint: raise --remote-max-redirects", ErrTooManyRedirects, opts.MaxRedirects)
@@ -141,6 +145,11 @@ func guardedTransport() http.RoundTripper {
 }
 
 func fetchError(rawURL string, err error, opts RemoteOptions) error {
+	// *url.Error quotes the request URL, credentials included on a redirect.
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
+	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return fmt.Errorf("%w after %s\n\turl: %s\n\thint: raise --remote-timeout", ErrTimeout, opts.Timeout, rawURL)

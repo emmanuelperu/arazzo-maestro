@@ -4,12 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -186,7 +190,7 @@ func runTestGenPerf(cmd *cobra.Command, path string, opts *testGenPerfOptions) e
 		return err
 	}
 	if len(files) == 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: no workflows found in %s\n", path)
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: no workflows found in %s\n", path)
 		return nil
 	}
 	for _, f := range files {
@@ -201,6 +205,12 @@ func runTestGenPerf(cmd *cobra.Command, path string, opts *testGenPerfOptions) e
 func generatePerfFiles(opts *testGenPerfOptions, remote oasresolver.RemoteOptions, path string) ([]string, error) {
 	if opts.format != "k6" {
 		return nil, fmt.Errorf("unsupported format %q (supported: k6)", opts.format)
+	}
+	if opts.vus <= 0 {
+		return nil, fmt.Errorf("invalid --vus %d: must be at least 1", opts.vus)
+	}
+	if d, err := parseK6Duration(opts.duration); err != nil || d <= 0 {
+		return nil, fmt.Errorf("invalid --duration %q: want a positive duration such as 30s, 5m or 1h30m", opts.duration)
 	}
 	thresholds, err := parseThresholds(opts.thresholds)
 	if err != nil {
@@ -377,7 +387,7 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 		return err
 	}
 	if len(files) == 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: no workflows found in %s\n", path)
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: no workflows found in %s\n", path)
 		return nil
 	}
 
@@ -385,16 +395,18 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 	if err != nil {
 		return err
 	}
+	// Values are bound with '=' and files follow '--', so a value or path
+	// starting with '-' is never read as a hurl option.
 	hurlArgs := append([]string{"--test"}, baseArgs...)
 	for _, v := range opts.variables {
-		hurlArgs = append(hurlArgs, "--variable", v)
+		hurlArgs = append(hurlArgs, "--variable="+v)
 	}
 	if opts.reportHTML != "" {
-		hurlArgs = append(hurlArgs, "--report-html", opts.reportHTML)
+		hurlArgs = append(hurlArgs, "--report-html="+opts.reportHTML)
 	}
-	hurlArgs = append(hurlArgs, files...)
+	hurlArgs = append(append(hurlArgs, "--"), files...)
 
-	hurl := exec.Command("hurl", hurlArgs...)
+	hurl := exec.CommandContext(cmd.Context(), "hurl", hurlArgs...)
 	hurl.Stdout = cmd.OutOrStdout()
 	hurl.Stderr = cmd.ErrOrStderr()
 	runErr := hurl.Run()
@@ -456,13 +468,13 @@ func hurlBaseURLArgs(entries []string, vars []hurlgen.BaseURLVar) ([]string, err
 			return nil, fmt.Errorf("the workflows need different values for %s; run them one at a time with --workflow", v.Name)
 		case !seen:
 			values[v.Name] = val
-			args = append(args, "--variable", v.Name+"="+val)
+			args = append(args, "--variable="+v.Name+"="+val)
 		}
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing base URL: pass --base-url %s", strings.Join(missing, " --base-url "))
 	}
-	for src := range named {
+	for _, src := range slices.Sorted(maps.Keys(named)) {
 		if !used[src] {
 			return nil, fmt.Errorf("--base-url %s=...: the workflows send no request to a source named %q", src, src)
 		}
@@ -502,7 +514,7 @@ func runTestGenE2E(cmd *cobra.Command, path string, opts *testGenE2EOptions) err
 		return err
 	}
 	if len(files) == 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: no workflows found in %s\n", path)
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: no workflows found in %s\n", path)
 		return nil
 	}
 	for _, f := range files {
@@ -626,4 +638,26 @@ func loadArazzoSources(doc *model.ArazzoDocument, basePath string, remote oasres
 		sources[r.Name] = r.Source
 	}
 	return sources, nil
+}
+
+// parseK6Duration accepts Go durations plus the leading day unit k6 also
+// understands (1d, 1d12h).
+func parseK6Duration(s string) (time.Duration, error) {
+	days, rest, found := strings.Cut(s, "d")
+	if !found {
+		return time.ParseDuration(s)
+	}
+	n, err := strconv.Atoi(days)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("invalid day count %q", days)
+	}
+	d := time.Duration(n) * 24 * time.Hour
+	if rest == "" {
+		return d, nil
+	}
+	r, err := time.ParseDuration(rest)
+	if err != nil || r < 0 {
+		return 0, fmt.Errorf("invalid duration after days %q", rest)
+	}
+	return d + r, nil
 }

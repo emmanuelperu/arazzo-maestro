@@ -560,6 +560,9 @@ func TestEffectiveContentType(t *testing.T) {
 		{"json among several", "", []string{"text/plain", "application/json"}, "application/json", true},
 		{"ambiguous non-json", "", []string{"text/plain", "application/xml"}, "", false},
 		{"none declared", "", nil, "", false},
+		{"explicit is trimmed", "  application/xml ", nil, "application/xml", true},
+		{"wildcard range only", "", []string{"*/*"}, "", false},
+		{"range skipped", "", []string{"application/*", "text/plain"}, "text/plain", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

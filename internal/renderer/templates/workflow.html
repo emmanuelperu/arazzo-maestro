@@ -238,8 +238,10 @@
        banner that flows in the step's normal layout, ABOVE the
        step-marker (since .step-loop is the first child of .step).
        This avoids the absolute-positioned label colliding with the
-       [API] tag in the step-marker's top-right. */
-    @media (max-width: 64rem) {
+       [API] tag in the step-marker's top-right. The curve and its
+       label reach about 9rem past the 60rem column, so below 75rem
+       (with room for a scrollbar) they would scroll the page sideways. */
+    @media (max-width: 75rem) {
       .step-loop {
         position: static;
         margin: 0;
@@ -585,15 +587,15 @@
       text-decoration-thickness: 1px;
     }
     .footer a:hover { text-decoration-thickness: 2px; }
-
+{{ if .Landscape }}
     /* --- Landscape layout --------------------------------------- */
     /* Opt-in horizontal orientation: START, the steps, and END flow in
        a single left-to-right row that scrolls sideways when it overflows.
-       Everything below is scoped under .layout-landscape so portrait
-       output is byte-for-byte unchanged. The vertical rail becomes a
+       Everything below is scoped under .layout-landscape and only
+       emitted on landscape pages. The vertical rail becomes a
        horizontal one, and the per-step connector tick rotates from a
        horizontal stub into a vertical drop from the rail to the card. */
-    .layout-landscape main { max-width: none; }
+    .layout-landscape .page { max-width: none; }
     .layout-landscape .step-grid { grid-template-columns: minmax(0, 1fr); }
     .layout-landscape .flow {
       display: flex;
@@ -641,7 +643,7 @@
     /* The right-side curved retry loop has no room between side-by-side
        cards, so landscape reuses the same compact in-flow banner the
        narrow-viewport portrait fallback already uses (mirrors the
-       @media (max-width: 64rem) rules below). */
+       @media (max-width: 75rem) rules above). */
     .layout-landscape .step-loop {
       position: static;
       margin: 0;
@@ -671,9 +673,10 @@
       margin-right: 0.375rem;
     }
     .layout-landscape .step-loop-label br { display: none; }
-
+{{ end }}
     /* --- A11y ---------------------------------------------------- */
     a:focus-visible,
+    .body-details > summary:focus-visible,
     .json-block:focus-visible {
       outline: 2px solid var(--runtime);
       outline-offset: 2px;
@@ -690,7 +693,7 @@
     <symbol id="i-cross" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   </svg>
 
-  <main class="page">
+  <div class="page">
 
     <header class="header-frame">
       <p class="header-meta">Arazzo · workflow</p>
@@ -704,7 +707,7 @@
     {{/* The flow wrapper is a plain block in portrait (no visual change);
          landscape turns it into a horizontal, scrollable row that keeps
          START, the steps, and END on one line. */}}
-    <div class="flow">
+    <main class="flow">
 
     {{/* ─────────────────────────── START ─────────────────────────── */}}
     <section class="terminus terminus-start" aria-labelledby="start-heading">
@@ -765,7 +768,7 @@
           <header class="step-marker">
             <span class="step-number" aria-hidden="true">{{ printf "%02d" (add1 $i) }}</span>
             <h3 class="step-id">{{ $step.StepID }}</h3>
-            <span class="step-tag">{{ if $step.WorkflowID }}workflow{{ else if $step.Action }}{{ $step.Action }}{{ else }}API{{ end }}</span>
+            <span class="step-tag">{{ if $step.WorkflowID }}workflow{{ else if $step.Action }}{{ $step.Action }}{{ else if $step.ChannelPath }}channel{{ else }}API{{ end }}</span>
             {{ with index $.HTTP $step.StepID }}<p class="step-http"><span class="step-http-method">{{ .Method }}</span>{{ .Path }}</p>{{ end }}
           </header>
 
@@ -813,7 +816,7 @@
                   <li>
                     <code class="kv-key">dependsOn</code>
                     <span class="kv-sep" aria-hidden="true">=</span>
-                    {{ range $j, $dep := . }}{{ if $j }}, {{ end }}<code class="api-link">{{ $dep }}</code>{{ end }}
+                    {{ range $j, $dep := . }}{{ if $j }}, {{ end }}{{ if isLocalWorkflowRef $dep }}<a class="action-target" href="#step-{{ $dep }}">{{ $dep }}</a>{{ else }}<code class="api-link">{{ $dep }}</code>{{ end }}{{ end }}
                   </li>
                 {{ end }}
                 {{ with $step.CorrelationID }}
@@ -896,12 +899,12 @@
             {{ with $step.RequestBody }}
               <details class="body-details">
               <summary>Request Body<span class="block-label-meta">{{ requestContentType . }}</span></summary>
-              <pre class="json-block" tabindex="0" aria-label="Request body payload">{{ renderPayload .Payload }}</pre>
+              <pre class="json-block" tabindex="0" role="region" aria-label="Request body payload">{{ renderPayload .Payload }}</pre>
               {{ if .Replacements }}
                 <p class="block-label">Replacements</p>
                 <ul class="replacements-block">
                   {{ range .Replacements }}
-                    <li><code class="font-mono">{{ .Target }}</code> &larr; {{ renderValue .Value }}</li>
+                    <li><code class="font-mono">{{ .Target }}</code> <span aria-hidden="true">&larr;</span> {{ renderValue .Value }}</li>
                   {{ end }}
                 </ul>
               {{ end }}
@@ -921,6 +924,7 @@
                       <span class="action-meta">unresolved reference</span>
                     {{ else }}
                       <span class="action-tag">{{ .Type }}</span>
+                      {{ with .Name }}<code class="kv-key">{{ . }}</code>{{ end }}
                       {{ if .Inherited }}<span class="action-meta">workflow</span>{{ end }}
                     {{ end }}
                     {{ if .StepID }}
@@ -960,6 +964,7 @@
                       <span class="action-meta">unresolved reference</span>
                     {{ else }}
                       <span class="action-tag">{{ .Type }}</span>
+                      {{ with .Name }}<code class="kv-key">{{ . }}</code>{{ end }}
                       {{ if .Inherited }}<span class="action-meta">workflow</span>{{ end }}
                     {{ end }}
                     {{ if .StepID }}
@@ -1021,10 +1026,10 @@
       {{ end }}
     </section>
 
-    </div>{{/* .flow */}}
+    </main>{{/* .flow */}}
 
-    <footer class="footer">Generated by <a href="https://github.com/emmanuelperu/arazzo-maestro" target="_blank" rel="noopener noreferrer">arazzo-maestro</a></footer>
+    <footer class="footer">Generated by <a href="https://github.com/emmanuelperu/arazzo-maestro" target="_blank" rel="noopener noreferrer" aria-label="arazzo-maestro (opens in a new tab)">arazzo-maestro<span aria-hidden="true"> ↗</span></a></footer>
 
-  </main>
+  </div>
 </body>
 </html>

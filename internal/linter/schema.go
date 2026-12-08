@@ -16,6 +16,7 @@
 package linter
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -57,7 +58,7 @@ func lazySchema(url string, raw []byte, patch func(map[string]any) error) func()
 			}
 		}
 		compiler := jsonschema.NewCompiler()
-		if err := compiler.AddResource(url, strings.NewReader(string(raw))); err != nil {
+		if err := compiler.AddResource(url, bytes.NewReader(raw)); err != nil {
 			return nil, fmt.Errorf("adding %s: %w", url, err)
 		}
 		return compiler.Compile(url)

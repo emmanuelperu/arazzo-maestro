@@ -10,7 +10,7 @@
 FROM scratch
 
 LABEL org.opencontainers.image.title="arazzo-maestro" \
-      org.opencontainers.image.description="Lint and render Arazzo workflow specifications." \
+      org.opencontainers.image.description="Lint, render and generate tests from Arazzo workflow specifications." \
       org.opencontainers.image.source="https://github.com/emmanuelperu/arazzo-maestro" \
       org.opencontainers.image.licenses="Apache-2.0"
 

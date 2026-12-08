@@ -9,8 +9,8 @@ Before changing code, read these three rule files: they are
 non-negotiable for any contribution:
 
 1. [`.agents/rules/eco-design.md`](./.agents/rules/eco-design.md):
-   why the generated HTML has 1 network request and uses only system
-   fonts.
+   why the generated HTML makes no network request and uses only
+   system fonts.
 2. [`.agents/rules/accessibility.md`](./.agents/rules/accessibility.md):
    why every built-in theme passes WCAG 2.2 AA on its critical colour
    pairs.
@@ -96,13 +96,12 @@ Before sending a PR, please confirm:
 
 ### Tests
 
-- Use the stdlib `testing` package. We rely on
-  [`google/go-cmp`](https://github.com/google/go-cmp) only where
-  structured diffs are unavoidable.
+- Use the stdlib `testing` package, no external test framework.
 - Table-driven tests for sets of similar cases; one `t.Run` per case
   otherwise.
-- Golden files for HTML rendering: one per theme, byte-for-byte
-  comparison.
+- No golden files for HTML rendering: renderer tests assert on the
+  fragments they cover; a change to the rendered page is reviewed by
+  comparing renders from `main` and the branch (see `AGENTS.md`).
 
 ### Comments
 

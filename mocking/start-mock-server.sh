@@ -3,7 +3,7 @@
 # examples/, so the generated e2e (Hurl) and perf (k6) tests can run
 # against real mocks. See mocking/README.md for the conventions the
 # contracts must follow (named examples, request/response name matching).
-set -e
+set -euo pipefail
 
 cd "$(dirname "$0")"
 
@@ -21,8 +21,15 @@ MICROCKS_API='http://localhost:8082/api'
 docker compose down
 docker compose up -d
 
-until curl -s -o /dev/null "$MICROCKS_API/services"; do
-  echo "Waiting for Microcks to be up..."
+attempt=0
+until curl -sf -o /dev/null "$MICROCKS_API/services"; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -gt 36 ]; then
+    echo "Error: Microcks did not answer on $MICROCKS_API within 3 minutes."
+    echo "  Check the containers with: docker compose -f mocking/docker-compose.yml logs"
+    exit 1
+  fi
+  echo "Waiting for Microcks to be up ($attempt/36)..."
   sleep 5
 done
 
@@ -35,7 +42,7 @@ for spec in ../examples/*.yaml; do
     *.arazzo.yaml) continue ;;
   esac
   printf '%-45s -> ' "$(basename "$spec")"
-  curl -s -F "file=@$spec" -F "mainArtifact=true" "$MICROCKS_API/artifact/upload"
+  curl -sSf -F "file=@$spec" -F "mainArtifact=true" "$MICROCKS_API/artifact/upload"
   echo ""
 done
 
@@ -51,7 +58,7 @@ done
 # ------------------------------------------------------------------
 echo ""
 echo "=== Configuring the payment JSON_BODY dispatcher (Shop API) ==="
-shop_id=$(curl -s "$MICROCKS_API/services?page=0&size=20" | python3 -c "
+shop_id=$(curl -sSf "$MICROCKS_API/services?page=0&size=20" | python3 -c "
 import json, sys
 services = json.load(sys.stdin)
 print(next(s['id'] for s in services if s['name'] == 'Shop API'))
@@ -61,7 +68,7 @@ print(next(s['id'] for s in services if s['name'] == 'Shop API'))
 # (empty when none). Without them Microcks cannot route the request
 # and every payment answers 404.
 payment_resource_paths() {
-  curl -s "$MICROCKS_API/services/$shop_id?messages=false" | python3 -c "
+  curl -sf "$MICROCKS_API/services/$shop_id?messages=false" | python3 -c "
 import json, sys
 data = json.load(sys.stdin)
 service = data.get('service', data)
@@ -80,7 +87,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
   sleep 2
 done
 
-curl -s -X PUT "$MICROCKS_API/services/$shop_id/operation?operationName=POST%20/orders/%7BorderId%7D/payment" \
+curl -sSf -X PUT "$MICROCKS_API/services/$shop_id/operation?operationName=POST%20/orders/%7BorderId%7D/payment" \
   -H 'Content-Type: application/json' \
   --data-raw '{"defaultDelay":0,"dispatcher":"JSON_BODY","dispatcherRules":"{\"exp\": \"/cardNumber\", \"operator\": \"equals\", \"cases\": {\"4111111111111111\": \"success\", \"4111111111110002\": \"refused\", \"default\": \"success\"}}","parameterConstraints":[]}' \
   > /dev/null
@@ -115,6 +122,7 @@ echo "  Orders API:   http://localhost:8082/rest/Orders+API/1.0.0"
 echo "  Checkout API: http://localhost:8082/rest/Checkout+API+(branching+demo)/1.0.0"
 echo "  Flights API:  http://localhost:8082/rest/Flights+API/1.0.0"
 echo "  Hotels API:   http://localhost:8082/rest/Hotels+API/1.0.0"
+echo "  Order Events: http://localhost:8082/rest/Order+Events+HTTP+API/1.0.0"
 echo ""
 echo "Run the generated tests against the mocks (from the repo root):"
 echo ""

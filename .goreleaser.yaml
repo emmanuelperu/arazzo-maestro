@@ -17,7 +17,8 @@ project_name: arazzo-maestro
 
 before:
   hooks:
-    - go mod tidy
+    # Fail on an untidy go.mod rather than rewrite it mid-release.
+    - go mod tidy -diff
     - go mod verify
 
 builds:
@@ -149,7 +150,7 @@ release:
 
     ```sh
     cosign verify-blob \
-      --certificate-identity-regexp 'https://github.com/emmanuelperu/arazzo-maestro/.github/workflows/release.yml@.*' \
+      --certificate-identity-regexp 'https://github.com/emmanuelperu/arazzo-maestro/.github/workflows/release.yml@refs/tags/v.*' \
       --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
       --bundle arazzo-maestro_<version>_<os>_<arch>.tar.gz.sig \
       arazzo-maestro_<version>_<os>_<arch>.tar.gz

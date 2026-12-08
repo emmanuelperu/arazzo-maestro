@@ -245,8 +245,8 @@ func checkUniqueWorkflowIDs(doc *model.ArazzoDocument) []Issue {
 		}
 		seen[wf.WorkflowID]++
 	}
-	for id, n := range seen {
-		if n > 1 {
+	for _, id := range slices.Sorted(maps.Keys(seen)) {
+		if n := seen[id]; n > 1 {
 			issues = append(issues, Issue{
 				Severity: SeverityError,
 				Path:     "workflows",
@@ -269,8 +269,8 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs map
 		}
 		seenSteps[step.StepID]++
 	}
-	for id, n := range seenSteps {
-		if n > 1 {
+	for _, id := range slices.Sorted(maps.Keys(seenSteps)) {
+		if n := seenSteps[id]; n > 1 {
 			issues = append(issues, Issue{
 				Severity: SeverityError,
 				Path:     path + ".steps",
@@ -281,8 +281,8 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs map
 
 	// Workflow-level outputs may reference any declared step's outputs.
 	for _, out := range wf.Outputs {
-		issues = append(issues, checkStepsRef(out.Expression, wf, path+".outputs."+out.Name, -1)...)
-		issues = append(issues, checkStepsRef(out.Context, wf, path+".outputs."+out.Name+".context", -1)...)
+		issues = append(issues, checkStepsRef(out.Expression, wf, path+".outputs."+out.Name, -1, false)...)
+		issues = append(issues, checkStepsRef(out.Context, wf, path+".outputs."+out.Name+".context", -1, false)...)
 	}
 
 	// Each dependsOn entry must name a workflow of this document or use
@@ -308,7 +308,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs map
 			issues = append(issues, checkComponentRef(p.Reference, "parameters", comps.Parameters, fmt.Sprintf("%s.parameters[%d]", path, pi))...)
 			continue
 		}
-		issues = append(issues, checkStepsRefInValue(p.Value, wf, path+".parameters."+p.Name, -1)...)
+		issues = append(issues, checkStepsRefInValue(p.Value, wf, path+".parameters."+p.Name, -1, false)...)
 		issues = append(issues, warnDefaultStepsRef(p.Value, path+".parameters."+p.Name)...)
 	}
 	for ai, a := range wf.SuccessActions {
@@ -338,7 +338,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs map
 			issues = append(issues, checkStepDependsOn(dep, step.StepID, wf, doc, sourceTypes, stepPath+".dependsOn")...)
 		}
 		issues = append(issues, checkAsyncFields(step, doc.SourceDescriptions, stepPath)...)
-		issues = append(issues, checkStepsRef(step.CorrelationID, wf, stepPath+".correlationId", i)...)
+		issues = append(issues, checkStepsRef(step.CorrelationID, wf, stepPath+".correlationId", i, false)...)
 		// Inherited parameters are validated once at the workflow level
 		// above; pi indexes the step's own YAML entries.
 		for pi, p := range model.OwnParameters(step.Parameters) {
@@ -348,21 +348,21 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs map
 				issues = append(issues, checkComponentRef(p.Reference, "parameters", comps.Parameters, fmt.Sprintf("%s.parameters[%d]", stepPath, pi))...)
 				continue
 			}
-			issues = append(issues, checkStepsRefInValue(p.Value, wf, stepPath+".parameters."+p.Name, i)...)
+			issues = append(issues, checkStepsRefInValue(p.Value, wf, stepPath+".parameters."+p.Name, i, false)...)
 		}
 		if step.RequestBody != nil {
-			issues = append(issues, checkStepsRefInValue(step.RequestBody.Payload, wf, stepPath+".requestBody.payload", i)...)
+			issues = append(issues, checkStepsRefInValue(step.RequestBody.Payload, wf, stepPath+".requestBody.payload", i, false)...)
 			for ri, r := range step.RequestBody.Replacements {
-				issues = append(issues, checkStepsRefInValue(r.Value, wf, fmt.Sprintf("%s.requestBody.replacements[%d].value", stepPath, ri), i)...)
+				issues = append(issues, checkStepsRefInValue(r.Value, wf, fmt.Sprintf("%s.requestBody.replacements[%d].value", stepPath, ri), i, false)...)
 			}
 		}
 		for _, out := range step.Outputs {
-			issues = append(issues, checkStepsRef(out.Expression, wf, stepPath+".outputs."+out.Name, i)...)
-			issues = append(issues, checkStepsRef(out.Context, wf, stepPath+".outputs."+out.Name+".context", i)...)
+			issues = append(issues, checkStepsRef(out.Expression, wf, stepPath+".outputs."+out.Name, i, false)...)
+			issues = append(issues, checkStepsRef(out.Context, wf, stepPath+".outputs."+out.Name+".context", i, false)...)
 		}
 		for _, c := range step.SuccessCriteria {
-			issues = append(issues, checkStepsRef(c.Condition, wf, stepPath+".successCriteria", i)...)
-			issues = append(issues, checkStepsRef(c.Context, wf, stepPath+".successCriteria.context", i)...)
+			issues = append(issues, checkStepsRef(c.Condition, wf, stepPath+".successCriteria", i, false)...)
+			issues = append(issues, checkStepsRef(c.Context, wf, stepPath+".successCriteria.context", i, false)...)
 		}
 		for ai, a := range step.OnSuccess {
 			if a.Inherited {
@@ -542,19 +542,14 @@ func checkAction(typ, stepID, workflowID string, criteria []model.SuccessCriteri
 		}
 	}
 	// Action criteria evaluate after the step has run, so the current
-	// step's outputs are in scope: only later steps are out of reach. A
-	// workflow-level action (stepIndex -1) applies to every step, so any
-	// declared step may be referenced.
-	critIndex := stepIndex + 1
-	if stepIndex < 0 {
-		critIndex = -1
-	}
+	// step's outputs are in scope. A workflow-level action (stepIndex -1)
+	// applies to every step, so any declared step may be referenced.
 	for _, c := range criteria {
-		issues = append(issues, checkStepsRef(c.Condition, wf, path+".criteria", critIndex)...)
-		issues = append(issues, checkStepsRef(c.Context, wf, path+".criteria.context", critIndex)...)
+		issues = append(issues, checkStepsRef(c.Condition, wf, path+".criteria", stepIndex, true)...)
+		issues = append(issues, checkStepsRef(c.Context, wf, path+".criteria.context", stepIndex, true)...)
 	}
 	for _, p := range params {
-		issues = append(issues, checkStepsRefInValue(p.Value, wf, path+".parameters."+p.Name, critIndex)...)
+		issues = append(issues, checkStepsRefInValue(p.Value, wf, path+".parameters."+p.Name, stepIndex, true)...)
 	}
 	return issues
 }
@@ -679,10 +674,12 @@ func stepsRefs(s string) []stepsRef {
 }
 
 // checkStepsRef inspects a single string for `$steps.X.outputs.Y` refs.
-// stepIndex is the index of the step holding the expression, refs may
-// only point at earlier steps (or at the same step if stepIndex == -1,
-// meaning the expression is on the workflow itself).
-func checkStepsRef(expr string, wf *model.Workflow, path string, stepIndex int) []Issue {
+// stepIndex is the index of the step holding the expression, -1 for the
+// workflow itself (any step may then be referenced). Refs point at
+// earlier steps, or at the holding step too when the expression is
+// evaluated after it ran. A later step is only a warning when a goto or
+// retry can run it before the holding step.
+func checkStepsRef(expr string, wf *model.Workflow, path string, stepIndex int, after bool) []Issue {
 	if expr == "" {
 		return nil
 	}
@@ -702,13 +699,20 @@ func checkStepsRef(expr string, wf *model.Workflow, path string, stepIndex int) 
 			})
 			continue
 		}
-		if stepIndex >= 0 && idx >= stepIndex {
+		if stepIndex >= 0 && (idx > stepIndex || idx == stepIndex && !after) {
+			if !runsBefore(wf, idx, stepIndex) {
+				issues = append(issues, Issue{
+					Severity: SeverityError,
+					Path:     path,
+					Message:  fmt.Sprintf("reference $steps.%s.outputs.%s: step %q is not declared before this one", targetStep, targetOutput, targetStep),
+				})
+				continue
+			}
 			issues = append(issues, Issue{
-				Severity: SeverityError,
+				Severity: SeverityWarning,
 				Path:     path,
-				Message:  fmt.Sprintf("reference $steps.%s.outputs.%s: step %q is not declared before this one", targetStep, targetOutput, targetStep),
+				Message:  fmt.Sprintf("reference $steps.%s.outputs.%s: step %q is declared after this one, so its output exists only on paths where a goto or retry runs it first", targetStep, targetOutput, targetStep),
 			})
-			continue
 		}
 		if !hasOutput(step, targetOutput) {
 			msg := fmt.Sprintf("reference $steps.%s.outputs.%s: step %q does not declare output %q", targetStep, targetOutput, targetStep, targetOutput)
@@ -728,24 +732,62 @@ func checkStepsRef(expr string, wf *model.Workflow, path string, stepIndex int) 
 	return issues
 }
 
-func checkStepsRefInValue(v any, wf *model.Workflow, path string, stepIndex int) []Issue {
+func checkStepsRefInValue(v any, wf *model.Workflow, path string, stepIndex int, after bool) []Issue {
 	switch t := v.(type) {
 	case string:
-		return checkStepsRef(t, wf, path, stepIndex)
+		return checkStepsRef(t, wf, path, stepIndex, after)
 	case map[string]any:
 		var out []Issue
-		for k, val := range t {
-			out = append(out, checkStepsRefInValue(val, wf, path+"."+k, stepIndex)...)
+		for _, k := range slices.Sorted(maps.Keys(t)) {
+			out = append(out, checkStepsRefInValue(t[k], wf, path+"."+k, stepIndex, after)...)
 		}
 		return out
 	case []any:
 		var out []Issue
 		for i, val := range t {
-			out = append(out, checkStepsRefInValue(val, wf, fmt.Sprintf("%s[%d]", path, i), stepIndex)...)
+			out = append(out, checkStepsRefInValue(val, wf, fmt.Sprintf("%s[%d]", path, i), stepIndex, after)...)
 		}
 		return out
 	}
 	return nil
+}
+
+// runsBefore reports whether step `to` can run after step `from`: steps
+// fall through in declaration order (Workflow `steps` is an ordered
+// list) and an action's stepId transfers control to that step.
+func runsBefore(wf *model.Workflow, from, to int) bool {
+	seen := make([]bool, len(wf.Steps))
+	queue := []int{from}
+	for len(queue) > 0 {
+		i := queue[0]
+		queue = queue[1:]
+		next := []int{i + 1}
+		for _, a := range wf.Steps[i].OnSuccess {
+			next = append(next, actionTarget(wf, a.Type, a.StepID))
+		}
+		for _, a := range wf.Steps[i].OnFailure {
+			next = append(next, actionTarget(wf, a.Type, a.StepID))
+		}
+		for _, n := range next {
+			if n < 0 || n >= len(wf.Steps) || seen[n] {
+				continue
+			}
+			if n == to {
+				return true
+			}
+			seen[n] = true
+			queue = append(queue, n)
+		}
+	}
+	return false
+}
+
+func actionTarget(wf *model.Workflow, typ, stepID string) int {
+	if (typ != "goto" && typ != "retry") || stepID == "" {
+		return -1
+	}
+	idx, _ := findStep(wf, stepID)
+	return idx
 }
 
 func findStep(wf *model.Workflow, stepID string) (int, *model.Step) {

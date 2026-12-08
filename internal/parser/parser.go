@@ -8,6 +8,8 @@
 package parser
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -19,15 +21,19 @@ import (
 )
 
 // ArazzoParseError is returned when the YAML cannot be turned into a
-// model.ArazzoDocument.
+// model.ArazzoDocument; Err is the wrapped cause, if any.
 type ArazzoParseError struct {
 	Msg string
+	Err error
 }
 
 func (e *ArazzoParseError) Error() string { return e.Msg }
 
+func (e *ArazzoParseError) Unwrap() error { return e.Err }
+
 func errf(format string, args ...any) *ArazzoParseError {
-	return &ArazzoParseError{Msg: fmt.Sprintf(format, args...)}
+	err := fmt.Errorf(format, args...)
+	return &ArazzoParseError{Msg: err.Error(), Err: errors.Unwrap(err)}
 }
 
 // ParseFile loads an Arazzo YAML file from disk and parses it.
@@ -43,7 +49,7 @@ func ParseFile(path string) (*model.ArazzoDocument, error) {
 func ParseBytes(raw []byte) (*model.ArazzoDocument, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(raw, &root); err != nil {
-		return nil, errf("invalid YAML: %s", err)
+		return nil, errf("invalid YAML: %w", err)
 	}
 	if err := checkAliases(&root); err != nil {
 		return nil, err
@@ -51,7 +57,7 @@ func ParseBytes(raw []byte) (*model.ArazzoDocument, error) {
 	expandAliases(&root, map[*yaml.Node]bool{})
 	top := unwrapDocument(&root)
 	if top == nil || top.Kind != yaml.MappingNode {
-		return nil, errf("Top-level YAML must be a mapping")
+		return nil, errf("top-level YAML must be a mapping")
 	}
 	return parseDocument(top)
 }
@@ -91,11 +97,7 @@ func parseDocument(n *yaml.Node) (*model.ArazzoDocument, error) {
 				}
 			}
 		case "sourceDescriptions":
-			sources, err := parseSourceDescriptions(kv.Value)
-			if err != nil {
-				return nil, err
-			}
-			doc.SourceDescriptions = sources
+			doc.SourceDescriptions = parseSourceDescriptions(kv.Value)
 		case "workflows":
 			workflows, err := parseWorkflows(kv.Value)
 			if err != nil {
@@ -111,7 +113,6 @@ func parseDocument(n *yaml.Node) (*model.ArazzoDocument, error) {
 	return doc, nil
 }
 
-// parseStringSequence reads a YAML sequence of scalars.
 func parseStringSequence(n *yaml.Node) []string {
 	if n == nil || n.Kind != yaml.SequenceNode {
 		return nil
@@ -123,17 +124,12 @@ func parseStringSequence(n *yaml.Node) []string {
 	return out
 }
 
-// mergeWorkflowDefaults copies the workflow-level parameters and
-// success/failure actions into every step, per the spec: they apply to
-// all steps, can be overridden at the step level (same name, plus `in`
-// for parameters) and cannot be removed. Inherited copies are flagged
-// so the linter validates them once at the workflow level and the
-// renderer can badge their origin. Unresolved reusable entries are not
-// propagated: they carry nothing and are reported at their declaration.
-// Inherited actions come after the step's own: actions run in order, the
-// first match wins, and step-level actions take precedence.
-// The copies share inner slice/map backing (criteria, composite values)
-// with the declared defaults; consumers treat the model as read-only.
+// mergeWorkflowDefaults copies the workflow-level parameters and actions
+// into every step: per the spec they apply to all steps and can be
+// overridden (same name, plus `in` for parameters) but not removed.
+// Inherited actions come after the step's own, which take precedence.
+// Unresolved reusable entries are not propagated (reported where
+// declared). Copies share inner backing; the model is read-only.
 func mergeWorkflowDefaults(doc *model.ArazzoDocument) {
 	for wi := range doc.Workflows {
 		wf := &doc.Workflows[wi]
@@ -164,8 +160,6 @@ func mergeParameters(defaults, own []model.Parameter) []model.Parameter {
 	return append(merged, own...)
 }
 
-// overridesParameter reports whether the step declares its own
-// parameter with the same identity (name + in) as the default.
 func overridesParameter(own []model.Parameter, d model.Parameter) bool {
 	for _, p := range own {
 		if p.Reference == "" && p.Name == d.Name && p.In == d.In {
@@ -217,8 +211,6 @@ func mergeFailureActions(defaults, own []model.FailureAction) []model.FailureAct
 	return append(own, merged...)
 }
 
-// overridesAction reports whether the step declares its own action with
-// the same name as the default (actions are identified by name).
 func overridesAction(ownNames []string, name string) bool {
 	for _, n := range ownNames {
 		if n == name {
@@ -248,10 +240,9 @@ func parseComponents(n *yaml.Node) model.Components {
 	return c
 }
 
-// parseComponentMap reads one components sub-map (name to object) with
-// the per-kind item parser. Non-mapping definitions are skipped (the
-// schema pass reports them), so a reference to one stays unresolved
-// instead of inlining an empty struct.
+// parseComponentMap skips non-mapping definitions (the schema pass
+// reports them), so a reference to one stays unresolved instead of
+// inlining an empty struct.
 func parseComponentMap[T any](n *yaml.Node, parse func(*yaml.Node) T) map[string]T {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
@@ -266,12 +257,10 @@ func parseComponentMap[T any](n *yaml.Node, parse func(*yaml.Node) T) map[string
 	return out
 }
 
-// resolveComponentRefs inlines every Reusable Object reference into the
-// referenced component, so downstream consumers (renderer, generators)
-// never deal with indirection. Inlining clears Reference, so a non-empty Reference
-// after this pass means exactly "this entry did not resolve" (the
-// linter reports why). Inlined structs share their slice/map backing
-// with the component map; consumers treat the model as read-only.
+// resolveComponentRefs inlines every Reusable Object reference. Inlining
+// clears Reference, so a non-empty Reference afterwards means exactly
+// "this entry did not resolve". Inlined structs share backing with the
+// component map; the model is read-only.
 func resolveComponentRefs(doc *model.ArazzoDocument) {
 	for wi := range doc.Workflows {
 		wf := &doc.Workflows[wi]
@@ -324,9 +313,6 @@ func resolveFailureActionRefs(actions []model.FailureAction, components model.Co
 	}
 }
 
-// resolveComponent looks a Reusable Object reference up in the
-// components map of its kind. ok is false when ref is empty, malformed,
-// of another kind, or names no declared component.
 func resolveComponent[T any](ref, kind string, components map[string]T) (T, bool) {
 	name, ok := ComponentRefName(ref, kind)
 	if !ok {
@@ -347,9 +333,9 @@ func ComponentRefName(ref, kind string) (string, bool) {
 	return strings.TrimPrefix(ref, prefix), true
 }
 
-func parseSourceDescriptions(n *yaml.Node) ([]model.SourceDescription, error) {
+func parseSourceDescriptions(n *yaml.Node) []model.SourceDescription {
 	if n == nil || n.Kind != yaml.SequenceNode {
-		return nil, nil
+		return nil
 	}
 	out := make([]model.SourceDescription, 0, len(n.Content))
 	for _, item := range n.Content {
@@ -369,7 +355,7 @@ func parseSourceDescriptions(n *yaml.Node) ([]model.SourceDescription, error) {
 		}
 		out = append(out, src)
 	}
-	return out, nil
+	return out
 }
 
 func parseWorkflows(n *yaml.Node) ([]model.Workflow, error) {
@@ -390,7 +376,7 @@ func parseWorkflows(n *yaml.Node) ([]model.Workflow, error) {
 func parseWorkflow(n *yaml.Node) (model.Workflow, error) {
 	wf := model.Workflow{}
 	if n == nil || n.Kind != yaml.MappingNode {
-		return wf, errf("Workflow entry must be a mapping")
+		return wf, errf("workflow entry must be a mapping")
 	}
 	seenWorkflowID := false
 	for _, kv := range mappingPairs(n) {
@@ -423,7 +409,7 @@ func parseWorkflow(n *yaml.Node) (model.Workflow, error) {
 		}
 	}
 	if !seenWorkflowID {
-		return wf, errf("Workflow is missing required field 'workflowId'")
+		return wf, errf("workflow is missing required field 'workflowId'")
 	}
 	return wf, nil
 }
@@ -434,10 +420,8 @@ func parseInputs(n *yaml.Node) []model.InputProperty {
 	return out
 }
 
-// collectInputProperties walks one level of a JSON Schema object node:
-// its `properties` become InputProperty entries (marked by `required`),
-// and nested object properties recurse with a dotted prefix so they can
-// be declared and documented individually.
+// collectInputProperties flattens nested object properties to dotted
+// names so they can be declared and documented individually.
 func collectInputProperties(schema *yaml.Node, prefix string, out *[]model.InputProperty) {
 	if schema == nil || schema.Kind != yaml.MappingNode {
 		return
@@ -465,6 +449,9 @@ func collectInputProperties(schema *yaml.Node, prefix string, out *[]model.Input
 				switch specKV.Key {
 				case "type":
 					prop.Type = scalarString(specKV.Value)
+					if specKV.Value.Kind == yaml.SequenceNode {
+						prop.Type = strings.Join(parseStringSequence(specKV.Value), " | ")
+					}
 				case "default":
 					prop.Default = nodeToAny(specKV.Value)
 				case "properties":
@@ -500,7 +487,7 @@ func parseSteps(n *yaml.Node) ([]model.Step, error) {
 func parseStep(n *yaml.Node) (model.Step, error) {
 	step := model.Step{}
 	if n == nil || n.Kind != yaml.MappingNode {
-		return step, errf("Step entry must be a mapping")
+		return step, errf("step entry must be a mapping")
 	}
 	seenStepID := false
 	for _, kv := range mappingPairs(n) {
@@ -521,7 +508,7 @@ func parseStep(n *yaml.Node) (model.Step, error) {
 		case "action":
 			step.Action = scalarString(kv.Value)
 		case "correlationId":
-			step.CorrelationID = scalarString(kv.Value)
+			step.CorrelationID = correlationID(kv.Value)
 		case "timeout":
 			step.Timeout = scalarInt(kv.Value)
 		case "dependsOn":
@@ -541,7 +528,7 @@ func parseStep(n *yaml.Node) (model.Step, error) {
 		}
 	}
 	if !seenStepID {
-		return step, errf("Step is missing required field 'stepId'")
+		return step, errf("step is missing required field 'stepId'")
 	}
 	return step, nil
 }
@@ -560,9 +547,8 @@ func parseSuccessActions(n *yaml.Node) []model.SuccessAction {
 	return out
 }
 
-// parseSuccessAction reads one Success Action Object, or a Reusable
-// Object entry (only `reference` is then set; resolveComponentRefs
-// inlines it afterwards).
+// parseSuccessAction also reads a Reusable Object entry (only
+// `reference` set), inlined later by resolveComponentRefs.
 func parseSuccessAction(item *yaml.Node) model.SuccessAction {
 	a := model.SuccessAction{}
 	if item == nil || item.Kind != yaml.MappingNode {
@@ -603,9 +589,8 @@ func parseFailureActions(n *yaml.Node) []model.FailureAction {
 	return out
 }
 
-// parseFailureAction reads one Failure Action Object, or a Reusable
-// Object entry (only `reference` is then set; resolveComponentRefs
-// inlines it afterwards).
+// parseFailureAction also reads a Reusable Object entry (only
+// `reference` set), inlined later by resolveComponentRefs.
 func parseFailureAction(item *yaml.Node) model.FailureAction {
 	a := model.FailureAction{}
 	if item == nil || item.Kind != yaml.MappingNode {
@@ -624,8 +609,9 @@ func parseFailureAction(item *yaml.Node) model.FailureAction {
 		case "retryAfter":
 			a.RetryAfter = scalarFloat(kv.Value)
 		case "retryLimit":
+			// An explicit null leaves the spec default (a single retry).
 			a.RetryLimit = scalarInt(kv.Value)
-			a.RetryLimitSet = true
+			a.RetryLimitSet = scalarString(kv.Value) != ""
 		case "criteria":
 			a.Criteria = parseSuccessCriteria(kv.Value)
 		case "parameters":
@@ -637,32 +623,42 @@ func parseFailureAction(item *yaml.Node) model.FailureAction {
 	return a
 }
 
-// scalarFloat returns the numeric value of a scalar node, or 0 if the
-// node is missing or not parseable as a number.
+// scalarFloat and scalarInt decode through yaml.v3 so YAML number forms
+// (0x10, 0o17, 1_000) read as numbers; anything else reads as 0.
 func scalarFloat(n *yaml.Node) float64 {
-	s := scalarString(n)
-	if s == "" {
-		return 0
+	if v, ok := leadingZeroDecimal(scalarString(n)); ok {
+		return float64(v)
 	}
-	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	var v float64
+	if scalarString(n) == "" || n.Decode(&v) != nil {
 		return 0
 	}
 	return v
 }
 
-// scalarInt returns the integer value of a scalar node, or 0 if the
-// node is missing or not parseable as an int.
 func scalarInt(n *yaml.Node) int {
-	s := scalarString(n)
-	if s == "" {
-		return 0
+	if s := scalarString(n); leadingZeroRe.MatchString(s) {
+		v, _ := strconv.Atoi(s)
+		return v
 	}
-	v, err := strconv.Atoi(s)
-	if err != nil {
+	var v int
+	if scalarString(n) == "" || n.Decode(&v) != nil {
 		return 0
 	}
 	return v
+}
+
+// correlationID keeps a non-scalar correlationId (the 1.1 schema allows
+// objects and arrays) as JSON text instead of dropping it.
+func correlationID(n *yaml.Node) string {
+	if n == nil || n.Kind == yaml.ScalarNode {
+		return scalarString(n)
+	}
+	raw, err := json.Marshal(nodeToAny(n))
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
 
 func parseParameters(n *yaml.Node) []model.Parameter {
@@ -679,9 +675,8 @@ func parseParameters(n *yaml.Node) []model.Parameter {
 	return out
 }
 
-// parseParameter reads one Parameter Object, or a Reusable Object entry
-// (`reference` plus an optional overriding `value`;
-// resolveComponentRefs inlines it afterwards).
+// parseParameter also reads a Reusable Object entry (`reference` plus an
+// optional overriding `value`), inlined later by resolveComponentRefs.
 func parseParameter(item *yaml.Node) model.Parameter {
 	param := model.Parameter{}
 	if item == nil || item.Kind != yaml.MappingNode {
@@ -720,10 +715,9 @@ func parseRequestBody(n *yaml.Node) *model.RequestBody {
 	return body
 }
 
-// parseReplacements reads the `replacements` array of Payload Replacement
-// Objects. Entries missing the required `target` key are skipped (the
-// schema pass reports them upstream); an explicit `target: ""` is kept,
-// it is the valid RFC 6901 whole-document pointer.
+// parseReplacements skips entries without the required `target` (the
+// schema pass reports them) but keeps `target: ""`, the RFC 6901
+// whole-document pointer.
 func parseReplacements(n *yaml.Node) []model.Replacement {
 	if n == nil || n.Kind != yaml.SequenceNode {
 		return nil
@@ -803,8 +797,8 @@ func parseSuccessCriteria(n *yaml.Node) []model.SuccessCriterion {
 	return out
 }
 
-// parseOutputs preserves the declaration order of an `outputs` mapping,
-// whose values are runtime expressions or Arazzo 1.1 Selector Objects.
+// parseOutputs keeps declaration order; values are runtime expressions
+// or Arazzo 1.1 Selector Objects.
 func parseOutputs(n *yaml.Node) []model.OutputEntry {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
@@ -832,8 +826,8 @@ func parseOutputs(n *yaml.Node) []model.OutputEntry {
 	return out
 }
 
-// expressionTypeName reads a selector type given either as a plain
-// string or as an Expression Type Object ({type, version}).
+// expressionTypeName accepts a plain string or an Expression Type
+// Object ({type, version}).
 func expressionTypeName(n *yaml.Node) string {
 	for _, kv := range mappingPairs(n) {
 		if kv.Key == "type" {

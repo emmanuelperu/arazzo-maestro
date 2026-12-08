@@ -90,30 +90,42 @@ func runLint(cmd *cobra.Command, paths []string, remote *remoteFlags) error {
 		return err
 	}
 	prefix := ""
-	total := 0
-	hasError := false
+	errorCount, warningCount := 0, 0
+	var readErrs []error
 	for _, path := range paths {
 		if len(paths) > 1 {
 			prefix = path + ": "
 		}
 		issues, err := linter.LintFile(path, remoteOpts)
 		if err != nil {
-			return fmt.Errorf("failed to read %s: %w", path, err)
+			readErr := fmt.Errorf("failed to read %s: %w", path, err)
+			if len(paths) == 1 {
+				return readErr
+			}
+			fmt.Fprintln(cmd.ErrOrStderr(), "error:", readErr)
+			readErrs = append(readErrs, readErr)
+			continue
 		}
 		if len(issues) == 0 {
 			fmt.Fprintf(cmd.OutOrStdout(), "OK: %s, no issues found\n", path)
 			continue
 		}
-		total += len(issues)
 		for _, issue := range issues {
 			fmt.Fprintln(cmd.OutOrStdout(), prefix+issue.String())
 			if issue.Severity == linter.SeverityError {
-				hasError = true
+				errorCount++
+			} else {
+				warningCount++
 			}
 		}
 	}
-	if hasError {
-		return fmt.Errorf("%d issue(s) found", total)
+	switch {
+	case len(readErrs) > 0:
+		return fmt.Errorf("%d file(s) could not be read, %d issue(s) found: %w", len(readErrs), errorCount+warningCount, errors.Join(readErrs...))
+	case errorCount > 0 && warningCount > 0:
+		return fmt.Errorf("%d error(s) and %d warning(s) found", errorCount, warningCount)
+	case errorCount > 0:
+		return fmt.Errorf("%d issue(s) found", errorCount)
 	}
 	return nil
 }
@@ -221,11 +233,16 @@ func runView(cmd *cobra.Command, path string, opts *viewOptions) error {
 		return err
 	}
 	if len(workflows) == 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: no workflows found in %s\n", path)
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: no workflows found in %s\n", path)
 		return nil
 	}
 
 	if format == formatMermaid {
+		for _, name := range []string{"theme", "themes", "layout"} {
+			if cmd.Flags().Changed(name) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: --%s is ignored with --format mermaid\n", name)
+			}
+		}
 		return writeMermaid(cmd, workflows, opts.output)
 	}
 	return writeHTML(cmd, doc, workflows, opts, viewSources(cmd, doc, filepath.Dir(path)))

@@ -7,10 +7,12 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -40,8 +42,10 @@ var requiredColors = []string{
 	"footer",
 }
 
-// hexColorRe matches #RGB, #RRGGBB, or #RRGGBBAA.
-var hexColorRe = regexp.MustCompile(`^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$`)
+// hexColorRe matches #RGB or #RRGGBB. Alpha forms are refused: the
+// contrast of a translucent color depends on what it is drawn over,
+// which the audit cannot know.
+var hexColorRe = regexp.MustCompile(`^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$`)
 
 // Theme is a fully-resolved theme ready to be passed to the renderer.
 type Theme struct {
@@ -99,15 +103,18 @@ func (r *Registry) MergeFile(path string) error {
 	if err != nil {
 		return err
 	}
+	merged := maps.Clone(r.themes)
 	for _, t := range themes {
-		r.themes[t.Name] = t
+		merged[t.Name] = t
 	}
+	def := r.Default
 	if defaultName != "" {
-		r.Default = defaultName
+		def = defaultName
 	}
-	if _, ok := r.themes[r.Default]; !ok {
-		return fmt.Errorf("%s: default theme %q is not defined", path, r.Default)
+	if _, ok := merged[def]; !ok {
+		return fmt.Errorf("%s: default theme %q is not defined", path, def)
 	}
+	r.themes, r.Default = merged, def
 	return nil
 }
 
@@ -119,7 +126,7 @@ func (r *Registry) Resolve(explicit string) (*Theme, error) {
 	}
 	t, ok := r.themes[name]
 	if !ok {
-		return nil, fmt.Errorf("theme %q not found. Available: %s", name, joinNames(r.List()))
+		return nil, fmt.Errorf("theme %q not found. Available: %s", name, strings.Join(r.List(), ", "))
 	}
 	return &t, nil
 }
@@ -176,6 +183,9 @@ var criticalPairs = []struct {
 	{"textMuted", "cardHeaderBg", textContrast},
 	{"heading", "bg", textContrast},
 	{"heading", "cardBg", textContrast},
+	{"heading", "cardHeaderBg", textContrast},
+	{"rail", "cardHeaderBg", textContrast},    // the step number
+	{"runtime", "cardHeaderBg", textContrast}, // the retry banner on narrow pages
 	{"runtime", "bg", textContrast},
 	{"runtime", "cardBg", textContrast},
 	{"apiLink", "bg", textContrast},
@@ -185,6 +195,8 @@ var criticalPairs = []struct {
 	{"jsonRuntime", "jsonBg", textContrast},
 	{"startText", "startBg", textContrast},
 	{"startMuted", "startBg", textContrast},
+	{"textMuted", "startBg", textContrast}, // input type tags
+	{"apiLink", "startBg", textContrast},   // dependsOn links
 	{"endText", "endBg", textContrast},
 	{"endMuted", "endBg", textContrast},
 	{"badgeText", "badgeBg", textContrast},
@@ -292,17 +304,6 @@ func finalize(rt rawTheme) (Theme, error) {
 	}, nil
 }
 
-func joinNames(names []string) string {
-	if len(names) == 0 {
-		return "<none>"
-	}
-	out := names[0]
-	for _, n := range names[1:] {
-		out += ", " + n
-	}
-	return out
-}
-
 // FontStack returns the CSS font-family value for a given font name.
 // Only system stacks are supported (see .agents/rules/eco-design.md).
 func FontStack(name string) string {
@@ -352,7 +353,7 @@ func parseHex(hex string) (r, g, b uint8) {
 		r = nibble(s[0]) * 17
 		g = nibble(s[1]) * 17
 		b = nibble(s[2]) * 17
-	case 6, 8:
+	case 6:
 		r = nibble(s[0])<<4 | nibble(s[1])
 		g = nibble(s[2])<<4 | nibble(s[3])
 		b = nibble(s[4])<<4 | nibble(s[5])
