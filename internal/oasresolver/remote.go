@@ -1,6 +1,7 @@
 package oasresolver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -64,7 +66,7 @@ func remoteURL(rawURL string) (*url.URL, bool) {
 }
 
 // fetch downloads an HTTPS source within the bounds of opts.
-func fetch(u *url.URL, opts RemoteOptions) ([]byte, error) {
+func fetch(ctx context.Context, u *url.URL, opts RemoteOptions) ([]byte, error) {
 	rawURL := u.Redacted()
 	if strings.ToLower(u.Scheme) != "https" {
 		return nil, plainHTTPError(rawURL)
@@ -79,7 +81,7 @@ func fetch(u *url.URL, opts RemoteOptions) ([]byte, error) {
 		opts.MaxSize = DefaultRemoteMaxSize
 	}
 	if opts.Transport == nil {
-		opts.Transport = guardedTransport()
+		opts.Transport = sharedGuardedTransport()
 	}
 	client := &http.Client{
 		Transport: opts.Transport,
@@ -98,7 +100,11 @@ func fetch(u *url.URL, opts RemoteOptions) ([]byte, error) {
 			return nil
 		},
 	}
-	resp, err := client.Get(u.String())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, fetchError(rawURL, err, opts)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fetchError(rawURL, err, opts)
 	}
@@ -126,13 +132,22 @@ func fetch(u *url.URL, opts RemoteOptions) ([]byte, error) {
 func blockedIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() ||
-		ip.IsUnspecified() || ip == netip.MustParseAddr("fd00:ec2::254")
+		ip.IsUnspecified() || ip == awsIPv6Metadata
 }
+
+// sharedGuardedTransport lets every fetch reuse one connection pool.
+var sharedGuardedTransport = sync.OnceValue(guardedTransport)
+
+var awsIPv6Metadata = netip.MustParseAddr("fd00:ec2::254")
 
 // guardedTransport checks the resolved address at dial time, so neither a
 // redirect nor a DNS answer can lead the fetch to a blocked address.
 func guardedTransport() http.RoundTripper {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		base = &http.Transport{Proxy: http.ProxyFromEnvironment}
+	}
+	t := base.Clone()
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 		ap, err := netip.ParseAddrPort(address)
 		if err != nil || blockedIP(ap.Addr()) {

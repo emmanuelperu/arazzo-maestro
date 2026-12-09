@@ -12,7 +12,7 @@ import (
 
 func TestLoadAllLoadsOpenAPISources(t *testing.T) {
 	path := writeSpec(t, basicSpec)
-	results := LoadAll([]model.SourceDescription{
+	results := LoadAll(t.Context(), []model.SourceDescription{
 		{Name: "api", Type: "openapi", URL: filepath.Base(path)},
 	}, filepath.Dir(path), DefaultRemoteOptions())
 	if len(results) != 1 {
@@ -28,7 +28,7 @@ func TestLoadAllLoadsOpenAPISources(t *testing.T) {
 }
 
 func TestLoadAllSkipsNonOpenAPISources(t *testing.T) {
-	results := LoadAll([]model.SourceDescription{
+	results := LoadAll(t.Context(), []model.SourceDescription{
 		{Name: "wf", Type: "arazzo", URL: "other.yaml"},
 	}, t.TempDir(), DefaultRemoteOptions())
 	if len(results) != 0 {
@@ -38,7 +38,7 @@ func TestLoadAllSkipsNonOpenAPISources(t *testing.T) {
 
 func TestLoadAllReportsMissingFile(t *testing.T) {
 	dir := t.TempDir()
-	results := LoadAll([]model.SourceDescription{
+	results := LoadAll(t.Context(), []model.SourceDescription{
 		{Name: "api", URL: "missing.yaml"},
 	}, dir, DefaultRemoteOptions())
 	if len(results) != 1 {
@@ -54,7 +54,7 @@ func TestLoadAllReportsMissingFile(t *testing.T) {
 }
 
 func TestLoadAllRejectsRemoteURLByDefault(t *testing.T) {
-	results := LoadAll([]model.SourceDescription{
+	results := LoadAll(t.Context(), []model.SourceDescription{
 		{Name: "api", URL: "https://example.com/spec.yaml"},
 	}, t.TempDir(), DefaultRemoteOptions())
 	if len(results) != 1 || results[0].Err == nil {
@@ -69,7 +69,7 @@ func TestLoadAllRejectsRemoteURLByDefault(t *testing.T) {
 }
 
 func TestLoadAllReportsInvalidURL(t *testing.T) {
-	results := LoadAll([]model.SourceDescription{{Name: "api", URL: ":"}}, t.TempDir(), DefaultRemoteOptions())
+	results := LoadAll(t.Context(), []model.SourceDescription{{Name: "api", URL: ":"}}, t.TempDir(), DefaultRemoteOptions())
 	if len(results) != 1 || results[0].Err == nil || !strings.Contains(results[0].Err.Error(), "invalid url") {
 		t.Fatalf("want an invalid url error, got %+v", results)
 	}

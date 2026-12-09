@@ -10,6 +10,7 @@
 package linter
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -24,7 +25,7 @@ import (
 // operationIndex maps a source name → its loaded OpenAPI source.
 type operationIndex map[string]*oasresolver.Source
 
-func lintCrossFile(doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) []Issue {
+func lintCrossFile(ctx context.Context, doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) []Issue {
 	if doc == nil {
 		return nil
 	}
@@ -33,7 +34,7 @@ func lintCrossFile(doc *model.ArazzoDocument, basePath string, remote oasresolve
 	var index operationIndex
 	var issues []Issue
 	if basePath != "" {
-		index, issues = buildOperationIndex(doc, basePath, remote)
+		index, issues = buildOperationIndex(ctx, doc, basePath, remote)
 	}
 	// When a single source is declared and a step uses the short
 	// `operationId: foo` form, we resolve `foo` against this source.
@@ -72,10 +73,10 @@ func nonOpenAPISource(sourceTypes map[string]string, name string) (string, bool)
 	return typ, true
 }
 
-func buildOperationIndex(doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) (operationIndex, []Issue) {
+func buildOperationIndex(ctx context.Context, doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) (operationIndex, []Issue) {
 	index := make(operationIndex, len(doc.SourceDescriptions))
 	var issues []Issue
-	for _, r := range oasresolver.LoadAll(doc.SourceDescriptions, basePath, remote) {
+	for _, r := range oasresolver.LoadAll(ctx, doc.SourceDescriptions, basePath, remote) {
 		if r.Err != nil {
 			issues = append(issues, Issue{
 				Severity: SeverityError,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -185,7 +186,7 @@ func runTestGenPerf(cmd *cobra.Command, path string, opts *testGenPerfOptions) e
 	if err != nil {
 		return err
 	}
-	files, err := generatePerfFiles(opts, remote, path)
+	files, err := generatePerfFiles(cmd.Context(), opts, remote, path)
 	if err != nil {
 		return err
 	}
@@ -202,7 +203,7 @@ func runTestGenPerf(cmd *cobra.Command, path string, opts *testGenPerfOptions) e
 // generatePerfFiles parses the Arazzo file, resolves its OpenAPI sources,
 // and writes one k6 script per selected workflow under
 // <output>/perf/<format>/<arazzo-name>/.
-func generatePerfFiles(opts *testGenPerfOptions, remote oasresolver.RemoteOptions, path string) ([]string, error) {
+func generatePerfFiles(ctx context.Context, opts *testGenPerfOptions, remote oasresolver.RemoteOptions, path string) ([]string, error) {
 	if opts.format != "k6" {
 		return nil, fmt.Errorf("unsupported format %q (supported: k6)", opts.format)
 	}
@@ -220,7 +221,7 @@ func generatePerfFiles(opts *testGenPerfOptions, remote oasresolver.RemoteOption
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse %s: %w", path, err)
 	}
-	sources, err := loadArazzoSources(doc, filepath.Dir(path), remote)
+	sources, err := loadArazzoSources(ctx, doc, filepath.Dir(path), remote)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +378,7 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 
-	files, bases, err := generateE2EFiles(e2eGenSpec{
+	files, bases, err := generateE2EFiles(cmd.Context(), e2eGenSpec{
 		output:     tmp,
 		workflowID: opts.workflowID,
 		format:     opts.format,
@@ -504,7 +505,7 @@ func runTestGenE2E(cmd *cobra.Command, path string, opts *testGenE2EOptions) err
 	if err != nil {
 		return err
 	}
-	files, _, err := generateE2EFiles(e2eGenSpec{
+	files, _, err := generateE2EFiles(cmd.Context(), e2eGenSpec{
 		output:     opts.output,
 		workflowID: opts.workflowID,
 		format:     opts.format,
@@ -538,7 +539,7 @@ type e2eGenSpec struct {
 // and writes one test file per selected workflow under
 // <output>/e2e/<format>/<arazzo-name>/. It returns the paths written, or
 // an empty slice when the file declares no (matching) workflow.
-func generateE2EFiles(spec e2eGenSpec, path string) ([]string, []hurlgen.BaseURLVar, error) {
+func generateE2EFiles(ctx context.Context, spec e2eGenSpec, path string) ([]string, []hurlgen.BaseURLVar, error) {
 	if spec.format != "hurl" {
 		return nil, nil, fmt.Errorf("unsupported format %q (supported: hurl)", spec.format)
 	}
@@ -546,7 +547,7 @@ func generateE2EFiles(spec e2eGenSpec, path string) ([]string, []hurlgen.BaseURL
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to parse %s: %w", path, err)
 	}
-	sources, err := loadArazzoSources(doc, filepath.Dir(path), spec.remote)
+	sources, err := loadArazzoSources(ctx, doc, filepath.Dir(path), spec.remote)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -626,9 +627,9 @@ func localDirName(name string) bool {
 	return strings.Trim(name, ".") != "" && filepath.IsLocal(name)
 }
 
-func loadArazzoSources(doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) (map[string]*oasresolver.Source, error) {
+func loadArazzoSources(ctx context.Context, doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) (map[string]*oasresolver.Source, error) {
 	sources := make(map[string]*oasresolver.Source, len(doc.SourceDescriptions))
-	for _, r := range oasresolver.LoadAll(doc.SourceDescriptions, basePath, remote) {
+	for _, r := range oasresolver.LoadAll(ctx, doc.SourceDescriptions, basePath, remote) {
 		if r.Err != nil {
 			if errors.Is(r.Err, fs.ErrNotExist) {
 				return nil, fmt.Errorf("source %q: file not found (resolved to %s)", r.Name, r.Path)

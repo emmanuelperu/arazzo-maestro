@@ -1,6 +1,7 @@
 package oasresolver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -40,7 +41,7 @@ func trustedRemote(srv *httptest.Server) RemoteOptions {
 
 func loadOne(t *testing.T, url string, remote RemoteOptions) SourceResult {
 	t.Helper()
-	results := LoadAll([]model.SourceDescription{{Name: "api", Type: "openapi", URL: url}}, t.TempDir(), remote)
+	results := LoadAll(t.Context(), []model.SourceDescription{{Name: "api", Type: "openapi", URL: url}}, t.TempDir(), remote)
 	if len(results) != 1 {
 		t.Fatalf("want 1 result, got %d", len(results))
 	}
@@ -193,6 +194,18 @@ func TestLoadAllHTTPSTimeout(t *testing.T) {
 	}
 }
 
+func TestLoadAllHTTPSCanceled(t *testing.T) {
+	srv := newSpecServer(t, func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	results := LoadAll(ctx, []model.SourceDescription{{Name: "api", URL: srv.URL}}, t.TempDir(), trustedRemote(srv))
+	if len(results) != 1 || !errors.Is(results[0].Err, context.Canceled) {
+		t.Fatalf("want context.Canceled, got %+v", results)
+	}
+}
+
 // redirectServer redirects /hop/<n> to /hop/<n-1> and serves the spec at
 // /hop/0, so /hop/<n> costs exactly n redirects.
 func redirectServer(t *testing.T) *httptest.Server {
@@ -318,7 +331,7 @@ func TestLoadAllFetchesARepeatedURLOnce(t *testing.T) {
 		requests.Add(1)
 		_, _ = fmt.Fprint(w, basicSpec)
 	})
-	results := LoadAll([]model.SourceDescription{
+	results := LoadAll(t.Context(), []model.SourceDescription{
 		{Name: "a", URL: srv.URL + "/spec.yaml"},
 		{Name: "b", URL: srv.URL + "/spec.yaml"},
 	}, t.TempDir(), trustedRemote(srv))
