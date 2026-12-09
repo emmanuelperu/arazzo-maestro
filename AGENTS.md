@@ -62,7 +62,8 @@ Project skills live in [`.agents/skills/`](./.agents/skills/):
 (execute or grep every documented fact) and `resolving-issues` (take a
 GitHub issue from tests first to a draft PR, driving the subagents of
 [`.agents/agents/`](./.agents/agents/): `issue-test-writer`,
-`go-implementer`, `go-quality-reviewer`, `relevance-reviewer`).
+`go-implementer`, `go-quality-reviewer`, `relevance-reviewer`,
+`docs-consistency-reviewer`).
 
 Read these **before** implementing anything touching HTML output,
 templates, themes, generators, the linter, or external dependencies.

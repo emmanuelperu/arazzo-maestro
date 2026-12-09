@@ -7,7 +7,7 @@ description: Use when asked to resolve, fix or implement a GitHub issue of arazz
 
 ## Overview
 
-The main session orchestrates; four subagents do the work. Run this skill in the main session, not inside a subagent: the maintainer sees every step and can answer the questions of steps 1 and 6.
+The main session orchestrates; five subagents do the work. Run this skill in the main session, not inside a subagent: the maintainer sees every step and can answer the questions of steps 1 and 6.
 
 | Step | Who | Writes code |
 |---|---|---|
@@ -15,6 +15,7 @@ The main session orchestrates; four subagents do the work. Run this skill in the
 | Tests first | `issue-test-writer` | tests only |
 | Implement | `go-implementer` | production code |
 | Review | `go-quality-reviewer` + `relevance-reviewer`, in parallel | no |
+| Docs consistency | `docs-consistency-reviewer` | no |
 | Final gate, commit, draft PR | orchestrator | no |
 
 The orchestrator never trusts a report: it reruns the tests and the gate itself before claiming anything.
@@ -29,7 +30,7 @@ All subagents share one manual worktree (step 2) instead of `isolation: worktree
 2. Stop and ask the maintainer when the issue is a tracking issue, spans several independent changes, needs a product decision, or is already fixed on `origin/main` (spec-fidelity S5: reproduce first).
 3. Write 3 to 7 acceptance criteria, each observable by a test (output, error, exit code), and the list of packages involved. Show them to the maintainer before going on when the issue leaves room for interpretation.
 4. When the issue is about Arazzo behaviour, read the relevant sections of the [Arazzo specification](https://spec.openapis.org/arazzo/latest.html) (the version the affected documents declare) and quote them verbatim in every subagent brief. Subagents do not fetch the spec themselves: rule S1 forbids recalling it, so the orchestrator reads it once for all of them.
-5. When the issue changes no Go behaviour (docs, CSS, CI, chore), skip step 3: there is nothing for a test to prove, and a made-up test is worse than none. Steps 4 to 8 still apply.
+5. When the issue changes no Go behaviour (docs, CSS, CI, chore), skip step 3: there is nothing for a test to prove, and a made-up test is worse than none. Steps 4 to 9 still apply.
 
 ## 2. Isolate
 
@@ -56,7 +57,7 @@ If the implementer says a test is wrong, decide with evidence: fix the test thro
 
 ## 5. Review in parallel
 
-Nothing is committed before step 8, so the reviewers read the working tree against the base. First run `git add -N .` in the worktree so new untracked files show up in `git diff origin/main`.
+Nothing is committed before step 9, so the reviewers read the working tree against the base. First run `git add -N .` in the worktree so new untracked files show up in `git diff origin/main`.
 
 Start both reviewers in one message:
 
@@ -69,7 +70,13 @@ Check each `blocking` finding against the code before forwarding it; drop the on
 
 At most 2 fix rounds. After that, stop and report the remaining findings to the maintainer with the state of the branch. `minor` findings are not fixed by default; they go in the PR description.
 
-## 7. Final gate, run by the orchestrator
+## 7. Docs consistency
+
+Once the code no longer changes, run `git add -N .` again (the fix loop may have created files), then start `docs-consistency-reviewer` with: worktree path, base `origin/main`, issue number. Not the implementer's report. It runs after the fix loop because a fix can change a flag or a message the docs quote; for a docs-only issue it is the only reviewer whose verdict matters for the docs.
+
+Check each `blocking` finding (rerun the command it cites), then send the ones that hold to `go-implementer`, who edits the docs. One round, then rerun `docs-consistency-reviewer` once to confirm; blocking findings it still reports go to the maintainer, `minor` ones to the PR description.
+
+## 8. Final gate, run by the orchestrator
 
 From the worktree, the gate of `.agents/rules/testing.md`:
 
@@ -81,9 +88,9 @@ From the worktree, the gate of `.agents/rules/testing.md`:
 
 V5 (mock run, needs Docker) is offered to the maintainer, not run by default. Never call a non-local URL without the maintainer's approval.
 
-A failing check sends the work back to step 6; it never leads to editing rules, lint config or CI to hide it.
+A failing check sends the work back to step 6 (step 7 for a doc finding); it never leads to editing rules, lint config or CI to hide it.
 
-## 8. Commit and draft PR
+## 9. Commit and draft PR
 
 1. Check the branch again, in the same command as the commit.
 2. One commit per intent. Subject in English, imperative, 70 characters at most, conventional prefix (`fix:`, `feat:`...). A body only when it adds what the diff cannot show, one paragraph per line, no hard wrap. No `Co-Authored-By` line, no AI attribution.

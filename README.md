@@ -353,7 +353,7 @@ Published at [arazzo-maestro.dev/docs](https://arazzo-maestro.dev/docs/).
 - [`AGENTS.md`](./AGENTS.md), entry point for any coding agent (humans too) working on this repo
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md), dev environment + PR checklist + conventions
 - [`SECURITY.md`](./SECURITY.md), vulnerability reporting policy (private GitHub Security Advisories)
-- [`.agents/rules/`](./.agents/rules/), eco-design, accessibility, and code-style rules
+- [`.agents/rules/`](./.agents/rules/), eco-design, accessibility, code-style, testing, generated-code and spec-fidelity rules
 - [`themes.yml.example`](./themes.yml.example), annotated theme template
 - [`examples/`](./examples/), `*.arazzo.yaml` (Arazzo files, picked up by `make dist` / `make lint`) + their referenced OpenAPI contracts
 - [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|css|site|landing-sync|landing-check|clean` targets
