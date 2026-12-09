@@ -18,7 +18,8 @@ func assertHurlParses(t *testing.T, out string) {
 	t.Helper()
 	bin, err := exec.LookPath("hurlfmt")
 	if err != nil {
-		t.Skip("hurlfmt not on PATH")
+		t.Log("hurlfmt not on PATH, Hurl syntax check skipped")
+		return
 	}
 	path := filepath.Join(t.TempDir(), "gen.hurl")
 	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
