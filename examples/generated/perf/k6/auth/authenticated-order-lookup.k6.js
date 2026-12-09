@@ -40,6 +40,9 @@ export default function () {
     "login: $statusCode == 200": (r) => r.status === 200,
   })) return;
   const login_token = loginRes.json("token");
+  if (!check(loginRes, {
+    "login: output token": login_token !== undefined,
+  })) return;
 
   // Step: list-orders
   // Authenticated call, the token comes from the login step.
@@ -48,6 +51,9 @@ export default function () {
     "list-orders: $statusCode == 200": (r) => r.status === 200,
   })) return;
   const list_orders_firstOrderId = list_ordersRes.json("items.0.id");
+  if (!check(list_ordersRes, {
+    "list-orders: output firstOrderId": list_orders_firstOrderId !== undefined,
+  })) return;
 
   // Step: get-order
   // The order id is self-provisioned from the listing step.
@@ -56,4 +62,7 @@ export default function () {
     "get-order: $statusCode == 200": (r) => r.status === 200,
   })) return;
   const get_order_orderStatus = get_orderRes.json("status");
+  if (!check(get_orderRes, {
+    "get-order: output orderStatus": get_order_orderStatus !== undefined,
+  })) return;
 }

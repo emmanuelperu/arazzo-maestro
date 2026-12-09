@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -249,4 +250,62 @@ func TestGenerateHeaderOutputsSurviveHostileNames(t *testing.T) {
 	if t.Failed() {
 		t.Logf("--- output ---\n%s", out)
 	}
+}
+
+var helperFuncs = []string{"bodyAt", "headerOf", "sameText", "asNumber", "matchesRe"}
+
+func assertHelpers(t *testing.T, out string, want ...string) {
+	t.Helper()
+	for _, h := range helperFuncs {
+		decl := "function " + h + "("
+		if slices.Contains(want, h) {
+			assertContains(t, out, decl)
+		} else {
+			assertNotContains(t, out, decl)
+		}
+	}
+}
+
+func TestGenerateEmitsOnlyHeaderOfForAHeaderCaptureAlone(t *testing.T) {
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "a", OperationID: "createOrder", Outputs: []model.OutputEntry{{Name: "loc", Expression: "$response.header.Location"}}},
+	}}
+	out := gen(t, wf, shopSources(t), defaultOpts())
+	assertValidJS(t, out)
+	assertHelpers(t, out, "headerOf")
+}
+
+func TestGenerateEmitsNoHelperForUntranslatableOutputsNamingOne(t *testing.T) {
+	tests := []struct{ name, expression string }{
+		{"header name calling headerOf", "$response.header.headerOf(x)"},
+		{"url calling matchesRe", "$url.matchesRe(1)"},
+		{"unknown source calling bodyAt", "$unknown.bodyAt(r)"},
+		{"unknown source calling sameText", "$unknown.sameText(v, s)"},
+		{"unknown source calling asNumber", "$unknown.asNumber(1)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "a", OperationID: "createOrder", Outputs: []model.OutputEntry{{Name: "o", Expression: tt.expression}}},
+			}}
+			out := gen(t, wf, shopSources(t), defaultOpts())
+			assertValidJS(t, out)
+			assertContains(t, out, "const a_o = null; // unsupported: ")
+			assertHelpers(t, out)
+		})
+	}
+}
+
+func TestGenerateEmitsNoHeaderOfForOutputsOfStepsWithoutRequest(t *testing.T) {
+	headerOutput := []model.OutputEntry{{Name: "foo", Expression: "$response.header.X-Foo"}}
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "delegate", WorkflowID: "other", Outputs: headerOutput},
+		{StepID: "confirm", ChannelPath: "{$sourceDescriptions.events.url}#/channels/orderConfirmed", Action: "receive", Outputs: headerOutput},
+		{StepID: "list", OperationID: "listProducts"},
+	}}
+	out := gen(t, wf, shopSources(t), defaultOpts())
+	assertValidJS(t, out)
+	assertNotContains(t, out, "const delegate_foo")
+	assertNotContains(t, out, "const confirm_foo")
+	assertHelpers(t, out)
 }
