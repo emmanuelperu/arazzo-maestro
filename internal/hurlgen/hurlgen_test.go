@@ -88,7 +88,7 @@ func TestGenerateHeaderIncludesSummaryAndInputs(t *testing.T) {
 			{Name: "qty", Type: "integer"},
 		},
 	}
-	out, _ := Generate(wf, nil)
+	out := mustGenerate(t, wf, nil)
 	assertContains(t, out, "# Workflow: checkout")
 	assertContains(t, out, "# Buy a thing")
 	assertContains(t, out, "# Inputs")
@@ -109,7 +109,7 @@ func TestGenerateDocumentsDefaultBaseURLFromServers(t *testing.T) {
 	sources := map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	}
-	out, _ := Generate(wf, sources)
+	out := mustGenerate(t, wf, sources)
 	// The request line stays environment-agnostic...
 	assertContains(t, out, "GET {{baseUrl}}/products")
 	assertNotContains(t, out, "https://api.shop.test/products")
@@ -127,7 +127,7 @@ func TestGenerateResolvesShortFormOperationIDAgainstSingleSource(t *testing.T) {
 	sources := map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	}
-	out, _ := Generate(wf, sources)
+	out := mustGenerate(t, wf, sources)
 	assertContains(t, out, "GET {{baseUrl}}/products")
 	assertNotContains(t, out, "__unresolved__")
 }
@@ -143,7 +143,7 @@ func TestGenerateResolvesQualifiedOperationID(t *testing.T) {
 		"shop":  loadSource(t, shopSpec),
 		"other": loadSource(t, noServerSpec),
 	}
-	out, _ := Generate(wf, sources)
+	out := mustGenerate(t, wf, sources)
 	assertContains(t, out, "GET {{baseUrl}}/products")
 	assertNotContains(t, out, "__unresolved__")
 }
@@ -155,7 +155,7 @@ func TestGenerateFallsBackToPlaceholderWhenSourceMissing(t *testing.T) {
 			{StepID: "list", OperationID: "$sourceDescriptions.unknown.listProducts"},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "# unresolved operationId: $sourceDescriptions.unknown.listProducts")
@@ -172,7 +172,7 @@ func TestGenerateFallsBackOnShortFormWithMultipleSources(t *testing.T) {
 			{StepID: "list", OperationID: "listProducts"},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop":  loadSource(t, shopSpec),
 		"other": loadSource(t, noServerSpec),
 	})
@@ -186,7 +186,7 @@ func TestGenerateFallsBackOnUnknownOperationID(t *testing.T) {
 			{StepID: "ghost", OperationID: "noSuchOp"},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "# unresolved operationId: noSuchOp")
@@ -199,7 +199,7 @@ func TestGenerateFallsBackOnMalformedQualifiedRef(t *testing.T) {
 			{StepID: "x", OperationID: "$sourceDescriptions.shop"},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "# unresolved operationId: $sourceDescriptions.shop")
@@ -232,7 +232,7 @@ func TestGenerateSubstitutesPathParameters(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "GET {{baseUrl}}/products/p-001")
@@ -252,7 +252,7 @@ func TestGenerateSubstitutesPathParameterFromRuntimeExpression(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "GET {{baseUrl}}/products/{{productId}}")
@@ -278,7 +278,7 @@ func TestGenerateEmitsQueryAndHeaderParameters(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "Authorization: Bearer x")
@@ -300,7 +300,7 @@ func TestGenerateEmitsCookieAndQuerystringParameters(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "GET {{baseUrl}}/products?a=1&b=2")
 	assertContains(t, out, "[Cookies]\nsession: {{token}}\ntheme: dark\n")
 }
@@ -319,7 +319,7 @@ func TestGenerateEmitsRequestBody(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "POST {{baseUrl}}/orders")
@@ -344,7 +344,7 @@ func TestGenerateMarshalsMapBodyAsJSON(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, `"amount": 49.99`)
@@ -477,7 +477,7 @@ func TestGenerateTranslatesExprsInsideJSONBody(t *testing.T) {
 					},
 				},
 			}
-			out, _ := Generate(wf, map[string]*oasresolver.Source{
+			out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 				"shop": loadSource(t, shopSpec),
 			})
 			for _, w := range tt.want {
@@ -506,7 +506,7 @@ func TestGenerateUnquotesNonStringInputTemplatesInBody(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, `"quantity": {{qty}}`)
 	assertContains(t, out, `"productId": "{{productId}}"`)
 }
@@ -526,7 +526,7 @@ func TestGenerateKeepsLiteralTemplateLookingBodyStrings(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, `"label": "\u007b{qty}}"`)
 	assertContains(t, out, `"quantity": {{qty}}`)
 }
@@ -542,7 +542,7 @@ func TestGenerateTranslatesEmbeddedExprInParameters(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "Authorization: Bearer {{token}}")
 }
 
@@ -557,10 +557,10 @@ func TestGenerateTranslatesEmbeddedExprInRawAndNonJSONBodies(t *testing.T) {
 			}},
 		}
 	}
-	out, _ := Generate(mkwf("Bearer {$inputs.token}"), map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, mkwf("Bearer {$inputs.token}"), map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "Bearer {{token}}")
 
-	out, _ = Generate(mkwf(map[string]any{"auth": "Bearer {$inputs.token}"}), map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out = mustGenerate(t, mkwf(map[string]any{"auth": "Bearer {$inputs.token}"}), map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "Bearer {{token}}")
 }
 
@@ -581,7 +581,7 @@ func TestGenerateEscapesLiteralBracesInJSONBody(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, `"use \u007b{count}} items"`)
 	assertContains(t, out, `"\u007b{key}}": "Bearer {{token}}"`)
 	// A literal '{' right before an embedded expression stays literal.
@@ -598,7 +598,7 @@ func TestGenerateWarnsOnLiteralBracesInRawBody(t *testing.T) {
 			RequestBody: &model.RequestBody{ContentType: "text/plain", Payload: "use {{count}} items"},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "# warning: literal '{{' in the body is interpreted by Hurl templating at run time")
 }
 
@@ -614,7 +614,7 @@ func TestGenerateFallsBackWhenJSONBodyUnmarshalable(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "map[bad:NaN]")
 }
 
@@ -640,7 +640,7 @@ func TestGenerateTranslatesExprsInNonJSONBodyDump(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "{{productId}}")
 	assertContains(t, out, "{{s_o}}")
 	assertContains(t, out, "map[")
@@ -660,7 +660,7 @@ func TestGenerateFallsBackToGoFormattingForUnknownContentType(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "# requestBody content-type: application/x-mystery")
@@ -682,7 +682,7 @@ func TestGenerateEmitsOutputsAsCaptures(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "[Captures]")
@@ -711,7 +711,7 @@ func TestGenerateHandlesEmptyJSONPointerSegment(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, `list_weird: jsonpath "$.items[''].id"`)
@@ -736,7 +736,7 @@ func TestGenerateQuotesAndUnescapesJSONPointerSegments(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, `list_uid: jsonpath "$['user-id']"`)
@@ -762,7 +762,7 @@ func TestGenerateFallsBackOnUnrepresentableJSONPointerSegments(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, `# unsupported capture (not translated): apos: $response.body#/it's`)
@@ -795,7 +795,7 @@ func TestGenerateChainsStepCaptureToLaterStepReference(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, `auth_token: jsonpath "$.token"`)
@@ -835,7 +835,7 @@ func TestGenerateTranslatesSuccessCriteriaToAsserts(t *testing.T) {
 				crits = append(crits, model.SuccessCriterion{Condition: c})
 			}
 			wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "list", OperationID: "listProducts", SuccessCriteria: crits}}}
-			out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+			out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 			status := tt.status
 			if status == "" {
 				status = "HTTP *"
@@ -860,7 +860,7 @@ func TestGenerateFallsBackToBaseUrlPlaceholderWhenServerMissing(t *testing.T) {
 			{StepID: "ping", OperationID: "ping"},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"noServer": loadSource(t, noServerSpec),
 	})
 	assertContains(t, out, "GET {{baseUrl}}/ping")
@@ -877,7 +877,7 @@ func TestGenerateRendersStepDescription(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "# Get the catalog.")
@@ -892,7 +892,7 @@ func TestGenerateSeparatesMultipleSteps(t *testing.T) {
 			{StepID: "second", OperationID: "createOrder"},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "# Step: first")
@@ -918,7 +918,7 @@ func TestGenerateFlagsUntranslatableInlineExpr(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "# unsupported expression (not translated): $method")
 	assertContains(t, out, "# unsupported expression (not translated): $request.header.x-id")
 	assertContains(t, out, "# unsupported expression (not translated): $self")
@@ -943,7 +943,7 @@ func TestGenerateDoesNotFlagTranslatableInlineExpr(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertNotContains(t, out, "# unsupported expression")
 }
 
@@ -960,7 +960,7 @@ func TestGenerateCapturesWholeResponseBody(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "[Captures]\nlist_all: jsonpath \"$\"\n")
 }
 
@@ -980,7 +980,7 @@ func TestGenerateFlagsDottedInputNameInHurl(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "# unsupported expression (not translated): $inputs.user.id")
 	assertNotContains(t, out, "{{user.id}}")
 }
@@ -1015,7 +1015,7 @@ func TestGenerateDerivesContentTypeFromOperationWhenOmitted(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)})
 	assertContains(t, out, "Content-Type: application/json")
 	assertContains(t, out, "# requestBody content-type: application/json")
 	assertContains(t, out, `"name": "{{n}}"`)
@@ -1035,7 +1035,7 @@ func TestGenerateAppliesRequestBodyReplacements(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)})
 	assertContains(t, out, `"name": "INJECTED"`)
 	assertNotContains(t, out, "original")
 	assertContains(t, out, `# replacement: /name = "INJECTED"`)
@@ -1057,7 +1057,7 @@ func TestGenerateScansPostReplacementPayload(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(injected, map[string]*oasresolver.Source{"b": src})
+	out := mustGenerate(t, injected, map[string]*oasresolver.Source{"b": src})
 	assertContains(t, out, "# unsupported expression (not translated): $method")
 
 	// A replacement that REMOVES an untranslatable expression must not leave
@@ -1073,7 +1073,7 @@ func TestGenerateScansPostReplacementPayload(t *testing.T) {
 			},
 		}},
 	}
-	out2, _ := Generate(removed, map[string]*oasresolver.Source{"b": src})
+	out2 := mustGenerate(t, removed, map[string]*oasresolver.Source{"b": src})
 	assertNotContains(t, out2, "# unsupported expression")
 	assertContains(t, out2, `"x": "plain"`)
 }
@@ -1086,7 +1086,7 @@ func TestGenerateResolvesOperationPath(t *testing.T) {
 				Parameters: []model.Parameter{{Name: "id", In: "path", Value: "p-1"}}},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "GET {{baseUrl}}/products/p-1")
@@ -1110,7 +1110,7 @@ func TestGenerateFallsBackWhenOperationPathUnresolved(t *testing.T) {
 				WorkflowID: "wf",
 				Steps:      []model.Step{{StepID: "broken", OperationPath: tc.ref}},
 			}
-			out, _ := Generate(wf, sources)
+			out := mustGenerate(t, wf, sources)
 			assertContains(t, out, "# unresolved operationPath: "+tc.ref)
 			// The placeholder names the step: the raw reference is not URL-safe.
 			assertContains(t, out, "GET {{baseUrl}}/__unresolved__/broken")
@@ -1128,7 +1128,7 @@ func TestGenerateWorkflowStepEmitsNoRequest(t *testing.T) {
 			{StepID: "list", OperationID: "listProducts"},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "# Step: delegate")
@@ -1156,7 +1156,7 @@ func TestGenerateAsyncStepEmitsNoRequest(t *testing.T) {
 			{StepID: "list", OperationID: "listProducts", SuccessCriteria: []model.SuccessCriterion{{Condition: "$statusCode == 200"}}},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{
 		"shop": loadSource(t, shopSpec),
 	})
 	// A message step emits nothing, so its criteria are not counted.
@@ -1181,7 +1181,7 @@ func TestGenerateComponentParameters(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "[QueryStringParams]\npageSize: 20")
 	assertContains(t, out, "# unresolved component reference (parameter dropped): $components.parameters.ghost")
 }
@@ -1199,7 +1199,7 @@ func TestGenerateDropsUnresolvedParameterEntirely(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "# unresolved component reference (parameter dropped): $inputs.pageSize")
 	assertNotContains(t, out, "page: 5")
 }
@@ -1217,7 +1217,7 @@ func TestGenerateEmitsInheritedWorkflowParameters(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "X-Api-Key: k-1")
 }
 
@@ -1243,7 +1243,7 @@ func TestGenerateTranslatesTypedCriteria(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "list", OperationID: "listProducts", SuccessCriteria: []model.SuccessCriterion{tt.crit}}}}
-			out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+			out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 			if tt.want == nil {
 				assertContains(t, out, "\n# not checked: "+tt.crit.Describe()+"\n")
 				assertContains(t, out, "# Success criteria: 0 of 1 checked")
@@ -1271,7 +1271,7 @@ func TestGenerateDescribesTypedCriteriaAndRequiredInputs(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "- username (string, required)")
 	assertContains(t, out, "- pageSize (integer)")
 	assertContains(t, out, "HTTP 200\n")
@@ -1284,7 +1284,7 @@ func TestGenerateNotesDottedInputNames(t *testing.T) {
 		Inputs:     []model.InputProperty{{Name: "options.lang", Type: "string"}},
 		Steps:      []model.Step{{StepID: "list", OperationID: "listProducts"}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "note: dotted input names cannot become Hurl variables")
 }
 
@@ -1305,7 +1305,7 @@ func TestGenerateDerivedCapturesForPointerRefs(t *testing.T) {
 				}},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	// The pointer folds into the source capture's jsonpath.
 	assertContains(t, out, `list_pets_0_id: jsonpath "$.items[0].id"`)
 	assertContains(t, out, `list_body_meta_total: jsonpath "$.meta.total"`)
@@ -1327,7 +1327,7 @@ func TestGenerateInputPointerStaysFlagged(t *testing.T) {
 			Parameters: []model.Parameter{{Name: "Accept-Language", In: "header", Value: "$inputs.opts#/lang"}},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "# unsupported expression (not translated): $inputs.opts#/lang")
 	assertNotContains(t, out, "jsonpath \"$.lang\"}}")
 }
@@ -1342,7 +1342,7 @@ func TestGeneratePointerRefOnNonBodyOutputStaysFlagged(t *testing.T) {
 				Parameters: []model.Parameter{{Name: "id", In: "path", Value: "$steps.list.outputs.code#/x"}}},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	// A status capture has no JSON document to point into.
 	assertContains(t, out, "# unsupported expression (not translated): $steps.list.outputs.code#/x")
 }
@@ -1361,7 +1361,7 @@ func TestGenerateDerivedCaptureNameCollisionGetsSuffix(t *testing.T) {
 				Parameters: []model.Parameter{{Name: "id", In: "path", Value: "$steps.list.outputs.pets#/0/id"}}},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, `list_pets_0_id: jsonpath "$.first"`)
 	assertContains(t, out, `list_pets_0_id_2: jsonpath "$.items[0].id"`)
 	assertContains(t, out, "GET {{baseUrl}}/products/{{list_pets_0_id_2}}")
@@ -1383,7 +1383,7 @@ func TestGenerateWorkflowStepOutputRefsStayLiteral(t *testing.T) {
 			},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	// Step A emits no request and no [Captures]; a {{A_token}} template
 	// would make hurl abort on an undefined variable.
 	assertNotContains(t, out, "{{A_token}}")
@@ -1402,7 +1402,7 @@ func TestGenerateDroppedParameterValueIsNotFlagged(t *testing.T) {
 			},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "# unresolved component reference (parameter dropped): $components.parameters.ghost")
 	// The dropped entry's value is never serialised, so it must not be
 	// flagged as an unsupported expression.
@@ -1418,7 +1418,7 @@ func TestGenerateWorkflowStepInheritedParametersDoNotWarn(t *testing.T) {
 			Parameters: []model.Parameter{{Name: "api-key", In: "header", Value: "k", Inherited: true}},
 		}},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertNotContains(t, out, "parameters are not forwarded")
 }
 
@@ -1435,7 +1435,7 @@ func TestGenerateEmbeddedRefInsideDollarLeadingLiteral(t *testing.T) {
 				}},
 		},
 	}
-	out, _ := Generate(wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
+	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	// The '$'-leading literal used to hide the embedded reference from
 	// the pre-scan: no derived capture was planned while the serialiser
 	// still tried to interpolate.
@@ -1584,4 +1584,13 @@ func TestGenerateSendsCredentialsFromSecuritySchemes(t *testing.T) {
 	assertContains(t, out, "[QueryStringParams]\napi_key: {{apiKey}}\n")
 	assertContains(t, out, "# Step: mine\nGET {{baseUrl}}/orders\nAuthorization: Bearer fixed\n")
 	assertContains(t, out, "# Step: login\nPOST {{baseUrl}}/login\n")
+}
+
+func mustGenerate(t *testing.T, wf model.Workflow, sources map[string]*oasresolver.Source) string {
+	t.Helper()
+	out, err := Generate(wf, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
