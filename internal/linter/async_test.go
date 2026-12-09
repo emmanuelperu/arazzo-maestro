@@ -62,7 +62,7 @@ func writeAsyncProject(t *testing.T, src string, withAsyncFile bool) string {
 }
 
 func TestLintAcceptsSpecAsyncSteps(t *testing.T) {
-	issues, err := LintFile(writeAsyncProject(t, asyncDoc, true), oasresolver.DefaultRemoteOptions())
+	issues, err := LintFile(t.Context(), writeAsyncProject(t, asyncDoc, true), oasresolver.DefaultRemoteOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestLintAcceptsSpecAsyncSteps(t *testing.T) {
 }
 
 func TestLintReportsMissingAsyncAPIFile(t *testing.T) {
-	issues, err := LintFile(writeAsyncProject(t, asyncDoc, false), oasresolver.DefaultRemoteOptions())
+	issues, err := LintFile(t.Context(), writeAsyncProject(t, asyncDoc, false), oasresolver.DefaultRemoteOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestCrossFileChecksChannelPath(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := strings.Replace(asyncDoc, "'{$sourceDescriptions.events.url}#/channels/orderConfirmed'", "'"+tt.channelPath+"'", 1)
-			issues, err := LintFile(writeAsyncProject(t, src, true), oasresolver.DefaultRemoteOptions())
+			issues, err := LintFile(t.Context(), writeAsyncProject(t, src, true), oasresolver.DefaultRemoteOptions())
 			if err != nil {
 				t.Fatal(err)
 			}

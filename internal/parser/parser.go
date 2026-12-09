@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -187,7 +188,7 @@ func mergeSuccessActions(defaults, own []model.SuccessAction) []model.SuccessAct
 		d.Inherited = true
 		merged = append(merged, d)
 	}
-	return append(own, merged...)
+	return slices.Concat(own, merged)
 }
 
 func mergeFailureActions(defaults, own []model.FailureAction) []model.FailureAction {
@@ -208,7 +209,7 @@ func mergeFailureActions(defaults, own []model.FailureAction) []model.FailureAct
 		d.Inherited = true
 		merged = append(merged, d)
 	}
-	return append(own, merged...)
+	return slices.Concat(own, merged)
 }
 
 func overridesAction(ownNames []string, name string) bool {
@@ -609,9 +610,8 @@ func parseFailureAction(item *yaml.Node) model.FailureAction {
 		case "retryAfter":
 			a.RetryAfter = scalarFloat(kv.Value)
 		case "retryLimit":
-			// An explicit null leaves the spec default (a single retry).
-			a.RetryLimit = scalarInt(kv.Value)
-			a.RetryLimitSet = scalarString(kv.Value) != ""
+			// A null or non-integer value leaves the spec default (a single retry).
+			a.RetryLimit, a.RetryLimitSet = decodeInt(kv.Value)
 		case "criteria":
 			a.Criteria = parseSuccessCriteria(kv.Value)
 		case "parameters":
@@ -637,15 +637,20 @@ func scalarFloat(n *yaml.Node) float64 {
 }
 
 func scalarInt(n *yaml.Node) int {
+	v, _ := decodeInt(n)
+	return v
+}
+
+func decodeInt(n *yaml.Node) (int, bool) {
 	if s := scalarString(n); leadingZeroRe.MatchString(s) {
-		v, _ := strconv.Atoi(s)
-		return v
+		v, err := strconv.Atoi(s)
+		return v, err == nil
 	}
 	var v int
 	if scalarString(n) == "" || n.Decode(&v) != nil {
-		return 0
+		return 0, false
 	}
-	return v
+	return v, true
 }
 
 // correlationID keeps a non-scalar correlationId (the 1.1 schema allows

@@ -8,13 +8,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -48,7 +51,10 @@ func versionString() string {
 }
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := newRootCmd().ExecuteContext(ctx)
+	stop()
+	if err != nil {
 		os.Exit(1)
 	}
 }
@@ -96,7 +102,7 @@ func runLint(cmd *cobra.Command, paths []string, remote *remoteFlags) error {
 		if len(paths) > 1 {
 			prefix = path + ": "
 		}
-		issues, err := linter.LintFile(path, remoteOpts)
+		issues, err := linter.LintFile(cmd.Context(), path, remoteOpts)
 		if err != nil {
 			readErr := fmt.Errorf("failed to read %s: %w", path, err)
 			if len(paths) == 1 {
@@ -254,7 +260,7 @@ func runView(cmd *cobra.Command, path string, opts *viewOptions) error {
 // fetched (view has no --allow-remote).
 func viewSources(cmd *cobra.Command, doc *model.ArazzoDocument, basePath string) map[string]*oasresolver.Source {
 	sources := make(map[string]*oasresolver.Source, len(doc.SourceDescriptions))
-	for _, r := range oasresolver.LoadAll(doc.SourceDescriptions, basePath, oasresolver.RemoteOptions{}) {
+	for _, r := range oasresolver.LoadAll(cmd.Context(), doc.SourceDescriptions, basePath, oasresolver.RemoteOptions{}) {
 		if r.Err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: source %q not loaded, its steps render without their HTTP method and path: %v\n", r.Name, r.Err)
 			continue

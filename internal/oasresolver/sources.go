@@ -1,6 +1,7 @@
 package oasresolver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -24,7 +25,7 @@ type SourceResult struct {
 // basePath, returning one result per attempted source so callers can
 // either accumulate errors or fail fast. Non-openapi source types are
 // skipped. HTTPS sources are fetched only when remote.Allow is set.
-func LoadAll(descs []model.SourceDescription, basePath string, remote RemoteOptions) []SourceResult {
+func LoadAll(ctx context.Context, descs []model.SourceDescription, basePath string, remote RemoteOptions) []SourceResult {
 	results := make([]SourceResult, 0, len(descs))
 	fetched := map[string]SourceResult{}
 	for _, src := range descs {
@@ -36,7 +37,7 @@ func LoadAll(descs []model.SourceDescription, basePath string, remote RemoteOpti
 			if prev, done := fetched[u.String()]; done {
 				r.Path, r.Source, r.Err = prev.Path, prev.Source, prev.Err
 			} else {
-				r.Source, r.Err = loadRemote(u, remote)
+				r.Source, r.Err = loadRemote(ctx, u, remote)
 				if r.Err == nil {
 					r.Path = u.Redacted()
 				}
@@ -53,8 +54,8 @@ func LoadAll(descs []model.SourceDescription, basePath string, remote RemoteOpti
 	return results
 }
 
-func loadRemote(u *url.URL, remote RemoteOptions) (*Source, error) {
-	raw, err := fetch(u, remote)
+func loadRemote(ctx context.Context, u *url.URL, remote RemoteOptions) (*Source, error) {
+	raw, err := fetch(ctx, u, remote)
 	if err != nil {
 		return nil, err
 	}

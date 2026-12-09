@@ -128,6 +128,7 @@ func (r *Registry) Resolve(explicit string) (*Theme, error) {
 	if !ok {
 		return nil, fmt.Errorf("theme %q not found. Available: %s", name, strings.Join(r.List(), ", "))
 	}
+	t.Colors = maps.Clone(t.Colors)
 	return &t, nil
 }
 

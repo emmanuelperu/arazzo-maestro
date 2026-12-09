@@ -50,6 +50,19 @@ func TestResolveUsesDefaultWhenEmpty(t *testing.T) {
 	}
 }
 
+func TestResolveReturnsAnIndependentCopy(t *testing.T) {
+	r, err := LoadBuiltin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _ := r.Resolve("")
+	first.Colors["bg"] = "#000000"
+	second, _ := r.Resolve("")
+	if second.Colors["bg"] == "#000000" {
+		t.Error("mutating a resolved theme changed the registry")
+	}
+}
+
 func TestResolveUnknownTheme(t *testing.T) {
 	r, _ := LoadBuiltin()
 	_, err := r.Resolve("ghost")

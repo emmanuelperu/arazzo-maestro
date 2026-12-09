@@ -736,7 +736,7 @@ func resolveRequestLine(s model.Step, sources map[string]*oasresolver.Source, id
 	return op, op.Method, substitutePathParams(op.Path, s.Parameters, ids), true
 }
 
-var pathPlaceholderRe = regexp.MustCompile(`\{([^{}]+)\}`)
+var pathPlaceholderRe = regexp.MustCompile(`\{([^{}/]+)\}`)
 
 // substitutePathParams fills every {name} placeholder in one pass, so a
 // value containing another placeholder is never substituted again. The

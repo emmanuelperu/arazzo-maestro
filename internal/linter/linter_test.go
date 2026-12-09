@@ -14,7 +14,7 @@ import (
 // (which references openapi.yaml in the same dir) should produce zero
 // findings through all three passes.
 func TestLintFileCleanExample(t *testing.T) {
-	issues, err := LintFile(filepath.Join("..", "..", "examples", "shop.arazzo.yaml"), oasresolver.DefaultRemoteOptions())
+	issues, err := LintFile(t.Context(), filepath.Join("..", "..", "examples", "shop.arazzo.yaml"), oasresolver.DefaultRemoteOptions())
 	if err != nil {
 		t.Fatalf("LintFile: %v", err)
 	}

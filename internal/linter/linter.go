@@ -14,6 +14,7 @@
 package linter
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -48,7 +49,7 @@ func (i Issue) String() string {
 
 // LintFile is the high-level entry point used by the CLI. It reads the
 // file, parses it, and runs the full three-pass linter.
-func LintFile(path string, remote oasresolver.RemoteOptions) ([]Issue, error) {
+func LintFile(ctx context.Context, path string, remote oasresolver.RemoteOptions) ([]Issue, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -56,7 +57,7 @@ func LintFile(path string, remote oasresolver.RemoteOptions) ([]Issue, error) {
 	doc, parseErr := parser.ParseBytes(raw)
 	// We deliberately don't bail on parse errors: the JSON Schema pass
 	// can give a more precise diagnosis on a malformed document.
-	issues := Lint(raw, doc, filepath.Dir(path), remote)
+	issues := Lint(ctx, raw, doc, filepath.Dir(path), remote)
 	if parseErr != nil && len(issues) == 0 {
 		issues = append(issues, Issue{
 			Severity: SeverityError,
@@ -69,11 +70,11 @@ func LintFile(path string, remote oasresolver.RemoteOptions) ([]Issue, error) {
 
 // Lint runs all passes. An empty raw skips the schema pass; an empty
 // basePath skips cross-file validation.
-func Lint(raw []byte, doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) []Issue {
+func Lint(ctx context.Context, raw []byte, doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) []Issue {
 	var issues []Issue
 	issues = append(issues, lintSchema(raw)...)
 	issues = append(issues, lintSemantic(doc)...)
-	issues = append(issues, lintCrossFile(doc, basePath, remote)...)
+	issues = append(issues, lintCrossFile(ctx, doc, basePath, remote)...)
 	return issues
 }
 
