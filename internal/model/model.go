@@ -332,3 +332,104 @@ func (w Workflow) FileName(ext string) (string, error) {
 	}
 	return name, nil
 }
+
+// SuccessPath is the sequence of steps a run takes when every step
+// succeeds, plus what that sequence leaves out.
+type SuccessPath struct {
+	Steps    []Step
+	Skipped  []string // "step <id> <reason>" for each step off the path, in document order
+	Warnings []string // onSuccess actions the path could not follow
+}
+
+// SuccessPath follows onSuccess from the first step: the first action
+// without criteria decides (goto a stepId jumps, end stops, a goto to a
+// workflowId stops with a warning), and a step without such an action
+// falls through to the next step in document order, as the spec does
+// when onSuccess is omitted. Revisiting a step stops the path.
+func (w Workflow) SuccessPath() SuccessPath {
+	index := make(map[string]int, len(w.Steps))
+	for i, s := range w.Steps {
+		if _, dup := index[s.StepID]; !dup {
+			index[s.StepID] = i
+		}
+	}
+	var path SuccessPath
+	visited := make([]bool, len(w.Steps))
+	for i := 0; i < len(w.Steps); {
+		s := w.Steps[i]
+		visited[i] = true
+		path.Steps = append(path.Steps, s)
+		next, warnings := w.nextOnSuccess(i, index)
+		path.Warnings = append(path.Warnings, warnings...)
+		if next >= 0 && next < len(w.Steps) && visited[next] {
+			path.Warnings = append(path.Warnings, fmt.Sprintf("step %s goes back to step %s, already run; the path stops there", s.StepID, w.Steps[next].StepID))
+			break
+		}
+		if next < 0 {
+			break
+		}
+		i = next
+	}
+	targeted := w.gotoTargets()
+	for i, s := range w.Steps {
+		if visited[i] {
+			continue
+		}
+		reason := "is not on the success path"
+		if targeted[s.StepID] {
+			reason = "is only reachable through onFailure/goto"
+		}
+		path.Skipped = append(path.Skipped, "step "+s.StepID+" "+reason)
+	}
+	return path
+}
+
+// nextOnSuccess returns the index of the step run after step i succeeds,
+// -1 when the path ends there, and warnings for the actions the path
+// cannot follow or passes over.
+func (w Workflow) nextOnSuccess(i int, index map[string]int) (int, []string) {
+	s := w.Steps[i]
+	var warnings []string
+	passedOver := false
+	for _, a := range s.OnSuccess {
+		if a.Reference != "" || len(a.Criteria) > 0 {
+			passedOver = true
+			continue
+		}
+		if passedOver && warnings == nil {
+			warnings = []string{fmt.Sprintf("onSuccess actions of step %s with criteria or an unresolved reference are not evaluated; the first action without criteria is followed", s.StepID)}
+		}
+		switch {
+		case a.Type == "end":
+			return -1, warnings
+		case a.Type == "goto" && a.WorkflowID != "":
+			return -1, append(warnings, fmt.Sprintf("step %s hands over to workflow %s (goto workflowId), not supported; the path stops there", s.StepID, a.WorkflowID))
+		case a.Type == "goto" && a.StepID != "":
+			if target, ok := index[a.StepID]; ok {
+				return target, warnings
+			}
+			return -1, append(warnings, fmt.Sprintf("step %s goes to unknown step %s; the path stops there", s.StepID, a.StepID))
+		}
+	}
+	if len(s.OnSuccess) == 0 {
+		return i + 1, nil
+	}
+	return i + 1, []string{fmt.Sprintf("no onSuccess action of step %s applies unconditionally; the path continues in document order", s.StepID)}
+}
+
+func (w Workflow) gotoTargets() map[string]bool {
+	targeted := make(map[string]bool)
+	for _, s := range w.Steps {
+		for _, a := range s.OnSuccess {
+			if a.Type == "goto" && a.StepID != "" {
+				targeted[a.StepID] = true
+			}
+		}
+		for _, a := range s.OnFailure {
+			if a.StepID != "" {
+				targeted[a.StepID] = true
+			}
+		}
+	}
+	return targeted
+}
