@@ -122,7 +122,7 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source, opts Op
 	}
 	b.WriteString("\n")
 	writeInputs(&b, wf.Inputs, ids, subAccessedInputs(wf, ids))
-	writeHelpers(&b, checkPredicates(wf.Steps))
+	writeHelpers(&b, checkPredicates(wf.Steps)+"\n"+captureReads(wf.Steps))
 	writeOptions(&b, opts)
 	writeDefaultFunc(&b, wf, sources, ids, baseFor)
 	return b.String(), nil
@@ -929,6 +929,7 @@ func headerValue(v any, ids *identTable) string {
 //	$response.body        ->  res.json()         (whole parsed body)
 //	$response.body#/path  ->  res.json('path')   (gjson selector)
 //	$statusCode           ->  res.status
+//	$response.header.Name ->  headerOf(res, "Name")  (case-insensitive)
 //
 // Anything else yields null with a trailing comment so the unsupported
 // expression is visible in the script.
@@ -942,8 +943,28 @@ func translateCaptureExpr(resVar, s string) string {
 	case expr.KindStatusCode:
 		return resVar + ".status"
 	default:
+		if c, ok := expr.ParseSubject(s); ok && c.Subject == expr.SubjectHeader {
+			return fmt.Sprintf("headerOf(%s, %s)", resVar, jsString(c.HeaderName))
+		}
 		return "null; // unsupported: " + commentText("  ", s)
 	}
+}
+
+// captureReads returns the JS of every output capture, one per line, so
+// the helper emission also sees the helpers captures call.
+func captureReads(steps []model.Step) string {
+	var reads []string
+	for _, s := range steps {
+		if s.WorkflowID != "" || s.IsAsync() {
+			continue
+		}
+		for _, o := range s.Outputs {
+			if e, ok := o.RuntimeExpression(); ok {
+				reads = append(reads, translateCaptureExpr("r", e))
+			}
+		}
+	}
+	return strings.Join(reads, "\n")
 }
 
 // criterionPredicate translates a criterion into one JS boolean over the
@@ -1067,9 +1088,9 @@ func jsOp(op string) string {
 
 type jsHelper struct{ name, src string }
 
-// criteriaHelpers are emitted only when a check calls them: reads never
-// throw on a non-JSON body or a missing header, so a failed read fails
-// the check instead of aborting the iteration. bodyAt without a path
+// criteriaHelpers are emitted only when a check or an output capture
+// calls them: reads never throw on a non-JSON body or a missing header,
+// so a failed read fails the check instead of aborting the iteration. bodyAt without a path
 // reads the whole body: gjson reads "" as the empty-string key.
 var criteriaHelpers = []jsHelper{
 	{"bodyAt", `function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }`},

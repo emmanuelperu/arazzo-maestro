@@ -34,6 +34,7 @@
 - [x] One base URL per OpenAPI source for multi-API workflows: `{{baseUrl_<source>}}` / `BASE_URL_<source>`, repeatable `--base-url <source>=<url>`, a two-host example `travel.arazzo.yaml` ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128))
 - [x] Generated tests follow the success path: `onSuccess` `goto` / `end` decide which steps run, steps only reachable through `onFailure` or an off-path `goto` are named in a `not generated:` header line ([#171](https://github.com/emmanuelperu/arazzo-maestro/issues/171))
 - [x] Test generation lints the document first: findings on stderr, warnings do not block, any lint error refuses to generate (and to run) with exit 1 ([#176](https://github.com/emmanuelperu/arazzo-maestro/issues/176))
+- [x] No more false greens in generated tests: k6 runs fail on a failed check (default `checks: ["rate==1"]` threshold, the iteration stops at the first failed step), and `$response.header.<name>` outputs are captured and chained into later steps (Hurl `header`, case-insensitive read in k6) ([#170](https://github.com/emmanuelperu/arazzo-maestro/issues/170))
 
 ## Planned
 
