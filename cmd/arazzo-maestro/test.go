@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/hurlgen"
 	"github.com/emmanuelperu/arazzo-maestro/internal/k6gen"
+	"github.com/emmanuelperu/arazzo-maestro/internal/linter"
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
 	"github.com/emmanuelperu/arazzo-maestro/internal/parser"
@@ -88,9 +90,12 @@ Supported formats:
 Operation resolution uses the OpenAPI documents declared under
 'sourceDescriptions' in the Arazzo file. Local files are loaded as is;
 HTTPS URLs are fetched only with --allow-remote (plain HTTP is always
-refused). Steps whose operationId cannot be
-resolved emit a placeholder request line and a comment naming the
-missing id, so the output stays valid Hurl that a human can patch.
+refused).
+
+The document is linted first, with the same three passes as 'lint'.
+Findings are printed to stderr: warnings do not block, an error anywhere
+in the document (even outside --workflow) refuses generation and exits
+non-zero without writing any file.
 
 Arazzo runtime expressions are translated to Hurl templates where
 possible: $inputs.foo becomes {{foo}}, $steps.s.outputs.o becomes
@@ -157,9 +162,11 @@ environment:
 
 Operation resolution uses the OpenAPI documents declared under
 'sourceDescriptions': local files, or HTTPS URLs with --allow-remote.
-Steps whose operationId cannot
-be resolved emit a placeholder request and a comment naming the missing
-id, so the script stays valid JavaScript a human can patch.
+
+The document is linted first, with the same three passes as 'lint'.
+Findings are printed to stderr: warnings do not block, an error anywhere
+in the document (even outside --workflow) refuses generation and exits
+non-zero without writing any file.
 
 Examples:
 
@@ -186,7 +193,7 @@ func runTestGenPerf(cmd *cobra.Command, path string, opts *testGenPerfOptions) e
 	if err != nil {
 		return err
 	}
-	files, err := generatePerfFiles(cmd.Context(), opts, remote, path)
+	files, err := generatePerfFiles(cmd.Context(), cmd.ErrOrStderr(), opts, remote, path)
 	if err != nil {
 		return err
 	}
@@ -200,10 +207,10 @@ func runTestGenPerf(cmd *cobra.Command, path string, opts *testGenPerfOptions) e
 	return nil
 }
 
-// generatePerfFiles parses the Arazzo file, resolves its OpenAPI sources,
-// and writes one k6 script per selected workflow under
+// generatePerfFiles lints the Arazzo file, parses it, resolves its OpenAPI
+// sources, and writes one k6 script per selected workflow under
 // <output>/perf/<format>/<arazzo-name>/.
-func generatePerfFiles(ctx context.Context, opts *testGenPerfOptions, remote oasresolver.RemoteOptions, path string) ([]string, error) {
+func generatePerfFiles(ctx context.Context, findings io.Writer, opts *testGenPerfOptions, remote oasresolver.RemoteOptions, path string) ([]string, error) {
 	if opts.format != "k6" {
 		return nil, fmt.Errorf("unsupported format %q (supported: k6)", opts.format)
 	}
@@ -215,6 +222,9 @@ func generatePerfFiles(ctx context.Context, opts *testGenPerfOptions, remote oas
 	}
 	thresholds, err := parseThresholds(opts.thresholds)
 	if err != nil {
+		return nil, err
+	}
+	if err := lintBeforeGen(ctx, findings, path, remote); err != nil {
 		return nil, err
 	}
 	doc, err := parser.ParseFile(path)
@@ -307,7 +317,9 @@ func newTestRunE2ECmd() *cobra.Command {
 		Long: `Generate end-to-end tests from an Arazzo workflow and run them
 immediately against a live endpoint.
 
-The tests are generated to a temporary directory and executed with the
+The document is linted first, as by 'test gen e2e': an error refuses
+the run before any test is generated or hurl is started. The tests are
+then generated to a temporary directory and executed with the
 'hurl' binary (which must be on PATH). The target environment is chosen
 at run time with --base-url, so the same workflow runs unchanged against
 staging, pre-production or a local mock:
@@ -378,7 +390,7 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 
-	files, bases, err := generateE2EFiles(cmd.Context(), e2eGenSpec{
+	files, bases, err := generateE2EFiles(cmd.Context(), cmd.ErrOrStderr(), e2eGenSpec{
 		output:     tmp,
 		workflowID: opts.workflowID,
 		format:     opts.format,
@@ -505,7 +517,7 @@ func runTestGenE2E(cmd *cobra.Command, path string, opts *testGenE2EOptions) err
 	if err != nil {
 		return err
 	}
-	files, _, err := generateE2EFiles(cmd.Context(), e2eGenSpec{
+	files, _, err := generateE2EFiles(cmd.Context(), cmd.ErrOrStderr(), e2eGenSpec{
 		output:     opts.output,
 		workflowID: opts.workflowID,
 		format:     opts.format,
@@ -535,13 +547,16 @@ type e2eGenSpec struct {
 	remote     oasresolver.RemoteOptions
 }
 
-// generateE2EFiles parses the Arazzo file, resolves its OpenAPI sources,
-// and writes one test file per selected workflow under
+// generateE2EFiles lints the Arazzo file, parses it, resolves its OpenAPI
+// sources, and writes one test file per selected workflow under
 // <output>/e2e/<format>/<arazzo-name>/. It returns the paths written, or
 // an empty slice when the file declares no (matching) workflow.
-func generateE2EFiles(ctx context.Context, spec e2eGenSpec, path string) ([]string, []hurlgen.BaseURLVar, error) {
+func generateE2EFiles(ctx context.Context, findings io.Writer, spec e2eGenSpec, path string) ([]string, []hurlgen.BaseURLVar, error) {
 	if spec.format != "hurl" {
 		return nil, nil, fmt.Errorf("unsupported format %q (supported: hurl)", spec.format)
+	}
+	if err := lintBeforeGen(ctx, findings, path, spec.remote); err != nil {
+		return nil, nil, err
 	}
 	doc, err := parser.ParseFile(path)
 	if err != nil {
@@ -585,6 +600,20 @@ func generateE2EFiles(ctx context.Context, spec e2eGenSpec, path string) ([]stri
 		files = append(files, outPath)
 	}
 	return files, bases, nil
+}
+
+// lintBeforeGen runs the three linter passes on the whole document and
+// writes every finding to findings. Warnings do not block; an error
+// anywhere in the document refuses generation, even for one workflow.
+func lintBeforeGen(ctx context.Context, findings io.Writer, path string, remote oasresolver.RemoteOptions) error {
+	issues, err := linter.LintFile(ctx, path, remote)
+	if err != nil {
+		return fmt.Errorf("failed to read %s: %w", path, err)
+	}
+	if errorCount, _ := printIssues(findings, "", issues); errorCount > 0 {
+		return fmt.Errorf("%s has %d lint error(s), no test generated", path, errorCount)
+	}
+	return nil
 }
 
 // selectWorkflows returns all workflows, or just the one matching

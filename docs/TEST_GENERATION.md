@@ -10,6 +10,15 @@ arazzo-maestro test gen perf <file> [flags]      Load / performance tests (k6)
 
 The kind (`e2e` / `perf`) is a subcommand so each one declares its own flags: e2e doesn't pretend to know about virtual users, perf doesn't pretend to know about response assertions. The target technology is picked through `--format`, with a sensible default per kind. Each command checks the combination before generating anything, so `--format=drill` on `e2e` is rejected with `unsupported format`.
 
+## Lint before generating
+
+Generating tests requires a document that passes `lint`. Each of the three commands first runs the same three passes as `arazzo-maestro lint` (JSON Schema, semantic rules, cross-file checks against the OpenAPI sources) on the whole document, reading remote sources with the same `--allow-remote` flags as generation. Findings are printed to stderr, one per line, in the `lint` format:
+
+- **warnings** do not block: the tests are generated (and run, for `test run e2e`) as usual;
+- **an error**, anywhere in the document, refuses generation: no file is written, `hurl` is not started, and the command exits 1. `--workflow` does not narrow the check: an error in another workflow still refuses.
+
+There is no flag to skip this check. A document with no finding prints nothing on stderr.
+
 ## e2e: `--format=hurl` (default)
 
 Each workflow produces one `.hurl` file under the output directory, organised by kind / format / Arazzo source:
@@ -22,7 +31,7 @@ arazzo-maestro test gen e2e examples/shop.arazzo.yaml -o dist/
 
 The `e2e/<format>/<arazzo-name>/` prefix is added by the CLI so a single output directory can hold artifacts for several Arazzo files and several kinds (e2e, perf, ...) without collisions, and so the on-disk layout mirrors the subcommand grammar.
 
-The generator delegates `operationId` and `operationPath` resolution to the OpenAPI sources declared under `sourceDescriptions` (local files, or HTTPS URLs with `--allow-remote`: see [Remote OpenAPI sources](#remote-openapi-sources)). Resolved steps emit real `METHOD {{baseUrl}}/path` request lines with path parameters substituted; unresolvable steps emit a Hurl comment and a placeholder so the file stays valid for the target tool. Steps that invoke another workflow (`workflowId`) and AsyncAPI message steps (`channelPath` or `action: send|receive`) emit an explicit not-supported comment and no request at all, and references to their outputs stay visibly untranslated (no capture would ever define them).
+The generator delegates `operationId` and `operationPath` resolution to the OpenAPI sources declared under `sourceDescriptions` (local files, or HTTPS URLs with `--allow-remote`: see [Remote OpenAPI sources](#remote-openapi-sources)). Resolved steps emit real `METHOD {{baseUrl}}/path` request lines with path parameters substituted; an operation that does not resolve is a lint error, so the document is refused before any file is written (see [Lint before generating](#lint-before-generating)). Steps that invoke another workflow (`workflowId`) and AsyncAPI message steps (`channelPath` or `action: send|receive`) emit an explicit not-supported comment and no request at all, and references to their outputs stay visibly untranslated (no capture would ever define them).
 
 The request host is never hard-coded. Every request line is prefixed with the `{{baseUrl}}` Hurl variable, so the **same** `.hurl` file runs unchanged against staging, pre-production or a local mock by passing the endpoint at run time. The OpenAPI `servers:` URL, when present, is surfaced in the file header as the documented default.
 

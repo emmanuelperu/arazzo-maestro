@@ -134,12 +134,12 @@ workflows:
 	if err := os.WriteFile(arazzo, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := runCmd(t, "test", "gen", "e2e", arazzo, "-o", t.TempDir())
+	_, stderr, err := runCmd(t, "test", "gen", "e2e", arazzo, "-o", t.TempDir())
 	if err == nil {
 		t.Fatal("expected an error when sourceDescription points at a missing file")
 	}
-	if !strings.Contains(err.Error(), "file not found") {
-		t.Errorf("error should mention file not found, got %v", err)
+	if !strings.Contains(err.Error()+stderr, "file not found") {
+		t.Errorf("error or stderr should mention file not found, got %v\n%s", err, stderr)
 	}
 }
 
@@ -162,12 +162,12 @@ workflows:
 	if err := os.WriteFile(arazzo, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := runCmd(t, "test", "gen", "e2e", arazzo, "-o", t.TempDir())
+	_, stderr, err := runCmd(t, "test", "gen", "e2e", arazzo, "-o", t.TempDir())
 	if err == nil {
 		t.Fatal("expected an error for HTTPS sourceDescription URL")
 	}
-	if !strings.Contains(err.Error(), "--allow-remote") {
-		t.Errorf("error should hint --allow-remote, got %v", err)
+	if !strings.Contains(err.Error()+stderr, "--allow-remote") {
+		t.Errorf("error or stderr should hint --allow-remote, got %v\n%s", err, stderr)
 	}
 }
 

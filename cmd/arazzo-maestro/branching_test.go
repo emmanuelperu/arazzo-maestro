@@ -96,26 +96,44 @@ func TestGenFollowsTheCheckoutBranchingSuccessPath(t *testing.T) {
 	}
 }
 
-func TestGenLeavesLinearExamplesUnchanged(t *testing.T) {
+func TestGenMatchesTheCommittedOutputOfEveryExample(t *testing.T) {
 	out := t.TempDir()
 	golden := filepath.Join(examplesDir(t), "generated")
-	for _, example := range []string{"shop", "auth", "travel", "order-events"} {
-		arazzo := filepath.Join(examplesDir(t), example+".arazzo.yaml")
-		for _, kind := range []string{"e2e", "perf"} {
-			if stdout, _, err := runCmd(t, "test", "gen", kind, arazzo, "-o", out); err != nil {
-				t.Fatalf("test gen %s %s: %v\n%s", kind, example, err, stdout)
+	examples, err := filepath.Glob(filepath.Join(examplesDir(t), "*.arazzo.yaml"))
+	if err != nil || len(examples) == 0 {
+		t.Fatalf("no example found: %v", err)
+	}
+	for _, arazzo := range examples {
+		example := arazzoBaseName(arazzo)
+		lintOut, _, _ := runCmd(t, "lint", arazzo)
+		lintClean := strings.Contains(lintOut, "no issues found")
+		for _, k := range []struct{ kind, dir string }{
+			{"e2e", filepath.Join("e2e", "hurl", example)},
+			{"perf", filepath.Join("perf", "k6", example)},
+		} {
+			stdout, stderr, err := runCmd(t, "test", "gen", k.kind, arazzo, "-o", out)
+			if err != nil {
+				t.Fatalf("test gen %s %s: %v\n%s", k.kind, example, err, stdout)
 			}
-		}
-		for _, dir := range []string{filepath.Join("e2e", "hurl", example), filepath.Join("perf", "k6", example)} {
-			want, err := os.ReadDir(filepath.Join(golden, dir))
+			if lintClean && stderr != "" {
+				t.Errorf("test gen %s %s: a document with no finding must keep stderr empty, got %q", k.kind, example, stderr)
+			}
+			want, err := os.ReadDir(filepath.Join(golden, k.dir))
 			if err != nil {
 				t.Fatal(err)
 			}
+			var wantStdout []string
 			for _, f := range want {
-				rel := filepath.Join(dir, f.Name())
+				rel := filepath.Join(k.dir, f.Name())
+				wantStdout = append(wantStdout, "wrote "+filepath.Join(out, rel))
 				if got, wantBody := readFile(t, filepath.Join(out, rel)), readFile(t, filepath.Join(golden, rel)); got != wantBody {
 					t.Errorf("%s differs from examples/generated\n--- got ---\n%s", rel, got)
 				}
+			}
+			gotStdout := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+			slices.Sort(gotStdout)
+			if !slices.Equal(gotStdout, wantStdout) {
+				t.Errorf("test gen %s %s: stdout = %q, want one 'wrote' line per file %q", k.kind, example, gotStdout, wantStdout)
 			}
 		}
 	}

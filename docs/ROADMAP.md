@@ -33,6 +33,7 @@
 - [x] Credentials from OpenAPI `securitySchemes`: bearer, basic, OAuth2/OIDC tokens and API keys sent from an input named after the scheme when the step sends none ([#45](https://github.com/emmanuelperu/arazzo-maestro/issues/45))
 - [x] One base URL per OpenAPI source for multi-API workflows: `{{baseUrl_<source>}}` / `BASE_URL_<source>`, repeatable `--base-url <source>=<url>`, a two-host example `travel.arazzo.yaml` ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128))
 - [x] Generated tests follow the success path: `onSuccess` `goto` / `end` decide which steps run, steps only reachable through `onFailure` or an off-path `goto` are named in a `not generated:` header line ([#171](https://github.com/emmanuelperu/arazzo-maestro/issues/171))
+- [x] Test generation lints the document first: findings on stderr, warnings do not block, any lint error refuses to generate (and to run) with exit 1 ([#176](https://github.com/emmanuelperu/arazzo-maestro/issues/176))
 
 ## Planned
 

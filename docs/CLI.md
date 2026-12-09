@@ -76,7 +76,9 @@ The same file can define your own themes (colours, `sans` / `serif` / `mono` fon
 arazzo-maestro test gen e2e <file> [flags]
 ```
 
-Writes one Hurl file per workflow under `<output>/e2e/hurl/<arazzo-name>/<workflowId>.hurl`. Every request is prefixed with the `{{baseUrl}}` variable (`{{baseUrl_<source>}}` per source when the workflow calls several OpenAPI sources), so the same file runs against any environment. A step whose operation cannot be resolved gets a placeholder request and a comment naming the missing id: the file stays valid Hurl that you can patch.
+Writes one Hurl file per workflow under `<output>/e2e/hurl/<arazzo-name>/<workflowId>.hurl`. Every request is prefixed with the `{{baseUrl}}` variable (`{{baseUrl_<source>}}` per source when the workflow calls several OpenAPI sources), so the same file runs against any environment.
+
+**Lint first**: every test command runs the three passes of [`lint`](#lint) on the whole document before generating, with the same remote source flags. Findings go to stderr. Warnings do not block. An error anywhere in the document, even in a workflow left out by `--workflow`, writes no file and exits 1. A document with no finding prints nothing on stderr.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -90,7 +92,7 @@ Writes one Hurl file per workflow under `<output>/e2e/hurl/<arazzo-name>/<workfl
 arazzo-maestro test run e2e <file> --base-url <url> [flags]
 ```
 
-Generates the Hurl tests to a temporary directory and runs them with `hurl`, which must be on your `PATH`. The exit status mirrors Hurl: non-zero when any test fails.
+Lints the document first, like [`test gen e2e`](#test-gen-e2e): a lint error exits 1 before any test is generated or `hurl` is started. Then generates the Hurl tests to a temporary directory and runs them with `hurl`, which must be on your `PATH`. The exit status mirrors Hurl: non-zero when any test fails.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -116,7 +118,7 @@ arazzo-maestro test run e2e examples/travel.arazzo.yaml \
 arazzo-maestro test gen perf <file> [flags]
 ```
 
-Writes one k6 script per workflow under `<output>/perf/k6/<arazzo-name>/<workflowId>.k6.js`. Arazzo says nothing about load, so the profile comes from flags and is written into the script's `options`. The script reads its target from the `BASE_URL` environment variable (`BASE_URL_<source>` per source when the workflow calls several OpenAPI sources; default: the OpenAPI `servers` URL) and each workflow input from a variable of the same name, credentials included (`-e bearerAuth=<token>`). A credential left unset is sent empty, not refused:
+Lints the document first, like [`test gen e2e`](#test-gen-e2e): a lint error writes no file and exits 1, warnings do not block. Writes one k6 script per workflow under `<output>/perf/k6/<arazzo-name>/<workflowId>.k6.js`. Arazzo says nothing about load, so the profile comes from flags and is written into the script's `options`. The script reads its target from the `BASE_URL` environment variable (`BASE_URL_<source>` per source when the workflow calls several OpenAPI sources; default: the OpenAPI `servers` URL) and each workflow input from a variable of the same name, credentials included (`-e bearerAuth=<token>`). A credential left unset is sent empty, not refused:
 
 ```bash
 k6 run -e BASE_URL=https://staging.example.com -e productId=p-001 out.k6.js
