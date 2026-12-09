@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/signal"
@@ -116,14 +117,9 @@ func runLint(cmd *cobra.Command, paths []string, remote *remoteFlags) error {
 			fmt.Fprintf(cmd.OutOrStdout(), "OK: %s, no issues found\n", path)
 			continue
 		}
-		for _, issue := range issues {
-			fmt.Fprintln(cmd.OutOrStdout(), prefix+issue.String())
-			if issue.Severity == linter.SeverityError {
-				errorCount++
-			} else {
-				warningCount++
-			}
-		}
+		fileErrors, fileWarnings := printIssues(cmd.OutOrStdout(), prefix, issues)
+		errorCount += fileErrors
+		warningCount += fileWarnings
 	}
 	switch {
 	case len(readErrs) > 0:
@@ -134,6 +130,19 @@ func runLint(cmd *cobra.Command, paths []string, remote *remoteFlags) error {
 		return fmt.Errorf("%d issue(s) found", errorCount)
 	}
 	return nil
+}
+
+// printIssues writes one line per finding and counts them by severity.
+func printIssues(w io.Writer, prefix string, issues []linter.Issue) (errorCount, warningCount int) {
+	for _, issue := range issues {
+		fmt.Fprintln(w, prefix+issue.String())
+		if issue.Severity == linter.SeverityError {
+			errorCount++
+		} else {
+			warningCount++
+		}
+	}
+	return errorCount, warningCount
 }
 
 type viewOptions struct {

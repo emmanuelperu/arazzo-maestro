@@ -76,8 +76,8 @@ func TestTestGenRemoteSource(t *testing.T) {
 	path, ctx := remoteShopProject(t)
 	for _, kind := range []string{"e2e", "perf"} {
 		t.Run(kind, func(t *testing.T) {
-			if _, _, err := runCmdContext(t, ctx, "test", "gen", kind, path, "-o", t.TempDir()); err == nil || !strings.Contains(err.Error(), "--allow-remote") {
-				t.Errorf("want an --allow-remote hint without the flag, got %v", err)
+			if _, stderr, err := runCmdContext(t, ctx, "test", "gen", kind, path, "-o", t.TempDir()); err == nil || !strings.Contains(err.Error()+stderr, "--allow-remote") {
+				t.Errorf("want an --allow-remote hint without the flag, got %v\n%s", err, stderr)
 			}
 			out, _, err := runCmdContext(t, ctx, "test", "gen", kind, path, "-o", t.TempDir(), "--allow-remote")
 			if err != nil {
