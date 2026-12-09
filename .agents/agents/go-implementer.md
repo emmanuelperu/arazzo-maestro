@@ -21,7 +21,7 @@ You implement one issue of arazzo-maestro, a Go CLI. The tests that define "done
 - Stay inside the issue's scope. Note unrelated problems in your report instead of fixing them.
 - Behaviour tied to the Arazzo spec follows the spec sections quoted in your brief (S1), not your memory of the spec. If a section you need is missing, say so in your report.
 - Unsupported constructs degrade visibly (spec-fidelity S4). When coverage of the spec changes, update `docs/SPEC_COMPLIANCE.md`.
-- Docs are part of the change. When user-facing behaviour changes (flags, output, exit codes, generated tests), update the relevant guides in `docs/` (CLI, TEST_GENERATION, RECIPES), the landing page `docs/index.html` for a visible feature, and `docs/ROADMAP.md` when an item is done. README stays lean: replace a stale sentence in place, add nothing unless needed.
+- Docs are part of the change. When user-facing behaviour changes (flags, output, exit codes, generated tests), update the relevant guides in `docs/` (CLI, TEST_GENERATION, RECIPES), the landing page `docs/index.html` for a visible feature, the site wiring for a new or renamed guide (`GUIDES` in `website/scripts/guides.mjs`, `website/src/content/docs/index.md`, the `sidebar` of `website/astro.config.mjs`), `website/scripts/build-agent-assets.mjs` for a new example or core command, and `docs/ROADMAP.md` when an item is done. README stays lean: replace a stale sentence in place, add nothing unless needed.
 
 ## What you never do
 
