@@ -150,17 +150,13 @@ func ParseSubject(s string) (Condition, bool) {
 }
 
 func parseSubject(s string, c *Condition) bool {
-	switch e := Parse(s); {
-	case e.Kind == KindStatusCode:
+	switch e := Parse(s); e.Kind {
+	case KindStatusCode:
 		c.Subject = SubjectStatus
-	case e.Kind == KindResponseBody:
+	case KindResponseBody:
 		c.Subject, c.Pointer, c.HasPointer = SubjectBody, e.Pointer, e.HasPointer
-	case strings.HasPrefix(s, "$response.header."):
-		name := strings.TrimPrefix(s, "$response.header.")
-		if !headerRe.MatchString(name) {
-			return false
-		}
-		c.Subject, c.HeaderName = SubjectHeader, name
+	case KindResponseHeader:
+		c.Subject, c.HeaderName = SubjectHeader, e.Name
 	default:
 		return false
 	}

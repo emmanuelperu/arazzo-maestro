@@ -1,34 +1,11 @@
 package hurlgen
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 )
-
-// assertHurlFmtCheckAccepts runs `hurlfmt --check`, which exits 3 on a
-// file it would only reformat and 2 on a parse error: only 2 fails.
-func assertHurlFmtCheckAccepts(t *testing.T, out string) {
-	t.Helper()
-	bin, err := exec.LookPath("hurlfmt")
-	if err != nil {
-		t.Log("hurlfmt not on PATH, Hurl syntax check skipped")
-		return
-	}
-	path := filepath.Join(t.TempDir(), "gen.hurl")
-	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "--check", path)
-	msg, err := cmd.CombinedOutput()
-	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 2 {
-		t.Errorf("hurlfmt --check: parse error %v\n%s\n--- output ---\n%s", err, msg, out)
-	}
-}
 
 // stepBlock returns the generated text of one step, from its `# Step:`
 // marker to the next one.
@@ -54,7 +31,7 @@ func TestGenerateCapturesResponseHeaderOutputs(t *testing.T) {
 			{Name: "tchars", Expression: "$response.header.X!#$%&'*+.^_`|~1"},
 		}},
 	}})
-	assertHurlFmtCheckAccepts(t, out)
+	assertHurlParses(t, out)
 	assertContains(t, out, "[Captures]\n")
 	for _, want := range []string{
 		`a_reqId: header "X-Request-Id"` + "\n",
@@ -89,7 +66,7 @@ func TestGenerateChainsResponseHeaderOutputsToLaterSteps(t *testing.T) {
 			}},
 		},
 	}})
-	assertHurlFmtCheckAccepts(t, out)
+	assertHurlParses(t, out)
 	b := stepBlock(t, out, "b")
 	for _, want := range []string{
 		"GET {{baseUrl}}/items/{{a_reqId}}/v-{{a_etag}}\n",
@@ -129,7 +106,7 @@ func TestGenerateKeepsUntranslatableHeaderOutputsUnsupported(t *testing.T) {
 				{StepID: "a", OperationID: "postItem", Outputs: []model.OutputEntry{tt.output}},
 				{StepID: "b", OperationID: "getItem", Parameters: []model.Parameter{{Name: "X-O", In: "header", Value: "$steps.a.outputs.o"}}},
 			}})
-			assertHurlFmtCheckAccepts(t, out)
+			assertHurlParses(t, out)
 			assertContains(t, out, "# unsupported capture (not translated): o: ")
 			assertNotContains(t, out, "[Captures]")
 			assertNotContains(t, out, "{{a_o}}")
@@ -162,7 +139,7 @@ func TestGenerateHeaderOutputsSurviveHostileNames(t *testing.T) {
 		{StepID: "a_b", OperationID: "postItem", Outputs: []model.OutputEntry{{Name: "c", Expression: "$response.header.X-Other"}}},
 		{StepID: "z", OperationID: "getItem", Parameters: params},
 	}})
-	assertHurlFmtCheckAccepts(t, out)
+	assertHurlParses(t, out)
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "GET http://evil") {
 			t.Errorf("an output name injected a request line\n%s", out)

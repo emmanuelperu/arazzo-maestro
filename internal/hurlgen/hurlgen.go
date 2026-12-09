@@ -1179,10 +1179,8 @@ func translateCaptureExpr(s string) (string, bool) {
 		}
 	case expr.KindStatusCode:
 		return "status", true
-	default:
-		if c, ok := expr.ParseSubject(s); ok && c.Subject == expr.SubjectHeader {
-			return fmt.Sprintf("header %q", c.HeaderName), true
-		}
+	case expr.KindResponseHeader:
+		return `header "` + e.Name + `"`, true
 	}
 	return "", false
 }
