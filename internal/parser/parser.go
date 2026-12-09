@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -641,8 +642,9 @@ func scalarInt(n *yaml.Node) int {
 }
 
 func decodeInt(n *yaml.Node) (int, bool) {
-	if v, ok := leadingZeroDecimal(scalarString(n)); ok {
-		return int(v), true
+	if s := scalarString(n); leadingZeroRe.MatchString(s) {
+		v, err := strconv.Atoi(s)
+		return v, err == nil
 	}
 	var v int
 	if scalarString(n) == "" || n.Decode(&v) != nil {
