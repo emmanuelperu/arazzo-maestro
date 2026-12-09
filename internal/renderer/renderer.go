@@ -281,15 +281,15 @@ func buildTemplate() (*template.Template, error) {
 // for concurrent execution once parsed.
 var parsedTemplates = sync.OnceValues(buildTemplate)
 
-// fallbackTheme is used when a caller passes a nil theme. It mirrors
-// the built-in light theme so tests and ad-hoc rendering keep working.
-func fallbackTheme() (*theme.Theme, error) {
+// fallbackTheme is used when a caller passes a nil theme: the built-in
+// default, so tests and ad-hoc rendering keep working.
+var fallbackTheme = sync.OnceValues(func() (*theme.Theme, error) {
 	r, err := theme.LoadBuiltin()
 	if err != nil {
 		return nil, err
 	}
 	return r.Resolve("")
-}
+})
 
 func resolveTheme(t *theme.Theme) (*theme.Theme, error) {
 	if t != nil {
