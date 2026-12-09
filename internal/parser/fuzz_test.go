@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,8 +20,12 @@ func FuzzParseBytes(f *testing.F) {
 	// Seed with the shipped examples so the fuzzer starts from real,
 	// well-formed inputs and mutates outward.
 	exDir := filepath.Join("..", "..", "examples")
-	for _, name := range []string{"shop.arazzo.yaml", "checkout-branching.arazzo.yaml"} {
-		raw, err := os.ReadFile(filepath.Join(exDir, name))
+	seeds, err := filepath.Glob(filepath.Join(exDir, "*.arazzo.yaml"))
+	if err != nil || len(seeds) == 0 {
+		f.Fatalf("no example seeds: %v", err)
+	}
+	for _, name := range seeds {
+		raw, err := os.ReadFile(name)
 		if err != nil {
 			f.Fatalf("seed %s: %v", name, err)
 		}
@@ -43,9 +48,13 @@ func FuzzParseBytes(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		// The only invariant we care about here is "no panic, no goroutine
-		// leak, no unbounded allocation". The doc/err pair is intentionally
-		// discarded: ParseBytes is allowed to reject anything.
-		_, _ = ParseBytes(raw)
+		doc, err := ParseBytes(raw)
+		if (doc == nil) == (err == nil) {
+			t.Fatalf("want exactly one of doc and err, got doc=%v err=%v", doc != nil, err)
+		}
+		var parseErr *ArazzoParseError
+		if err != nil && !errors.As(err, &parseErr) {
+			t.Fatalf("error is not an *ArazzoParseError: %T %v", err, err)
+		}
 	})
 }
