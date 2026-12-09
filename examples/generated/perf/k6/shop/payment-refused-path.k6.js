@@ -27,6 +27,9 @@ function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.
 export const options = {
   vus: 1,
   duration: "30s",
+  thresholds: {
+    "checks": ["rate==1"],
+  },
 };
 
 export default function () {
@@ -38,9 +41,9 @@ export default function () {
     "quantity": 1
   };
   const add_to_cartRes = http.request('POST', `${BASE_URL}/cart/items`, JSON.stringify(add_to_cartBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
-  check(add_to_cartRes, {
+  if (!check(add_to_cartRes, {
     "add-to-cart: $statusCode == 201": (r) => r.status === 201,
-  });
+  })) return;
 
   // Step: pay-refused
   // Pay with a card that triggers a bank refusal. The bank may
@@ -65,5 +68,5 @@ export default function () {
     if (attempt === 2 || Object.values(pay_refusedChecks).every((f) => f(pay_refusedRes)) || !((r) => r.status >= 500)(pay_refusedRes)) break;
     sleep(2);
   }
-  check(pay_refusedRes, pay_refusedChecks);
+  if (!check(pay_refusedRes, pay_refusedChecks)) return;
 }

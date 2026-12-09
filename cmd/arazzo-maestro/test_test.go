@@ -482,3 +482,51 @@ func TestArazzoBaseNameStaysLocal(t *testing.T) {
 		}
 	}
 }
+
+func genShopPerf(t *testing.T, extraArgs ...string) string {
+	t.Helper()
+	out := t.TempDir()
+	args := append([]string{"test", "gen", "perf",
+		filepath.Join(examplesDir(t), "shop.arazzo.yaml"),
+		"-o", out, "--workflow", "happy-path-checkout"}, extraArgs...)
+	if _, _, err := runCmd(t, args...); err != nil {
+		t.Fatalf("test gen perf failed: %v", err)
+	}
+	body, err := os.ReadFile(filepath.Join(out, "perf", "k6", "shop", "happy-path-checkout.k6.js"))
+	if err != nil {
+		t.Fatalf("read generated k6 script: %v", err)
+	}
+	return string(body)
+}
+
+func TestGenPerfDefaultsChecksThresholdToAllPassing(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{name: "no --threshold", want: []string{`"checks": ["rate==1"],`}},
+		{name: "other metric kept alongside", args: []string{"--threshold", "http_req_duration=p(95)<500"},
+			want: []string{`"checks": ["rate==1"],`, `"http_req_duration": ["p(95)<500"],`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := genShopPerf(t, tt.args...)
+			for _, w := range tt.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("generated k6 missing %q\n--- output ---\n%s", w, got)
+				}
+			}
+		})
+	}
+}
+
+func TestGenPerfCallerChecksThresholdReplacesDefault(t *testing.T) {
+	got := genShopPerf(t, "--threshold", "checks=rate>0.9")
+	if !strings.Contains(got, `"checks": ["rate>0.9"],`) {
+		t.Errorf("generated k6 missing the caller's checks threshold\n%s", got)
+	}
+	if strings.Contains(got, "rate==1") {
+		t.Errorf("the default checks threshold should give way to the caller's\n%s", got)
+	}
+}

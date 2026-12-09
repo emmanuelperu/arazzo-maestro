@@ -22,6 +22,9 @@ const password = __ENV["password"] ?? '';
 export const options = {
   vus: 1,
   duration: "30s",
+  thresholds: {
+    "checks": ["rate==1"],
+  },
 };
 
 export default function () {
@@ -33,24 +36,24 @@ export default function () {
     "username": username
   };
   const loginRes = http.request('POST', `${BASE_URL}/auth/login`, JSON.stringify(loginBody), { headers: { "Content-Type": "application/json" } });
-  check(loginRes, {
+  if (!check(loginRes, {
     "login: $statusCode == 200": (r) => r.status === 200,
-  });
+  })) return;
   const login_token = loginRes.json("token");
 
   // Step: list-orders
   // Authenticated call, the token comes from the login step.
   const list_ordersRes = http.request('GET', `${BASE_URL}/orders?page=0`, null, { headers: { "Authorization": `Bearer ${login_token}` } });
-  check(list_ordersRes, {
+  if (!check(list_ordersRes, {
     "list-orders: $statusCode == 200": (r) => r.status === 200,
-  });
+  })) return;
   const list_orders_firstOrderId = list_ordersRes.json("items.0.id");
 
   // Step: get-order
   // The order id is self-provisioned from the listing step.
   const get_orderRes = http.request('GET', `${BASE_URL}/orders/${encodeURIComponent(list_orders_firstOrderId)}`, null, { headers: { "Authorization": `Bearer ${login_token}` } });
-  check(get_orderRes, {
+  if (!check(get_orderRes, {
     "get-order: $statusCode == 200": (r) => r.status === 200,
-  });
+  })) return;
   const get_order_orderStatus = get_orderRes.json("status");
 }

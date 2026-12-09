@@ -131,6 +131,6 @@ k6 run -e BASE_URL=https://staging.example.com -e productId=p-001 out.k6.js
 | `--format` | `k6` | Output format (only `k6` today) |
 | `--vus` | `1` | Concurrent virtual users |
 | `--duration` | `30s` | Test duration (e.g. `30s`, `5m`) |
-| `--threshold` | | k6 threshold as `metric=expression` (repeatable); a bare expression applies to `http_req_duration` |
+| `--threshold` | | k6 threshold as `metric=expression` (repeatable); a bare expression applies to `http_req_duration`; without a `checks` threshold, `checks=rate==1` is set |
 
 How each Arazzo construct is translated, and where test data comes from: [Test generation](TEST_GENERATION.md).

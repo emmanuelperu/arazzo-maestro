@@ -304,3 +304,36 @@ func TestGenerateWarnsOnlyAboutBranchingItCannotFollow(t *testing.T) {
 		})
 	}
 }
+
+func TestGenerateEndsTheIterationOnFailedCheckWithHostileIds(t *testing.T) {
+	ok200 := []model.SuccessCriterion{{Condition: "$statusCode == 200"}}
+	ids := []string{"return", "check", "fail", "a", "aOk", "a_ok", "aPassed", "aChecks", "step-1", "step_1", "a`b", "x\"y\nz", "{{id}}", "../é#"}
+	var steps []model.Step
+	for _, id := range ids {
+		steps = append(steps, model.Step{StepID: id, OperationID: "listProducts", SuccessCriteria: ok200})
+	}
+	steps[len(steps)-2].OnFailure = []model.FailureAction{{Name: "poll", Type: "retry", RetryLimit: 1, RetryLimitSet: true}}
+	wf := model.Workflow{WorkflowID: "wf",
+		Inputs: []model.InputProperty{{Name: "ok", Type: "string"}, {Name: "passed", Type: "string"}, {Name: "fail", Type: "string"}},
+		Steps:  steps}
+	out := gen(t, wf, shopSources(t), defaultOpts())
+	assertValidJS(t, out)
+	assertNotContains(t, out, "fail(")
+
+	// Every step passes up to the polling one, which fails both attempts:
+	// the last step must never be requested.
+	statuses := make([]int, len(ids)-2)
+	for i := range statuses {
+		statuses[i] = 200
+	}
+	statuses = append(statuses, 500, 500)
+	got := runIteration(t, out, statuses...)
+	if want := len(ids); len(got) != want {
+		t.Errorf("%d requests, want %d (the step after the failed poll must not run)\n--- output ---\n%s\n--- end ---", len(got), want, out)
+	}
+
+	healthy := runIteration(t, out)
+	if want := len(ids); len(healthy) != want {
+		t.Errorf("healthy run sent %d requests, want %d\n--- output ---\n%s\n--- end ---", len(healthy), want, out)
+	}
+}

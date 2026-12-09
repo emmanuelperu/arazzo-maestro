@@ -11,11 +11,14 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -117,4 +120,126 @@ workflows:
 		t.Fatalf("`k6 run` failed (checks unmet or chain broken): %v\n--- generated k6 ---\n%s\n--- k6 output ---\n%s",
 			err, body, out)
 	}
+}
+
+func TestK6RunFailsAndStopsTheIterationOnFailedCheck(t *testing.T) {
+	if _, err := exec.LookPath("k6"); err != nil {
+		t.Skip("k6 binary not in PATH; install with `brew install k6`")
+	}
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "openapi.yaml"), `openapi: "3.1.0"
+info: { title: Widgets, version: "1.0.0" }
+servers:
+  - url: https://unused.example.com
+paths:
+  /widgets:
+    get:
+      operationId: listWidgets
+      responses: { "200": { description: ok } }
+  /widgets/{id}:
+    get:
+      operationId: getWidget
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses: { "200": { description: ok } }
+`)
+	arazzoPath := filepath.Join(dir, "wf.arazzo.yaml")
+	writeFile(t, arazzoPath, `arazzo: "1.0.1"
+info: { title: t, summary: chain, version: "1.0.0" }
+sourceDescriptions:
+  - name: api
+    url: ./openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: chain
+    summary: list then fetch one
+    steps:
+      - stepId: list
+        operationId: listWidgets
+        outputs:
+          firstId: $response.body#/items/0/id
+        successCriteria:
+          - condition: $statusCode == 200
+      - stepId: get
+        operationId: getWidget
+        parameters:
+          - name: id
+            in: path
+            value: $steps.list.outputs.firstId
+        successCriteria:
+          - condition: $statusCode == 200
+`)
+
+	outDir := filepath.Join(dir, "gen")
+	if stdout, _, err := runCmd(t, "test", "gen", "perf", arazzoPath, "-o", outDir); err != nil {
+		t.Fatalf("test gen perf failed: %v\n%s", err, stdout)
+	}
+	k6File := filepath.Join(outDir, "perf", "k6", "wf", "chain.k6.js")
+
+	// serve answers /widgets with listStatus and records every request to
+	// /widgets/<id>, the second step.
+	serve := func(listStatus int) (*httptest.Server, func() []string) {
+		var mu sync.Mutex
+		var secondStep []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/widgets" {
+				w.WriteHeader(listStatus)
+				if listStatus == http.StatusOK {
+					_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]string{{"id": "w-42"}}})
+					return
+				}
+				// A JSON body even on failure, so the capture yields undefined
+				// instead of throwing and ending the iteration by accident.
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "boom"})
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/widgets/") {
+				mu.Lock()
+				secondStep = append(secondStep, r.Method+" "+r.URL.Path)
+				mu.Unlock()
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "w-42"})
+		}))
+		t.Cleanup(srv.Close)
+		return srv, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]string(nil), secondStep...)
+		}
+	}
+
+	run := func(baseURL string) ([]byte, error) {
+		return exec.Command("k6", "run", "--quiet", "--no-color",
+			"--vus", "1", "--iterations", "1",
+			"-e", "BASE_URL="+baseURL, k6File).CombinedOutput()
+	}
+
+	t.Run("first step fails", func(t *testing.T) {
+		srv, secondStep := serve(http.StatusInternalServerError)
+		out, err := run(srv.URL)
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 99 {
+			body, _ := os.ReadFile(k6File)
+			t.Errorf("`k6 run` error %v, want exit code 99 (thresholds crossed)\n--- generated k6 ---\n%s\n--- k6 output ---\n%s", err, body, out)
+		}
+		if got := secondStep(); len(got) > 0 {
+			t.Errorf("the second step ran after the first one failed: %q", got)
+		}
+	})
+
+	t.Run("every step passes", func(t *testing.T) {
+		srv, secondStep := serve(http.StatusOK)
+		if out, err := run(srv.URL); err != nil {
+			body, _ := os.ReadFile(k6File)
+			t.Errorf("`k6 run` failed on a healthy server: %v\n--- generated k6 ---\n%s\n--- k6 output ---\n%s", err, body, out)
+		}
+		if got := secondStep(); len(got) != 1 {
+			t.Errorf("second step requests %q, want exactly one", got)
+		}
+	})
 }

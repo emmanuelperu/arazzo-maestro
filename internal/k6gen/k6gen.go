@@ -46,19 +46,24 @@
 // workflow calling several OpenAPI sources gets one BASE_URL_<source>
 // constant per source instead, so each API can live on its own host.
 //
-// The load profile (virtual users, duration) and thresholds are not part
-// of Arazzo; they are supplied by the caller through Options and written
-// into the k6 `options` export.
+// A step whose check() fails ends the iteration, as Arazzo's default
+// onFailure behaviour is to break and return. The checks threshold
+// defaults to rate==1 so a failed criterion fails the run.
+//
+// The load profile (virtual users, duration) and other thresholds are not
+// part of Arazzo; they are supplied by the caller through Options and
+// written into the k6 `options` export.
 package k6gen
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"mime"
 	neturl "net/url"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,7 +75,8 @@ import (
 
 // Options carries the load profile and thresholds that Arazzo does not
 // describe. Thresholds maps a k6 metric name to its list of threshold
-// expressions, e.g. {"http_req_duration": {"p(95)<500"}}.
+// expressions, e.g. {"http_req_duration": {"p(95)<500"}}. Without a
+// "checks" entry, the script requires every check to pass (rate==1).
 type Options struct {
 	VUs        int
 	Duration   string
@@ -352,24 +358,19 @@ func writeOptions(b *strings.Builder, opts Options) {
 	b.WriteString("export const options = {\n")
 	fmt.Fprintf(b, "  vus: %d,\n", opts.VUs)
 	fmt.Fprintf(b, "  duration: %s,\n", jsString(opts.Duration))
-	if len(opts.Thresholds) > 0 {
-		b.WriteString("  thresholds: {\n")
-		// Sort metrics so the output is deterministic regardless of map
-		// iteration order.
-		metrics := make([]string, 0, len(opts.Thresholds))
-		for m := range opts.Thresholds {
-			metrics = append(metrics, m)
+	thresholds := map[string][]string{"checks": {"rate==1"}}
+	maps.Copy(thresholds, opts.Thresholds)
+	b.WriteString("  thresholds: {\n")
+	// Sort metrics so the output is deterministic regardless of map
+	// iteration order.
+	for _, m := range slices.Sorted(maps.Keys(thresholds)) {
+		exprs := make([]string, 0, len(thresholds[m]))
+		for _, e := range thresholds[m] {
+			exprs = append(exprs, jsString(e))
 		}
-		sort.Strings(metrics)
-		for _, m := range metrics {
-			exprs := make([]string, 0, len(opts.Thresholds[m]))
-			for _, e := range opts.Thresholds[m] {
-				exprs = append(exprs, jsString(e))
-			}
-			fmt.Fprintf(b, "    %s: [%s],\n", jsString(m), strings.Join(exprs, ", "))
-		}
-		b.WriteString("  },\n")
+		fmt.Fprintf(b, "    %s: [%s],\n", jsString(m), strings.Join(exprs, ", "))
 	}
+	b.WriteString("  },\n")
 	b.WriteString("};\n\n")
 }
 
@@ -488,7 +489,7 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 	fmt.Fprintf(b, "  const %s = %s;\n", resVar, request)
 	writeUnchecked(b, unchecked)
 	if len(entries) > 0 {
-		fmt.Fprintf(b, "  check(%s, {\n%s  });\n", resVar, strings.Join(entries, ""))
+		fmt.Fprintf(b, "  if (!check(%s, {\n%s  })) return;\n", resVar, strings.Join(entries, ""))
 	}
 	writeCaptures(b, resVar, s.StepID, s.Outputs, ids)
 }
@@ -520,7 +521,7 @@ func writeRetryLoop(b *strings.Builder, resVar, checksVar, request string, a mod
 	fmt.Fprintf(b, "    sleep(%s);\n", strconv.FormatFloat(a.RetryAfter, 'f', -1, 64))
 	b.WriteString("  }\n")
 	writeUnchecked(b, unchecked)
-	fmt.Fprintf(b, "  check(%s, %s);\n", resVar, checksVar)
+	fmt.Fprintf(b, "  if (!check(%s, %s)) return;\n", resVar, checksVar)
 }
 
 // anyRetryLoop reports whether a step polls, which needs k6's sleep.

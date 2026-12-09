@@ -29,6 +29,9 @@ function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.
 export const options = {
   vus: 1,
   duration: "30s",
+  thresholds: {
+    "checks": ["rate==1"],
+  },
 };
 
 export default function () {
@@ -44,17 +47,17 @@ export default function () {
     "method": "card"
   };
   const payRes = http.request('POST', `${BASE_URL}/orders/${encodeURIComponent(orderId)}/payment`, JSON.stringify(payBody), { headers: { "Content-Type": "application/json", "Accept-Language": acceptLanguage } });
-  check(payRes, {
+  if (!check(payRes, {
     "pay: $statusCode == 200": (r) => r.status === 200,
     "pay: $response.body#/status == 'OK'": (r) => sameText(bodyAt(r, "status"), "OK"),
-  });
+  })) return;
   const pay_paymentStatus = payRes.json("status");
 
   // Step: confirm-order
   // Payment accepted, confirm the order and capture the receipt id.
   const confirm_orderRes = http.request('POST', `${BASE_URL}/orders/${encodeURIComponent(orderId)}/confirm`, null, { headers: {} });
-  check(confirm_orderRes, {
+  if (!check(confirm_orderRes, {
     "confirm-order: $statusCode == 200": (r) => r.status === 200,
-  });
+  })) return;
   const confirm_order_confirmationId = confirm_orderRes.json("confirmationId");
 }
