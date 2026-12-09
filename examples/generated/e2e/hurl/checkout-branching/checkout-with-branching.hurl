@@ -4,9 +4,9 @@
 # Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`
 #   default (OpenAPI servers): https://checkout.example.com/api/v1
 #
-# Success criteria: 4 of 4 checked
+# Success criteria: 3 of 3 checked
 #
-# warning: goto/end actions are not followed; every step runs in document order
+# not generated: step cancel-order is only reachable through onFailure/goto
 #
 # Inputs (pass via `hurl --variable name=value`):
 #   - orderId (string)
@@ -42,11 +42,3 @@ POST {{baseUrl}}/orders/{{orderId}}/confirm
 HTTP 200
 [Captures]
 confirm-order_confirmationId: jsonpath "$.confirmationId"
-
-# Step: cancel-order
-# Payment refused, cancel the order and release reserved stock.
-POST {{baseUrl}}/orders/{{orderId}}/cancel
-
-HTTP 200
-[Captures]
-cancel-order_cancellationReason: jsonpath "$.reason"

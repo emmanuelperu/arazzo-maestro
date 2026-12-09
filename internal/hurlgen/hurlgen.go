@@ -86,8 +86,12 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source) (string
 	if err != nil {
 		return "", err
 	}
+	// Base URL variables cover every source of the workflow, including
+	// steps off the success path, so they do not depend on the branching.
+	path := wf.SuccessPath()
+	wf.Steps = path.Steps
 	var b strings.Builder
-	writeHeader(&b, wf, bases)
+	writeHeader(&b, wf, bases, path)
 	tr := newTranslator(wf, sources, bases)
 	for i, step := range wf.Steps {
 		if i > 0 {
@@ -316,7 +320,7 @@ func nonStringInputs(inputs []model.InputProperty) map[string]bool {
 	return m
 }
 
-func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar) {
+func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar, path model.SuccessPath) {
 	fmt.Fprintf(b, "# Workflow: %s\n", wf.WorkflowID)
 	if wf.Summary != "" {
 		writeComment(b, "%s", wf.Summary)
@@ -343,8 +347,14 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar) {
 		}
 		b.WriteString("\n")
 	}
-	if hasBranching(wf.Steps) {
-		b.WriteString("#\n# warning: goto/end actions are not followed; every step runs in document order\n")
+	if len(path.Warnings)+len(path.Skipped) > 0 {
+		b.WriteString("#\n")
+	}
+	for _, w := range path.Warnings {
+		writeComment(b, "warning: %s", w)
+	}
+	for _, s := range path.Skipped {
+		writeComment(b, "not generated: %s", s)
 	}
 	if len(wf.Inputs) > 0 {
 		b.WriteString("#\n# Inputs (pass via `hurl --variable name=value`):\n")
@@ -1253,20 +1263,4 @@ func isUint(s string) bool {
 		}
 	}
 	return true
-}
-
-func hasBranching(steps []model.Step) bool {
-	for _, s := range steps {
-		for _, a := range s.OnSuccess {
-			if a.Type == "goto" || a.Type == "end" {
-				return true
-			}
-		}
-		for _, a := range s.OnFailure {
-			if a.Type == "goto" {
-				return true
-			}
-		}
-	}
-	return false
 }

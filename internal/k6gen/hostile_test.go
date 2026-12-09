@@ -281,25 +281,26 @@ func TestGenerateOmitsHelpersOfDroppedRetryCriteria(t *testing.T) {
 	}
 }
 
-func TestGenerateWarnsWhenBranchingIsNotFollowed(t *testing.T) {
-	const warning = "// warning: goto/end actions are not followed; every step runs in document order\n"
+func TestGenerateWarnsOnlyAboutBranchingItCannotFollow(t *testing.T) {
 	cases := []struct {
-		name string
-		step model.Step
-		want bool
+		name        string
+		step        model.Step
+		warningName string // a header warning must name it; "" means no warning at all
 	}{
-		{"linear", model.Step{StepID: "a", OperationID: "getItem"}, false},
-		{"failure end and retry only", model.Step{StepID: "a", OperationID: "getItem", OnFailure: []model.FailureAction{{Type: "end"}, {Type: "retry"}}}, false},
-		{"success end", model.Step{StepID: "a", OperationID: "getItem", OnSuccess: []model.SuccessAction{{Type: "end"}}}, true},
-		{"success goto workflow", model.Step{StepID: "a", OperationID: "getItem", OnSuccess: []model.SuccessAction{{Type: "goto", WorkflowID: "other"}}}, true},
-		{"failure goto", model.Step{StepID: "a", OperationID: "getItem", OnFailure: []model.FailureAction{{Type: "goto", StepID: "a"}}}, true},
+		{"linear", model.Step{StepID: "a", OperationID: "getItem"}, ""},
+		{"failure end and retry only", model.Step{StepID: "a", OperationID: "getItem", OnFailure: []model.FailureAction{{Type: "end"}, {Type: "retry"}}}, ""},
+		{"success end", model.Step{StepID: "a", OperationID: "getItem", OnSuccess: []model.SuccessAction{{Type: "end"}}}, ""},
+		{"failure goto", model.Step{StepID: "a", OperationID: "getItem", OnFailure: []model.FailureAction{{Type: "goto", StepID: "a"}}}, ""},
+		{"success goto workflow", model.Step{StepID: "a", OperationID: "getItem", OnSuccess: []model.SuccessAction{{Type: "goto", WorkflowID: "other"}}}, "other"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			out := gen(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{c.step}}, hostileSources(t), defaultOpts())
-			if got := strings.Contains(out, warning); got != c.want {
-				t.Errorf("warning present = %v, want %v\n%s", got, c.want, out)
+			if c.warningName == "" {
+				assertNotContains(t, out, "// warning")
+				return
 			}
+			assertWarningNames(t, out, c.warningName)
 		})
 	}
 }

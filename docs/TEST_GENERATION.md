@@ -76,13 +76,25 @@ An `onFailure` action of `type: retry` on the step itself (no `stepId`, or its o
 | `retryLimit: 5`, `retryAfter: 1` | `[Options]` with `retry: 5` and `retry-interval: 1000ms` | a loop of at most 6 attempts with `sleep(1)` between them; only the last response goes through `check()`, so the pass rate is not skewed |
 | retry `criteria` (retry only while `status == 'awaiting-payment'`) | not expressible: Hurl retries on any failed assert, flagged by a `# retry approximated:` comment | the loop also stops as soon as the criteria no longer hold (`// retry approximated:` when they are not translatable) |
 
-A retry targeting another step (`goto`-like), and `goto` / `end` actions, are not generated. A step with no checked criterion is not retried, since nothing would fail; a `not retried:` comment names the action. [`order-events.arazzo.yaml`](../examples/order-events.arazzo.yaml) polls `getOrder` while the payment is being recorded.
+A retry targeting another step is not generated. A step with no checked criterion is not retried, since nothing would fail; a `not retried:` comment names the action. [`order-events.arazzo.yaml`](../examples/order-events.arazzo.yaml) polls `getOrder` while the payment is being recorded.
 
 `$inputs.foo#/x` stays flagged as untranslated in Hurl: a variable
 cannot be sub-accessed at render time (member access on a structured
 value is unrenderable and placeholder filters are silently ignored,
 verified against hurl 8.0.1). The k6 generator translates it through a
 per-reference `asJson()` parse instead.
+
+### Branching: the success path
+
+A generated test runs the steps a run takes when every step succeeds. It starts at the first step and, after each step, follows the first `onSuccess` action without `criteria`: a `goto` to a `stepId` of the same workflow jumps there (forward or backward), an `end` stops the file. A step with no `onSuccess` action continues with the next step in document order, as the spec defines. The header names what this leaves out:
+
+- every step off the path produces no request and gets a `not generated: step <id> is only reachable through onFailure/goto` line when an `onFailure` action or a `goto` targets it, `not generated: step <id> is not on the success path` otherwise;
+- actions with `criteria` (or an unresolved reference) passed over before the deciding action are not evaluated, with a `warning:` line naming the step;
+- a step whose `onSuccess` actions all carry `criteria` continues in document order, with a `warning:` line naming it (the criteria are not evaluated at generation time);
+- a `goto` that would revisit a step stops the path, with a `warning:` line naming that step;
+- a `goto` to a `workflowId` stops the path after its step, with a `warning:` line naming the target workflow (nested workflows are not generated).
+
+`onFailure` actions other than a retry on the step itself are not executed. In [`checkout-branching.arazzo.yaml`](../examples/checkout-branching.arazzo.yaml), the tests run `pay` then `confirm-order`; `cancel-order`, reached only on a declined payment, is named as not generated.
 
 ## Running against your environment: `test run e2e`
 

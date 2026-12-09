@@ -178,3 +178,24 @@ func TestStepAsyncKind(t *testing.T) {
 		}
 	}
 }
+
+func TestSuccessPathDegradesOnActionsItCannotFollow(t *testing.T) {
+	cases := []struct {
+		name        string
+		onSuccess   []SuccessAction
+		wantSteps   int
+		wantWarning string
+	}{
+		{"goto unknown step", []SuccessAction{{Type: "goto", StepID: "ghost"}}, 1, "step a goes to unknown step ghost; the path stops there"},
+		{"unresolved reference", []SuccessAction{{Reference: "$components.successActions.ghost"}}, 2, "no onSuccess action of step a applies unconditionally; the path continues in document order"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			wf := Workflow{Steps: []Step{{StepID: "a", OnSuccess: c.onSuccess}, {StepID: "b"}}}
+			path := wf.SuccessPath()
+			if len(path.Steps) != c.wantSteps || len(path.Warnings) != 1 || path.Warnings[0] != c.wantWarning {
+				t.Errorf("SuccessPath = %d steps, warnings %q; want %d steps, warning %q", len(path.Steps), path.Warnings, c.wantSteps, c.wantWarning)
+			}
+		})
+	}
+}

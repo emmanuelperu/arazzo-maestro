@@ -103,9 +103,13 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source, opts Op
 		}
 		return "${" + bases[0].name + "}"
 	}
+	// Base URL constants cover every source of the workflow, including
+	// steps off the success path, so they do not depend on the branching.
+	path := wf.SuccessPath()
+	wf.Steps = path.Steps
 	ids := declareInputs(wf.Inputs, reserved...)
 	var b strings.Builder
-	writeHeader(&b, wf, bases)
+	writeHeader(&b, wf, bases, path)
 	writeImports(&b, anyRetryLoop(wf.Steps))
 	for _, c := range bases {
 		fmt.Fprintf(&b, "const %s = __ENV.%s || %s;\n", c.name, c.name, jsString(c.def))
@@ -145,7 +149,7 @@ func baseURLConsts(wf model.Workflow, sources map[string]*oasresolver.Source) ([
 	return out, nil
 }
 
-func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst) {
+func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst, path model.SuccessPath) {
 	fmt.Fprintf(b, "// Workflow: %s\n", commentText("", wf.WorkflowID))
 	if wf.Summary != "" {
 		fmt.Fprintf(b, "// %s\n", commentText("", wf.Summary))
@@ -173,8 +177,14 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst) {
 		}
 		b.WriteString("\n")
 	}
-	if hasBranching(wf.Steps) {
-		b.WriteString("//\n// warning: goto/end actions are not followed; every step runs in document order\n")
+	if len(path.Warnings)+len(path.Skipped) > 0 {
+		b.WriteString("//\n")
+	}
+	for _, w := range path.Warnings {
+		fmt.Fprintf(b, "// warning: %s\n", commentText("", w))
+	}
+	for _, s := range path.Skipped {
+		fmt.Fprintf(b, "// not generated: %s\n", commentText("", s))
 	}
 	if len(wf.Inputs) > 0 {
 		b.WriteString("//\n// Inputs: override each with `-e <name>=<value>`.\n")
@@ -1278,20 +1288,4 @@ func jsonMarshal(v any, prefix, indent string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(buf.String(), "\n"), nil
-}
-
-func hasBranching(steps []model.Step) bool {
-	for _, s := range steps {
-		for _, a := range s.OnSuccess {
-			if a.Type == "goto" || a.Type == "end" {
-				return true
-			}
-		}
-		for _, a := range s.OnFailure {
-			if a.Type == "goto" {
-				return true
-			}
-		}
-	}
-	return false
 }

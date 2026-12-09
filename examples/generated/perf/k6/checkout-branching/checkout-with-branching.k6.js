@@ -5,9 +5,9 @@
 // Base URL: override with `k6 run -e BASE_URL=<endpoint> <file>`.
 //   default (OpenAPI servers): https://checkout.example.com/api/v1
 //
-// Success criteria: 4 of 4 checked
+// Success criteria: 3 of 3 checked
 //
-// warning: goto/end actions are not followed; every step runs in document order
+// not generated: step cancel-order is only reachable through onFailure/goto
 //
 // Inputs: override each with `-e <name>=<value>`.
 //   - orderId (string)
@@ -57,12 +57,4 @@ export default function () {
     "confirm-order: $statusCode == 200": (r) => r.status === 200,
   });
   const confirm_order_confirmationId = confirm_orderRes.json("confirmationId");
-
-  // Step: cancel-order
-  // Payment refused, cancel the order and release reserved stock.
-  const cancel_orderRes = http.request('POST', `${BASE_URL}/orders/${encodeURIComponent(orderId)}/cancel`, null, { headers: {} });
-  check(cancel_orderRes, {
-    "cancel-order: $statusCode == 200": (r) => r.status === 200,
-  });
-  const cancel_order_cancellationReason = cancel_orderRes.json("reason");
 }
