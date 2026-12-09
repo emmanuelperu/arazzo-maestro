@@ -40,7 +40,7 @@ func TestBuiltinThemesPassWCAG(t *testing.T) {
 }
 
 func TestResolveUsesDefaultWhenEmpty(t *testing.T) {
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	got, err := r.Resolve("")
 	if err != nil {
 		t.Fatalf("Resolve(\"\"): %v", err)
@@ -64,7 +64,7 @@ func TestResolveReturnsAnIndependentCopy(t *testing.T) {
 }
 
 func TestResolveUnknownTheme(t *testing.T) {
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	_, err := r.Resolve("ghost")
 	if err == nil {
 		t.Fatal("expected error for unknown theme")
@@ -146,14 +146,17 @@ themes:
       badgeText: "#1d4ed8"
       footer: "#666666"
 `)
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	if err := r.MergeFile(tmp); err != nil {
 		t.Fatalf("MergeFile: %v", err)
 	}
 	if r.Default != "dark" {
 		t.Errorf("Default = %q, want dark", r.Default)
 	}
-	dark, _ := r.Resolve("dark")
+	dark, err := r.Resolve("dark")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if dark.Shape != "square" {
 		t.Errorf("dark.Shape = %q, want square (user override)", dark.Shape)
 	}
@@ -168,7 +171,7 @@ themes:
 
 func TestMergeFileRejectsUnknownDefault(t *testing.T) {
 	tmp := writeTempThemes(t, `default: ghost`)
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	err := r.MergeFile(tmp)
 	if err == nil || !strings.Contains(err.Error(), "default theme") {
 		t.Errorf("expected 'default theme … is not defined', got %v", err)
@@ -211,7 +214,7 @@ themes:
       badgeText: "#1d4ed8"
       footer: "#64748b"
 `)
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	err := r.MergeFile(tmp)
 	if err == nil || !strings.Contains(err.Error(), "invalid font") {
 		t.Errorf("expected 'invalid font', got %v", err)
@@ -228,7 +231,7 @@ themes:
     colors:
       bg: "not-a-color"
 `)
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	err := r.MergeFile(tmp)
 	if err == nil || !strings.Contains(err.Error(), "not a valid hex") {
 		t.Errorf("expected hex validation error, got %v", err)
@@ -288,7 +291,7 @@ themes:
       badgeText: "#aaaaaa"
       footer: "#aaaaaa"
 `)
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	if err := r.MergeFile(tmp); err != nil {
 		t.Fatal(err)
 	}
@@ -391,14 +394,14 @@ themes:
     colors:
       bg: "#00000010"
 `)
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	if err := r.MergeFile(tmp); err == nil || !strings.Contains(err.Error(), "not a valid hex") {
 		t.Errorf("expected an 8-digit hex color to be refused, got %v", err)
 	}
 }
 
 func TestMergeFileLeavesRegistryUntouchedOnError(t *testing.T) {
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	before := r.List()
 	beforeLight := r.themes["light"].Colors
 	// Both themes are valid, but the declared default names neither.
@@ -423,7 +426,7 @@ func TestMergeFileLeavesRegistryUntouchedOnError(t *testing.T) {
 // YAML mapping of a user theme that passes validation.
 func builtinColorsYAML(t *testing.T, name string) string {
 	t.Helper()
-	r, _ := LoadBuiltin()
+	r := mustLoadBuiltin(t)
 	colors := r.themes[name].Colors
 	var b strings.Builder
 	for _, k := range slices.Sorted(maps.Keys(colors)) {
@@ -437,7 +440,7 @@ func TestAuditCoversStepHeaderAndStartPairs(t *testing.T) {
 		{"heading", "cardHeaderBg"}, {"rail", "cardHeaderBg"}, {"runtime", "cardHeaderBg"},
 		{"textMuted", "startBg"}, {"apiLink", "startBg"},
 	} {
-		r, _ := LoadBuiltin()
+		r := mustLoadBuiltin(t)
 		low := r.themes["light"]
 		low.Colors = maps.Clone(low.Colors)
 		low.Colors[pair[0]] = low.Colors[pair[1]]
@@ -452,4 +455,13 @@ func TestAuditCoversStepHeaderAndStartPairs(t *testing.T) {
 			t.Errorf("%s on %s is drawn by the pages but not audited", pair[0], pair[1])
 		}
 	}
+}
+
+func mustLoadBuiltin(t *testing.T) *Registry {
+	t.Helper()
+	r, err := LoadBuiltin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
