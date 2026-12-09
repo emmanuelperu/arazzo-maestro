@@ -988,6 +988,7 @@ workflows:
         onFailure:
           - { name: hex, type: retry, retryAfter: 0x2, retryLimit: 0o7 }
           - { name: nil, type: retry, retryLimit: null }
+          - { name: bad, type: retry, retryLimit: many }
 `
 	doc, err := ParseBytes([]byte(src))
 	if err != nil {
@@ -1003,6 +1004,9 @@ workflows:
 	}
 	if nilLimit := step.OnFailure[1]; nilLimit.RetryLimitSet {
 		t.Errorf("retryLimit: null must keep the default, got %+v", nilLimit)
+	}
+	if bad := step.OnFailure[2]; bad.RetryLimitSet {
+		t.Errorf("a non-integer retryLimit must keep the default, got %+v", bad)
 	}
 	if got := wf.Inputs[1].Default; got != int64(16) {
 		t.Errorf("hex default = %#v, want int64(16)", got)
