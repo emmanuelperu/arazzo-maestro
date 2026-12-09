@@ -137,7 +137,7 @@ arazzo-maestro test gen perf examples/shop.arazzo.yaml -o dist/ \
 # → wrote dist/perf/k6/shop/payment-refused-path.k6.js
 ```
 
-The load profile and thresholds are not part of Arazzo, so they come from flags and land in the script's exported `options`. Each `--threshold` is a k6 `metric=expression` (repeatable); a bare `expression` defaults the metric to `http_req_duration`. The generated script reads its target from the `BASE_URL` environment variable (default: the OpenAPI `servers:` URL) and each workflow input from a same-named variable, so the same script runs anywhere:
+The load profile and thresholds are not part of Arazzo, so they come from flags and land in the script's exported `options`. Each `--threshold` is a k6 `metric=expression` (repeatable); a bare `expression` defaults the metric to `http_req_duration`. Unless you pass a `checks` threshold, the script sets `checks: ["rate==1"]`, so `k6 run` fails (exit code 99) as soon as one check fails; relax it with e.g. `--threshold 'checks=rate>0.95'`. As in Hurl, an iteration stops at the first step whose checks fail (the spec's default `onFailure` behaviour is to break and return), so later steps never run on a broken chain. The generated script reads its target from the `BASE_URL` environment variable (default: the OpenAPI `servers:` URL) and each workflow input from a same-named variable, so the same script runs anywhere:
 
 ```bash
 k6 run -e BASE_URL=https://staging.example.com -e productId=p-001 \

@@ -31,6 +31,9 @@ function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.
 export const options = {
   vus: 1,
   duration: "30s",
+  thresholds: {
+    "checks": ["rate==1"],
+  },
 };
 
 export default function () {
@@ -42,10 +45,10 @@ export default function () {
     "passenger": traveller
   };
   const bookFlightRes = http.request('POST', `${BASE_URL_flights}/bookings`, JSON.stringify(bookFlightBody), { headers: { "Content-Type": "application/json" } });
-  check(bookFlightRes, {
+  if (!check(bookFlightRes, {
     "bookFlight: $statusCode == 201": (r) => r.status === 201,
     "bookFlight: $response.body#/status == 'confirmed'": (r) => sameText(bodyAt(r, "status"), "confirmed"),
-  });
+  })) return;
   const bookFlight_bookingId = bookFlightRes.json("bookingId");
   const bookFlight_city = bookFlightRes.json("arrivalCity");
 
@@ -59,8 +62,8 @@ export default function () {
     "nights": nights
   };
   const reserveRoomRes = http.request('POST', `${BASE_URL_hotels}/reservations`, JSON.stringify(reserveRoomBody), { headers: { "Content-Type": "application/json" } });
-  check(reserveRoomRes, {
+  if (!check(reserveRoomRes, {
     "reserveRoom: $statusCode == 201": (r) => r.status === 201,
-  });
+  })) return;
   const reserveRoom_reservationId = reserveRoomRes.json("reservationId");
 }

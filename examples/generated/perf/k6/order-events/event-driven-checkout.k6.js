@@ -27,6 +27,9 @@ function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.
 export const options = {
   vus: 1,
   duration: "30s",
+  thresholds: {
+    "checks": ["rate==1"],
+  },
 };
 
 export default function () {
@@ -38,9 +41,9 @@ export default function () {
     "quantity": 1
   };
   const placeOrderRes = http.request('POST', `${BASE_URL}/orders`, JSON.stringify(placeOrderBody), { headers: { "Content-Type": "application/json", "X-Correlation-Id": correlationId } });
-  check(placeOrderRes, {
+  if (!check(placeOrderRes, {
     "placeOrder: $statusCode == 202": (r) => r.status === 202,
-  });
+  })) return;
   const placeOrder_orderId = placeOrderRes.json("id");
   const placeOrder_total = placeOrderRes.json("total");
 
@@ -65,6 +68,6 @@ export default function () {
     if (attempt === 5 || Object.values(getOrderChecks).every((f) => f(getOrderRes)) || !((r) => sameText(bodyAt(r, "status"), "awaiting-payment"))(getOrderRes)) break;
     sleep(1);
   }
-  check(getOrderRes, getOrderChecks);
+  if (!check(getOrderRes, getOrderChecks)) return;
   const getOrder_status = getOrderRes.json("status");
 }

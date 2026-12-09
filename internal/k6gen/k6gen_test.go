@@ -128,8 +128,8 @@ func TestGenerateWritesLoadProfile(t *testing.T) {
 	assertContains(t, out, "export const options = {")
 	assertContains(t, out, "vus: 10,")
 	assertContains(t, out, `duration: "30s",`)
-	// No thresholds key when none are supplied.
-	assertNotContains(t, out, "thresholds:")
+	// Only the default checks threshold when none are supplied.
+	assertContains(t, out, "  thresholds: {\n    \"checks\": [\"rate==1\"],\n  },\n};")
 }
 
 func TestGenerateWritesThresholdsDeterministically(t *testing.T) {
@@ -1370,7 +1370,7 @@ func TestGenerateTurnsSelfRetryIntoPollingLoop(t *testing.T) {
 			want: []string{
 				"import { check, sleep } from 'k6';",
 				"  const listChecks = {\n    \"list: $statusCode == 200\": (r) => r.status === 200,\n  };\n  let listRes;\n  for (let attempt = 0; ; attempt++) {\n    listRes = http.request('GET', `${BASE_URL}/products`",
-				"    if (attempt === 15 || Object.values(listChecks).every((f) => f(listRes))) break;\n    sleep(2);\n  }\n  check(listRes, listChecks);\n",
+				"    if (attempt === 15 || Object.values(listChecks).every((f) => f(listRes))) break;\n    sleep(2);\n  }\n  if (!check(listRes, listChecks)) return;\n",
 			},
 			absent: []string{"const listRes", "approximated"},
 		},
