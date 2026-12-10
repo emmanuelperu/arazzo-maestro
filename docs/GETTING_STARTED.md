@@ -12,7 +12,7 @@ An Arazzo file describes a sequence of API calls: log in, create an order, pay, 
 
 | You want to | `arazzo-maestro` gives you |
 |---|---|
-| Catch broken workflows in CI | `lint`: deterministic, offline, exit code 1 on any error, one line per finding |
+| Catch broken workflows in CI | `lint`: deterministic, offline, exit code 1 on any error, one finding per line |
 | Show a workflow to product, QA or support | `view`: one HTML page per workflow, no server, no login, works offline |
 | Check the workflow against a real environment | `test run e2e`: generates Hurl tests and runs them against the URL you pass |
 | Load-test the same journey | `test gen perf`: a k6 script per workflow, load profile from flags |

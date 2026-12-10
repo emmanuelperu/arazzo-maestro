@@ -23,10 +23,10 @@ arazzo-maestro lint <file>... [flags]
 Runs three passes on each file:
 
 1. **JSON Schema**: the official Arazzo schema (1.0 or 1.1, picked by the document's `arazzo` version): types, required fields, enums, patterns.
-2. **Semantic rules**: unique `workflowId` and `stepId`, `$steps.<id>.outputs.<name>` references that resolve, no reference to a later step.
+2. **Semantic rules**: unique `workflowId` and `stepId` (a control character in one is an error, any other id outside the spec's recommended `[A-Za-z0-9_-]+` a warning), `$steps.<id>.outputs.<name>` references that resolve, no reference to a later step.
 3. **Cross-file**: loads every OpenAPI document listed under `sourceDescriptions` and checks that each `operationId` (short or `$sourceDescriptions.<name>.<op>`) and `operationPath` points at an operation that exists.
 
-Output is one line per finding, prefixed `[error]` or `[warning]`. With several files, each line is prefixed with its file, so a pre-commit hook can pass every staged file at once.
+Output is one finding per line, prefixed `[error]` or `[warning]`; details such as a source's load errors follow on tab-indented continuation lines, and control characters from the document are printed escaped. With several files, each line is prefixed with its file, so a pre-commit hook can pass every staged file at once.
 
 **Exit status**: 1 as soon as one file has an error; warnings alone exit 0.
 

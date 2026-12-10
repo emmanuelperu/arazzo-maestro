@@ -21,7 +21,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
@@ -44,7 +46,51 @@ type Issue struct {
 }
 
 func (i Issue) String() string {
-	return fmt.Sprintf("[%s] %s: %s", i.Severity, i.Path, i.Message)
+	return fmt.Sprintf("[%s] %s: %s", i.Severity, escapeControl(i.Path), i.Message)
+}
+
+// escapeControl writes each control character as its Go escape: a path
+// built from a document id must not break or recolour the output line.
+func escapeControl(s string) string {
+	if !strings.ContainsFunc(s, unicode.IsControl) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			quoted := strconv.QuoteRune(r)
+			b.WriteString(quoted[1 : len(quoted)-1])
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// recommendedIDPattern is the pattern Arazzo 5.8.4.1 and 5.8.5.1 say a
+// workflowId and a stepId SHOULD conform to.
+var recommendedIDPattern = regexp.MustCompile(`^[A-Za-z0-9_\-]+$`)
+
+// checkID rejects a control character in an id, since it would break a
+// line of a generated file, and warns on any other departure from the
+// recommended pattern.
+func checkID(id, field, path string) []Issue {
+	switch {
+	case id == "" || recommendedIDPattern.MatchString(id):
+		return nil
+	case strings.ContainsFunc(id, unicode.IsControl):
+		return []Issue{{
+			Severity: SeverityError,
+			Path:     path,
+			Message:  fmt.Sprintf("%s %q contains a control character", field, id),
+		}}
+	default:
+		return []Issue{{
+			Severity: SeverityWarning,
+			Path:     path,
+			Message:  fmt.Sprintf("%s %q does not match the recommended pattern [A-Za-z0-9_-]+", field, id),
+		}}
+	}
 }
 
 // LintFile is the high-level entry point used by the CLI. It reads the
@@ -165,7 +211,7 @@ func checkDependsOnCycles(doc *model.ArazzoDocument) []Issue {
 		issues = append(issues, Issue{
 			Severity: SeverityError,
 			Path:     "workflows[" + c[0] + "].dependsOn",
-			Message:  "dependsOn cycle: " + strings.Join(c, " -> "),
+			Message:  "dependsOn cycle: " + escapeControl(strings.Join(c, " -> ")),
 		})
 	}
 	for _, c := range dependsOnCycles(stepOrder, stepEdges) {
@@ -173,7 +219,7 @@ func checkDependsOnCycles(doc *model.ArazzoDocument) []Issue {
 		issues = append(issues, Issue{
 			Severity: SeverityError,
 			Path:     "workflows[" + wfID + "].steps[" + stepID + "].dependsOn",
-			Message:  "dependsOn cycle: " + strings.Join(c, " -> "),
+			Message:  "dependsOn cycle: " + escapeControl(strings.Join(c, " -> ")),
 		})
 	}
 	return issues
@@ -262,6 +308,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs map
 	comps := doc.Components
 	var issues []Issue
 	path := "workflows[" + wf.WorkflowID + "]"
+	issues = append(issues, checkID(wf.WorkflowID, "workflowId", path)...)
 
 	seenSteps := make(map[string]int, len(wf.Steps))
 	for _, step := range wf.Steps {
@@ -332,6 +379,7 @@ func lintWorkflow(wf *model.Workflow, doc *model.ArazzoDocument, workflowIDs map
 	// Step-level expressions can only reference outputs of earlier steps.
 	for i, step := range wf.Steps {
 		stepPath := fmt.Sprintf("%s.steps[%s]", path, step.StepID)
+		issues = append(issues, checkID(step.StepID, "stepId", stepPath)...)
 		if step.WorkflowID != "" {
 			issues = append(issues, checkWorkflowRef(step.WorkflowID, workflowIDs, sourceTypes, stepPath+".workflowId")...)
 		}
@@ -494,7 +542,7 @@ func stepTargetType(step model.Step, sources []model.SourceDescription) string {
 	}
 	for _, s := range sources {
 		if s.Name == name && name != "" {
-			return "an " + typeOrDefault(s.Type) + " source"
+			return "an " + escapeControl(typeOrDefault(s.Type)) + " source"
 		}
 	}
 	return ""
