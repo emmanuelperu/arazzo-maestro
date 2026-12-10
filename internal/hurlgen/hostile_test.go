@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -292,4 +293,199 @@ func TestGenerateWarnsOnlyAboutBranchingItCannotFollow(t *testing.T) {
 			assertWarningNames(t, out, c.warningName)
 		})
 	}
+}
+
+// commentLineBreaks are the line terminators the comment escaping
+// handles; a lone "\r" counts, so no tool reads it as a new line.
+var commentLineBreaks = []struct{ name, sep string }{
+	{"LF", "\n"},
+	{"CRLF", "\r\n"},
+	{"CR", "\r"},
+}
+
+const injectedRequest = "DELETE http://evil/all"
+
+// assertInjectionStaysCommented fails when the injected request became a
+// Hurl line of its own, or when the readable part of the hostile value
+// and the injected text are not both kept inside comment lines.
+func assertInjectionStaysCommented(t *testing.T, out, readable string) {
+	t.Helper()
+	assertHurlParses(t, out)
+	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(out), "\n")
+	readableKept, injectedKept := false, false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "DELETE") {
+			t.Errorf("injected text escaped its comment: line %q\n--- output ---\n%s\n--- end ---", line, out)
+		}
+		if strings.HasPrefix(line, "#") {
+			readableKept = readableKept || strings.Contains(line, readable)
+			injectedKept = injectedKept || strings.Contains(line, "evil/all")
+		}
+	}
+	if !readableKept || !injectedKept {
+		t.Errorf("hostile value not kept in comments (readable %q: %v, injected text: %v)\n--- output ---\n%s\n--- end ---", readable, readableKept, injectedKept, out)
+	}
+}
+
+func hostileServerSpec(serverURL string) string {
+	return `
+openapi: "3.1.0"
+info: { title: Hostile, version: "1.0.0" }
+servers:
+  - url: ` + strconv.Quote(serverURL) + `
+paths:
+  /items:
+    get:
+      operationId: getItem
+      responses: { "200": { description: ok } }
+`
+}
+
+func TestGenerateKeepsHostileIdsInComments(t *testing.T) {
+	for _, lb := range commentLineBreaks {
+		hostile := "list-catalog" + lb.sep + injectedRequest
+		t.Run("workflowId "+lb.name, func(t *testing.T) {
+			out, err := Generate(model.Workflow{WorkflowID: hostile, Steps: []model.Step{{StepID: "a", OperationID: "getItem"}}},
+				map[string]*oasresolver.Source{"items": loadSource(t, itemSpec)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertInjectionStaysCommented(t, out, "list-catalog")
+		})
+		t.Run("stepId "+lb.name, func(t *testing.T) {
+			out, err := Generate(model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: hostile, OperationID: "getItem"}}},
+				map[string]*oasresolver.Source{"items": loadSource(t, itemSpec)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertInjectionStaysCommented(t, out, "list-catalog")
+		})
+	}
+}
+
+func TestGenerateKeepsHostileDocumentTextInComments(t *testing.T) {
+	for _, lb := range commentLineBreaks {
+		hostile := "list-catalog" + lb.sep + injectedRequest
+		cases := []struct {
+			name     string
+			wf       model.Workflow
+			sources  func(t *testing.T) map[string]*oasresolver.Source
+			readable string // defaults to "list-catalog"
+		}{
+			{"workflowId step output names", model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "delegate", WorkflowID: "other", Outputs: []model.OutputEntry{{Name: hostile, Expression: "$statusCode"}}},
+				{StepID: "a", OperationID: "getItem"},
+			}}, nil, ""},
+			{"AsyncAPI step output names", model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "confirm", ChannelPath: "{$sourceDescriptions.events.url}#/channels/c", Action: "receive",
+					Outputs: []model.OutputEntry{{Name: hostile, Expression: "$message.payload#/id"}}},
+				{StepID: "a", OperationID: "getItem"},
+			}}, nil, ""},
+			{"AsyncAPI step action", model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "emit", ChannelPath: "{$sourceDescriptions.events.url}#/channels/c", Action: "send" + lb.sep + injectedRequest},
+				{StepID: "a", OperationID: "getItem"},
+			}}, nil, "send"},
+			{"requestBody content-type", model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				// The explicit header keeps the content type out of the
+				// Content-Type request header, so only the comment carries it.
+				{StepID: "a", OperationID: "getItem",
+					Parameters:  []model.Parameter{{Name: "Content-Type", In: "header", Value: "text/plain"}},
+					RequestBody: &model.RequestBody{ContentType: hostile, Payload: "x"}},
+			}}, nil, ""},
+			{"step description", model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "a", OperationID: "getItem", Description: "first line\n" + hostile},
+			}}, nil, ""},
+			{"input names", model.Workflow{WorkflowID: "wf",
+				Inputs: []model.InputProperty{{Name: hostile, Type: "string"}},
+				Steps:  []model.Step{{StepID: "a", OperationID: "getItem"}},
+			}, nil, ""},
+			{"single-source servers default URL", model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "a", OperationID: "getItem"},
+			}}, func(t *testing.T) map[string]*oasresolver.Source {
+				return map[string]*oasresolver.Source{"items": loadSource(t, hostileServerSpec("https://list-catalog.test"+lb.sep+injectedRequest))}
+			}, ""},
+			{"multi-source servers default URL", model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "a", OperationID: "$sourceDescriptions.plain.getItem"},
+				{StepID: "b", OperationID: "$sourceDescriptions.hostile.getItem"},
+			}}, func(t *testing.T) map[string]*oasresolver.Source {
+				return map[string]*oasresolver.Source{
+					"plain":   loadSource(t, hostileServerSpec("https://plain.test")),
+					"hostile": loadSource(t, hostileServerSpec("https://list-catalog.test"+lb.sep+injectedRequest)),
+				}
+			}, ""},
+			{"multi-source source name", model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "a", OperationID: "$sourceDescriptions.plain.getItem"},
+				{StepID: "b", OperationID: "$sourceDescriptions." + hostile + ".getItem"},
+			}}, func(t *testing.T) map[string]*oasresolver.Source {
+				return map[string]*oasresolver.Source{
+					"plain": loadSource(t, hostileServerSpec("https://plain.test")),
+					hostile: loadSource(t, hostileServerSpec("https://other.test")),
+				}
+			}, ""},
+		}
+		for _, c := range cases {
+			t.Run(c.name+" "+lb.name, func(t *testing.T) {
+				sources := map[string]*oasresolver.Source{"items": loadSource(t, itemSpec)}
+				if c.sources != nil {
+					sources = c.sources(t)
+				}
+				out, err := Generate(c.wf, sources)
+				if err != nil {
+					t.Fatal(err)
+				}
+				readable := c.readable
+				if readable == "" {
+					readable = "list-catalog"
+				}
+				assertInjectionStaysCommented(t, out, readable)
+			})
+		}
+	}
+}
+
+func TestGenerateKeepsPlainCommentLinesUnchanged(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "list-catalog-flow", Steps: []model.Step{
+		{StepID: "delegate", WorkflowID: "other", Outputs: []model.OutputEntry{{Name: "orderId", Expression: "$statusCode"}, {Name: "total", Expression: "$statusCode"}}},
+		{StepID: "confirm", ChannelPath: "{$sourceDescriptions.events.url}#/channels/c", Action: "receive",
+			Outputs: []model.OutputEntry{{Name: "eventId", Expression: "$message.payload#/id"}}},
+		{StepID: "emit", ChannelPath: "{$sourceDescriptions.events.url}#/channels/c", Action: "send"},
+		{StepID: "list-catalog", OperationID: "getItem", Description: "  List the catalog.\nThen move on.  ",
+			Parameters:  []model.Parameter{{Name: "Content-Type", In: "header", Value: "text/plain"}},
+			RequestBody: &model.RequestBody{ContentType: "text/plain; charset=utf-8", Payload: "x"}},
+	}})
+	for _, want := range []string{
+		"# Workflow: list-catalog-flow\n",
+		"# Step: list-catalog\n",
+		"# Step: delegate\n",
+		"# warning: outputs orderId, total are not captured; later references to them stay unresolved\n",
+		"# warning: outputs eventId are not captured; later references to them stay unresolved\n",
+		"# not supported: AsyncAPI receive step; no message sent or received, no request generated\n",
+		"# not supported: AsyncAPI send step; no message sent or received, no request generated\n",
+		"# Step: list-catalog\n# List the catalog.\n# Then move on.\n",
+		"# requestBody content-type: text/plain; charset=utf-8\n",
+	} {
+		assertContains(t, out, want)
+	}
+
+	multi, err := Generate(model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "a", OperationID: "$sourceDescriptions.flights.getItem"},
+		{StepID: "b", OperationID: "$sourceDescriptions.hotels.getItem"},
+	}}, map[string]*oasresolver.Source{
+		"flights": loadSource(t, hostileServerSpec("https://flights.test/v1")),
+		"hotels":  loadSource(t, hostileServerSpec("https://hotels.test")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, multi, "#   - baseUrl_flights (source flights), default (OpenAPI servers): https://flights.test/v1\n#   - baseUrl_hotels (source hotels), default (OpenAPI servers): https://hotels.test\n")
+
+	single := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "a", OperationID: "getItem"}}})
+	assertContains(t, single, "# Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`\n")
+	singleWithServer, err := Generate(model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "a", OperationID: "getItem"}}},
+		map[string]*oasresolver.Source{"items": loadSource(t, hostileServerSpec("https://items.test"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, singleWithServer, "#   default (OpenAPI servers): https://items.test\n")
 }
