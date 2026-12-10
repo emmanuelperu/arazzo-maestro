@@ -1,9 +1,12 @@
 package k6gen
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -232,11 +235,11 @@ func TestGenerateEmitsOnlyUsedHelpers(t *testing.T) {
 		unwanted []string
 	}{
 		{"status regex", model.SuccessCriterion{Condition: "^2", Context: "$statusCode", Type: "regex"},
-			[]string{"function matchesRe"}, []string{"function bodyAt", "function headerOf", "function sameText", "function asNumber", "Success-criteria helpers"}},
+			[]string{"function matchesRe"}, []string{"function bodyAt", "function headerOf", "function sameText", "function asNumber", "Response helpers"}},
 		{"header text", model.SuccessCriterion{Condition: "$response.header.X == 'a'"},
 			[]string{"function headerOf", "function sameText"}, []string{"function bodyAt", "function asNumber", "function matchesRe"}},
 		{"bare status", model.SuccessCriterion{Condition: "$statusCode == 200"},
-			nil, []string{"Success-criteria helpers", "function matchesRe"}},
+			nil, []string{"Response helpers", "function matchesRe"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -335,5 +338,98 @@ func TestGenerateEndsTheIterationOnFailedCheckWithHostileIds(t *testing.T) {
 	healthy := runIteration(t, out)
 	if want := len(ids); len(healthy) != want {
 		t.Errorf("healthy run sent %d requests, want %d\n--- output ---\n%s\n--- end ---", len(healthy), want, out)
+	}
+}
+
+func TestGenerateMissingOutputChecksSurviveHostileNames(t *testing.T) {
+	ok200 := []model.SuccessCriterion{{Condition: "$statusCode == 200"}}
+	// Each output reads its own field, so one scenario can drop exactly
+	// one of them. "a"/"b: c" and "a: b"/"c" join alike with ": ", and an
+	// output named after the step's criterion would reuse its label.
+	steps := []struct {
+		id      string
+		outputs []string
+		poll    bool
+	}{
+		{"a", []string{"b: c", "$statusCode == 200", "default", "undefined"}, false},
+		{"a: b", []string{"c", "x-y", "x_y"}, false},
+		{"return", []string{"check", "__proto__", "constructor"}, true},
+		{"x\"y\nz", []string{"q\"uote", "nl\n} throw ("}, false},
+		{"{{id}}", []string{"{{tpl}}`", "tick`${x}"}, false},
+		{"../é#", []string{"é\\", "#hash"}, false},
+		{"undefined", []string{"firstId"}, false},
+	}
+	type outputRef struct {
+		step, output, field string
+		stepIndex           int
+	}
+	var refs []outputRef
+	var wfSteps []model.Step
+	for i, s := range steps {
+		step := model.Step{StepID: s.id, OperationID: "listProducts", SuccessCriteria: ok200}
+		if s.poll {
+			step.OnFailure = []model.FailureAction{{Name: "poll", Type: "retry", RetryLimit: 1, RetryLimitSet: true}}
+		}
+		for _, name := range s.outputs {
+			field := fmt.Sprintf("f%d", len(refs))
+			step.Outputs = append(step.Outputs, model.OutputEntry{Name: name, Expression: "$response.body#/" + field})
+			refs = append(refs, outputRef{step: s.id, output: name, field: field, stepIndex: i})
+		}
+		wfSteps = append(wfSteps, step)
+	}
+	out := gen(t, model.Workflow{WorkflowID: "wf", Steps: wfSteps}, shopSources(t), defaultOpts())
+	assertValidJS(t, out)
+
+	bodyWithout := func(skip string) fakeResponse {
+		fields := map[string]string{}
+		for _, r := range refs {
+			if r.field != skip {
+				fields[r.field] = "v-" + r.field
+			}
+		}
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return okJSON(string(raw))
+	}
+
+	healthy := runAgainst(t, out, bodyWithout(""))
+	if len(healthy.Requests) != len(steps) {
+		t.Errorf("healthy run sent %d requests, want %d\n--- output ---\n%s\n--- end ---", len(healthy.Requests), len(steps), out)
+	}
+	if failed := healthy.failedChecks(); len(failed) > 0 {
+		t.Errorf("healthy run failed checks %q, want none", failed)
+	}
+	seenHealthy := map[string]bool{}
+	for _, c := range healthy.Checks {
+		if seenHealthy[c.Name] {
+			t.Errorf("check label %q recorded twice in one iteration: two checks collapsed into one name", c.Name)
+		}
+		seenHealthy[c.Name] = true
+	}
+
+	labelOwner := map[string]string{}
+	for _, r := range refs {
+		got := runAgainst(t, out, bodyWithout(r.field))
+		if want := r.stepIndex + 1; len(got.Requests) != want {
+			t.Errorf("output %q of step %q missing: %d requests, want %d (the iteration must end after that step)", r.output, r.step, len(got.Requests), want)
+		}
+		failed := got.failedChecks()
+		if len(failed) != 1 {
+			t.Errorf("output %q of step %q missing: failed checks %q, want exactly one", r.output, r.step, failed)
+			continue
+		}
+		if slices.Contains(got.passedChecks(), failed[0]) {
+			t.Errorf("output %q of step %q missing: its check label %q is also the label of a passing check", r.output, r.step, failed[0])
+		}
+		key := fmt.Sprintf("%q/%q", r.step, r.output)
+		if other, taken := labelOwner[failed[0]]; taken {
+			t.Errorf("outputs %s and %s share the check label %q", other, key, failed[0])
+		}
+		labelOwner[failed[0]] = key
+	}
+	if t.Failed() {
+		t.Logf("--- output ---\n%s", out)
 	}
 }

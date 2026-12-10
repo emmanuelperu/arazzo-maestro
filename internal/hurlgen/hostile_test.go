@@ -137,10 +137,10 @@ func TestGenerateNonPointerReplacementTargetsAreFlagged(t *testing.T) {
 
 func TestGenerateUnsupportedCaptureIsAStandaloneComment(t *testing.T) {
 	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
-		{StepID: "a", OperationID: "getItem", Outputs: []model.OutputEntry{{Name: "loc", Expression: "$response.header.Location"}}},
+		{StepID: "a", OperationID: "getItem", Outputs: []model.OutputEntry{{Name: "loc", Expression: "$response.header.Location#/a"}}},
 		{StepID: "b", OperationID: "getItem", Parameters: []model.Parameter{{Name: "X-Loc", In: "header", Value: "$steps.a.outputs.loc"}}},
 	}})
-	assertContains(t, out, "# unsupported capture (not translated): loc: $response.header.Location\n")
+	assertContains(t, out, "# unsupported capture (not translated): loc: $response.header.Location#/a\n")
 	assertNotContains(t, out, "[Captures]")
 	assertNotContains(t, out, "{{a_loc}}")
 	assertContains(t, out, "X-Loc: $steps.a.outputs.loc")

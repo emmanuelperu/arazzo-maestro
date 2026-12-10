@@ -19,7 +19,7 @@ const BASE_URL = __ENV.BASE_URL || "https://shop.example.com/api/v1";
 const orderId = __ENV["orderId"] ?? "ord-1";
 const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
-// Success-criteria helpers: Arazzo compares strings case-insensitively
+// Response helpers: Arazzo compares strings case-insensitively
 // and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }

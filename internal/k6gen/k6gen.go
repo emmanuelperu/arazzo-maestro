@@ -47,8 +47,9 @@
 // constant per source instead, so each API can live on its own host.
 //
 // A step whose check() fails ends the iteration, as Arazzo's default
-// onFailure behaviour is to break and return. The checks threshold
-// defaults to rate==1 so a failed criterion fails the run.
+// onFailure behaviour is to break and return; so does a translated output
+// missing from the response, through its own check. The checks threshold
+// defaults to rate==1 so a failed criterion or output fails the run.
 //
 // The load profile (virtual users, duration) and other thresholds are not
 // part of Arazzo; they are supplied by the caller through Options and
@@ -122,7 +123,7 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source, opts Op
 	}
 	b.WriteString("\n")
 	writeInputs(&b, wf.Inputs, ids, subAccessedInputs(wf, ids))
-	writeHelpers(&b, checkPredicates(wf.Steps))
+	writeHelpers(&b, checkPredicates(wf.Steps)+"\n"+captureReads(wf.Steps))
 	writeOptions(&b, opts)
 	writeDefaultFunc(&b, wf, sources, ids, baseFor)
 	return b.String(), nil
@@ -376,16 +377,19 @@ func writeOptions(b *strings.Builder, opts Options) {
 
 func writeDefaultFunc(b *strings.Builder, wf model.Workflow, sources map[string]*oasresolver.Source, ids *identTable, baseFor func(model.Step) string) {
 	b.WriteString("export default function () {\n")
+	labels := map[string]int{}
 	for i, step := range wf.Steps {
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		writeStep(b, step, sources, ids, baseFor)
+		writeStep(b, step, sources, ids, baseFor, labels)
 	}
 	b.WriteString("}\n")
 }
 
-func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver.Source, ids *identTable, baseFor func(model.Step) string) {
+// writeStep renders one step; labels holds every check label already
+// emitted in the script, so no two checks share a name.
+func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver.Source, ids *identTable, baseFor func(model.Step) string, labels map[string]int) {
 	fmt.Fprintf(b, "  // Step: %s\n", commentText("  ", s.StepID))
 	if s.Description != "" {
 		fmt.Fprintf(b, "  // %s\n", commentText("  ", strings.TrimSpace(s.Description)))
@@ -476,12 +480,12 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 	}
 	reqParams += " }"
 	request := fmt.Sprintf("http.request('%s', `%s`, %s, %s)", method, url, bodyArg, reqParams)
-	entries, unchecked := checkEntries(s.StepID, s.SuccessCriteria)
+	entries, unchecked := checkEntries(s.StepID, s.SuccessCriteria, labels)
 	if a, limit, ok := s.SelfRetry(); ok && limit > 0 {
 		if len(entries) > 0 {
 			checksVar := ids.declare("$step-checks."+s.StepID, jsIdent(s.StepID)+"Checks")
 			writeRetryLoop(b, resVar, checksVar, request, a, limit, entries, unchecked)
-			writeCaptures(b, resVar, s.StepID, s.Outputs, ids)
+			writeCaptures(b, resVar, s.StepID, s.Outputs, ids, labels)
 			return
 		}
 		fmt.Fprintf(b, "  // not retried: onFailure %q, no success criterion is checked\n", a.Name)
@@ -491,7 +495,7 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 	if len(entries) > 0 {
 		fmt.Fprintf(b, "  if (!check(%s, {\n%s  })) return;\n", resVar, strings.Join(entries, ""))
 	}
-	writeCaptures(b, resVar, s.StepID, s.Outputs, ids)
+	writeCaptures(b, resVar, s.StepID, s.Outputs, ids, labels)
 }
 
 // writeRetryLoop polls the request until its checks pass, the retry's
@@ -531,7 +535,7 @@ func anyRetryLoop(steps []model.Step) bool {
 			continue
 		}
 		if _, limit, ok := s.SelfRetry(); ok && limit > 0 {
-			if entries, _ := checkEntries(s.StepID, s.SuccessCriteria); len(entries) > 0 {
+			if entries, _ := checkEntries(s.StepID, s.SuccessCriteria, map[string]int{}); len(entries) > 0 {
 				return true
 			}
 		}
@@ -687,11 +691,10 @@ func bodyExprSentinel(base string, i int) string {
 // (simple conditions against a literal) and the rest, which stay
 // comments rather than guesses, so the script never asserts something it
 // did not actually translate.
-func checkEntries(stepID string, crits []model.SuccessCriterion) (entries, unchecked []string) {
-	seen := map[string]int{}
+func checkEntries(stepID string, crits []model.SuccessCriterion, labels map[string]int) (entries, unchecked []string) {
 	for _, c := range crits {
 		if pred, ok := criterionPredicate(c); ok {
-			entries = append(entries, fmt.Sprintf("    %s: (r) => %s,\n", jsString(checkLabel(stepID, c, seen)), pred))
+			entries = append(entries, fmt.Sprintf("    %s: (r) => %s,\n", jsString(checkLabel(stepID, c, labels)), pred))
 		} else {
 			unchecked = append(unchecked, c.Describe())
 		}
@@ -699,17 +702,22 @@ func checkEntries(stepID string, crits []model.SuccessCriterion) (entries, unche
 	return entries, unchecked
 }
 
-// checkLabel names a check() entry. A JS object keeps only the last of
-// duplicate keys, so the context is part of the label and a repeat gets
-// a counter: two criteria never collapse into one check.
+// checkLabel names a check() entry. The context is part of the label.
 func checkLabel(stepID string, c model.SuccessCriterion, seen map[string]int) string {
 	label := stepID + ": " + c.Condition
 	if c.Context != "" {
 		label += " (" + c.Context + ")"
 	}
+	return uniqueLabel(label, seen)
+}
+
+// uniqueLabel suffixes a counter to a label already in seen. A JS object
+// keeps only the last of duplicate keys and k6 merges checks of the same
+// name, so two checks never share a label.
+func uniqueLabel(label string, seen map[string]int) string {
 	seen[label]++
 	if n := seen[label]; n > 1 {
-		label += fmt.Sprintf(" #%d", n)
+		return uniqueLabel(fmt.Sprintf("%s #%d", label, n), seen)
 	}
 	return label
 }
@@ -722,15 +730,32 @@ func writeUnchecked(b *strings.Builder, unchecked []string) {
 
 // writeCaptures declares one constant per output, namespaced by step id
 // (<stepId>_<outputName>) so a later step's $steps.<stepId>.outputs.<o>
-// reference resolves to the same identifier.
-func writeCaptures(b *strings.Builder, resVar, stepID string, outs []model.OutputEntry, ids *identTable) {
+// reference resolves to the same identifier. A translated output that
+// reads undefined (missing field or header) fails its check and ends the
+// iteration, as a failed Hurl capture does, so no later request is built
+// from it.
+func writeCaptures(b *strings.Builder, resVar, stepID string, outs []model.OutputEntry, ids *identTable, labels map[string]int) {
+	var present []string
 	for _, o := range outs {
 		name := ids.declare(stepOutputKey(stepID, o.Name), jsIdent(stepID)+"_"+jsIdent(o.Name))
-		capture := "null; // unsupported: " + commentText("  ", o.Source())
-		if e, ok := o.RuntimeExpression(); ok {
-			capture = translateCaptureExpr(resVar, e)
+		source, supported := o.RuntimeExpression()
+		capture := ""
+		if supported {
+			capture, supported = translateCaptureExpr(resVar, source)
+		} else {
+			source = o.Source()
+		}
+		if !supported {
+			capture = "null; // unsupported: " + commentText("  ", source)
 		}
 		fmt.Fprintf(b, "  const %s = %s;\n", name, capture)
+		if supported {
+			label := uniqueLabel(stepID+": output "+o.Name, labels)
+			present = append(present, fmt.Sprintf("    %s: %s !== undefined,\n", jsString(label), name))
+		}
+	}
+	if len(present) > 0 {
+		fmt.Fprintf(b, "  if (!check(%s, {\n%s  })) return;\n", resVar, strings.Join(present, ""))
 	}
 }
 
@@ -929,21 +954,41 @@ func headerValue(v any, ids *identTable) string {
 //	$response.body        ->  res.json()         (whole parsed body)
 //	$response.body#/path  ->  res.json('path')   (gjson selector)
 //	$statusCode           ->  res.status
+//	$response.header.Name ->  headerOf(res, "Name")  (case-insensitive)
 //
-// Anything else yields null with a trailing comment so the unsupported
-// expression is visible in the script.
-func translateCaptureExpr(resVar, s string) string {
+// Anything else returns ok=false.
+func translateCaptureExpr(resVar, s string) (string, bool) {
 	switch e := expr.Parse(s); e.Kind {
 	case expr.KindResponseBody:
 		if e.HasPointer {
-			return fmt.Sprintf("%s.json(%s)", resVar, jsString(jsonPointerToGJSON(e.Pointer)))
+			return fmt.Sprintf("%s.json(%s)", resVar, jsString(jsonPointerToGJSON(e.Pointer))), true
 		}
-		return resVar + ".json()"
+		return resVar + ".json()", true
 	case expr.KindStatusCode:
-		return resVar + ".status"
-	default:
-		return "null; // unsupported: " + commentText("  ", s)
+		return resVar + ".status", true
+	case expr.KindResponseHeader:
+		return fmt.Sprintf("headerOf(%s, %s)", resVar, jsString(e.Name)), true
 	}
+	return "", false
+}
+
+// captureReads returns the JS of every translated output capture, one per
+// line, so the helper emission also sees the helpers captures call.
+func captureReads(steps []model.Step) string {
+	var reads []string
+	for _, s := range steps {
+		if s.WorkflowID != "" || s.IsAsync() {
+			continue
+		}
+		for _, o := range s.Outputs {
+			if e, ok := o.RuntimeExpression(); ok {
+				if read, supported := translateCaptureExpr("r", e); supported {
+					reads = append(reads, read)
+				}
+			}
+		}
+	}
+	return strings.Join(reads, "\n")
 }
 
 // criterionPredicate translates a criterion into one JS boolean over the
@@ -1067,9 +1112,9 @@ func jsOp(op string) string {
 
 type jsHelper struct{ name, src string }
 
-// criteriaHelpers are emitted only when a check calls them: reads never
-// throw on a non-JSON body or a missing header, so a failed read fails
-// the check instead of aborting the iteration. bodyAt without a path
+// criteriaHelpers are emitted only when a check or an output capture
+// calls them: reads never throw on a non-JSON body or a missing header,
+// so a failed read fails the check instead of aborting the iteration. bodyAt without a path
 // reads the whole body: gjson reads "" as the empty-string key.
 var criteriaHelpers = []jsHelper{
 	{"bodyAt", `function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }`},
@@ -1092,7 +1137,7 @@ func writeHelpers(b *strings.Builder, preds string) {
 		}
 	}
 	if len(used) > 0 {
-		b.WriteString("// Success-criteria helpers: Arazzo compares strings case-insensitively\n// and coerces numeric strings for numeric comparisons.\n")
+		b.WriteString("// Response helpers: Arazzo compares strings case-insensitively\n// and coerces numeric strings for numeric comparisons.\n")
 		b.WriteString(strings.Join(used, "\n") + "\n\n")
 	}
 	if strings.Contains(preds, "matchesRe(") {

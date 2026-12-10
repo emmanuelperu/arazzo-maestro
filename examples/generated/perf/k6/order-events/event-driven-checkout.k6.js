@@ -19,7 +19,7 @@ const BASE_URL = __ENV.BASE_URL || "https://orders.example.com/api/v1";
 const correlationId = __ENV["correlationId"] ?? '';
 const productId = __ENV["productId"] === undefined ? 42 : Number(__ENV["productId"]);
 
-// Success-criteria helpers: Arazzo compares strings case-insensitively
+// Response helpers: Arazzo compares strings case-insensitively
 // and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
@@ -46,6 +46,10 @@ export default function () {
   })) return;
   const placeOrder_orderId = placeOrderRes.json("id");
   const placeOrder_total = placeOrderRes.json("total");
+  if (!check(placeOrderRes, {
+    "placeOrder: output orderId": placeOrder_orderId !== undefined,
+    "placeOrder: output total": placeOrder_total !== undefined,
+  })) return;
 
   // Step: requestPayment
   // Ask the payment service to charge the order.
@@ -70,4 +74,7 @@ export default function () {
   }
   if (!check(getOrderRes, getOrderChecks)) return;
   const getOrder_status = getOrderRes.json("status");
+  if (!check(getOrderRes, {
+    "getOrder: output status": getOrder_status !== undefined,
+  })) return;
 }

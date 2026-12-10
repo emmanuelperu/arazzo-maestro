@@ -19,7 +19,7 @@ var k6ImportLine = regexp.MustCompile(`(?m)^import .* from 'k6(/http)?';\n`)
 // runIteration runs the default function of a generated script once in
 // node, with k6 stubbed: http.request answers the n-th call with
 // statuses[n] (200 past the end) and check() follows k6, evaluating every
-// predicate and returning false when any fails. It returns "METHOD path"
+// entry (a predicate or a plain value) and returning false when any fails. It returns "METHOD path"
 // for every request the iteration sent.
 func runIteration(t *testing.T, script string, statuses ...int) []string {
 	t.Helper()
@@ -47,7 +47,7 @@ const http = {
 };
 function check(res, checks) {
   let ok = true;
-  for (const f of Object.values(checks)) { if (!f(res)) ok = false; }
+  for (const f of Object.values(checks)) { if (!(typeof f === "function" ? f(res) : f)) ok = false; }
   return ok;
 }
 function sleep() {}
@@ -227,9 +227,6 @@ func TestGenerateKeepsGoingAfterAStepWithNoCheckedCriterion(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			out := gen(t, chainWorkflow(tt.first), shopSources(t), defaultOpts())
 			assertValidJS(t, out)
-			if stepReturns(t, out, "list") {
-				t.Errorf("step list checks nothing but emits a return\n%s", out)
-			}
 			want := []string{"GET /products", "GET /products/p1", "POST /orders"}
 			if got := runIteration(t, out, 500); !slices.Equal(got, want) {
 				t.Errorf("requests %q, want %q\n--- output ---\n%s\n--- end ---", got, want, out)

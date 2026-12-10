@@ -31,12 +31,15 @@ const (
 	// KindResponseBody is $response.body, with or without a #/<pointer>
 	// suffix (the pointer is optional per the ABNF).
 	KindResponseBody
+	// KindResponseHeader is $response.header.<name>, the name an RFC 9110
+	// token.
+	KindResponseHeader
 )
 
 // Expr is a parsed runtime expression.
 type Expr struct {
 	Kind       Kind
-	Name       string // input name, or step id for KindStepOutput
+	Name       string // input name, step id for KindStepOutput, header name for KindResponseHeader
 	OutputName string // output name for KindStepOutput
 	Pointer    string // JSON-pointer body after "#/", set when HasPointer
 	HasPointer bool
@@ -57,6 +60,11 @@ func Parse(s string) Expr {
 		return Expr{Kind: KindStatusCode, Raw: s}
 	case base == "$response.body":
 		return Expr{Kind: KindResponseBody, Pointer: pointer, HasPointer: hasPointer, Raw: s}
+	case strings.HasPrefix(e, "$response.header."):
+		// '#' is a token character, so the pointer split does not apply.
+		if name := strings.TrimPrefix(e, "$response.header."); headerRe.MatchString(name) {
+			return Expr{Kind: KindResponseHeader, Name: name, Raw: s}
+		}
 	case strings.HasPrefix(base, "$inputs."):
 		if name := strings.TrimPrefix(base, "$inputs."); IsName(name) {
 			return Expr{Kind: KindInput, Name: name, Pointer: pointer, HasPointer: hasPointer, Raw: s}

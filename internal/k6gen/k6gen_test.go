@@ -657,7 +657,7 @@ func TestGenerateTranslatesBodyAndHeaderCriteria(t *testing.T) {
 			}}}
 			out := gen(t, wf, shopSources(t), defaultOpts())
 			assertContains(t, out, "(r) => "+tt.want+",")
-			assertContains(t, out, "// Success-criteria helpers")
+			assertContains(t, out, "// Response helpers")
 			assertContains(t, out, "// Success criteria: 1 of 1 checked\n")
 		})
 	}

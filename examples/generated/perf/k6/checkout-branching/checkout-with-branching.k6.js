@@ -21,7 +21,7 @@ const BASE_URL = __ENV.BASE_URL || "https://checkout.example.com/api/v1";
 const orderId = __ENV["orderId"] ?? "ord-1";
 const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
-// Success-criteria helpers: Arazzo compares strings case-insensitively
+// Response helpers: Arazzo compares strings case-insensitively
 // and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
@@ -52,6 +52,9 @@ export default function () {
     "pay: $response.body#/status == 'OK'": (r) => sameText(bodyAt(r, "status"), "OK"),
   })) return;
   const pay_paymentStatus = payRes.json("status");
+  if (!check(payRes, {
+    "pay: output paymentStatus": pay_paymentStatus !== undefined,
+  })) return;
 
   // Step: confirm-order
   // Payment accepted, confirm the order and capture the receipt id.
@@ -60,4 +63,7 @@ export default function () {
     "confirm-order: $statusCode == 200": (r) => r.status === 200,
   })) return;
   const confirm_order_confirmationId = confirm_orderRes.json("confirmationId");
+  if (!check(confirm_orderRes, {
+    "confirm-order: output confirmationId": confirm_order_confirmationId !== undefined,
+  })) return;
 }

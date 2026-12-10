@@ -1164,8 +1164,10 @@ func hurlVarSafe(name string) bool {
 //	$response.body        ->  jsonpath "$"
 //	$response.body#/path  ->  jsonpath "$.path"
 //	$statusCode           ->  status
+//	$response.header.Name ->  header "Name"
 //
-// Anything else returns ok=false.
+// Anything else returns ok=false. A header name must be an RFC 9110
+// token, which never needs escaping in a Hurl quoted string.
 func translateCaptureExpr(s string) (string, bool) {
 	switch e := expr.Parse(s); e.Kind {
 	case expr.KindResponseBody:
@@ -1177,6 +1179,8 @@ func translateCaptureExpr(s string) (string, bool) {
 		}
 	case expr.KindStatusCode:
 		return "status", true
+	case expr.KindResponseHeader:
+		return `header "` + e.Name + `"`, true
 	}
 	return "", false
 }

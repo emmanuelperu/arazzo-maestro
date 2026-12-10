@@ -21,7 +21,7 @@ const productId = __ENV["productId"] ?? "p-001";
 const orderId = __ENV["orderId"] ?? "ord-1";
 const acceptLanguage = __ENV["acceptLanguage"] ?? "fr-FR";
 
-// Success-criteria helpers: Arazzo compares strings case-insensitively
+// Response helpers: Arazzo compares strings case-insensitively
 // and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
@@ -43,6 +43,9 @@ export default function () {
     "list-catalog: $statusCode == 200": (r) => r.status === 200,
   })) return;
   const list_catalog_firstProductId = list_catalogRes.json("items.0.id");
+  if (!check(list_catalogRes, {
+    "list-catalog: output firstProductId": list_catalog_firstProductId !== undefined,
+  })) return;
 
   // Step: get-product
   // Fetch the selected product's full details
@@ -51,6 +54,9 @@ export default function () {
     "get-product: $statusCode == 200": (r) => r.status === 200,
   })) return;
   const get_product_productName = get_productRes.json("name");
+  if (!check(get_productRes, {
+    "get-product: output productName": get_product_productName !== undefined,
+  })) return;
 
   // Step: add-to-cart
   // Add the product to the shopping cart
@@ -65,6 +71,9 @@ export default function () {
     "add-to-cart: $response.body#/totalPrice > 0": (r) => asNumber(bodyAt(r, "totalPrice")) > 0,
   })) return;
   const add_to_cart_cartTotal = add_to_cartRes.json("totalPrice");
+  if (!check(add_to_cartRes, {
+    "add-to-cart: output cartTotal": add_to_cart_cartTotal !== undefined,
+  })) return;
 
   // Step: pay
   // Pay the order with a valid card
@@ -83,4 +92,7 @@ export default function () {
     "pay: $response.body#/status == 'OK'": (r) => sameText(bodyAt(r, "status"), "OK"),
   })) return;
   const pay_transactionId = payRes.json("transactionId");
+  if (!check(payRes, {
+    "pay: output transactionId": pay_transactionId !== undefined,
+  })) return;
 }

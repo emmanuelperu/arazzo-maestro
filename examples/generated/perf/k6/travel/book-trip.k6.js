@@ -23,7 +23,7 @@ const flightNumber = __ENV["flightNumber"] ?? "AF1234";
 const traveller = __ENV["traveller"] ?? "Ada Lovelace";
 const nights = __ENV["nights"] === undefined ? 3 : Number(__ENV["nights"]);
 
-// Success-criteria helpers: Arazzo compares strings case-insensitively
+// Response helpers: Arazzo compares strings case-insensitively
 // and coerces numeric strings for numeric comparisons.
 function bodyAt(r, path) { try { return path === undefined ? r.json() : r.json(path); } catch (e) { return undefined; } }
 function sameText(v, s) { return typeof v === "string" && v.toLowerCase() === s.toLowerCase(); }
@@ -51,6 +51,10 @@ export default function () {
   })) return;
   const bookFlight_bookingId = bookFlightRes.json("bookingId");
   const bookFlight_city = bookFlightRes.json("arrivalCity");
+  if (!check(bookFlightRes, {
+    "bookFlight: output bookingId": bookFlight_bookingId !== undefined,
+    "bookFlight: output city": bookFlight_city !== undefined,
+  })) return;
 
   // Step: reserveRoom
   // Reserve a room in the arrival city, tied to the flight booking.
@@ -66,4 +70,7 @@ export default function () {
     "reserveRoom: $statusCode == 201": (r) => r.status === 201,
   })) return;
   const reserveRoom_reservationId = reserveRoomRes.json("reservationId");
+  if (!check(reserveRoomRes, {
+    "reserveRoom: output reservationId": reserveRoom_reservationId !== undefined,
+  })) return;
 }
