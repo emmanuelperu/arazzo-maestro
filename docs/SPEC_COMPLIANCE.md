@@ -51,7 +51,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 
 | Element | Parse | Lint | Render | TestGen | Verdict | Notes |
 |---|---|---|---|---|---|---|
-| `workflowId` | ✅ | ✅ uniqueness | ✅ | ✅ | ✅ | SHOULD-pattern not enforced (spec allows) |
+| `workflowId` | ✅ | ✅ uniqueness + pattern | ✅ | ✅ | ✅ | A control character is an error (it would break a line of a generated file); any other id outside the recommended `[A-Za-z0-9_\-]+` (a SHOULD) is a warning (#175) |
 | `summary` / `description` | ✅ | ✅ | ✅ | ✅ | ✅ | CommonMark rendered as plain text |
 | `inputs` (JSON Schema 2020-12) | 🟡 | ✅ schema | ✅ | ✅ | 🟡 | `required` carried through (render marker + generator doc-comment) and nested object properties flattened to dotted names for declaration (#57); arrays/items, enums and `$ref` remain schema-only |
 | `dependsOn` | ✅ | ✅ targets + cycles | ✅ Start block | n/a | ✅ | Each entry checked as a local workflowId or $sourceDescriptions form (a source declared with a type other than `arazzo` is rejected); cycles between local workflows reported; rendered with links to local workflows (#50) |
@@ -64,7 +64,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 
 | Element | Parse | Lint | Render | TestGen | Verdict | Notes |
 |---|---|---|---|---|---|---|
-| `stepId` | ✅ | ✅ uniqueness | ✅ | ✅ | ✅ | |
+| `stepId` | ✅ | ✅ uniqueness + pattern | ✅ | ✅ | ✅ | A control character is an error (it would break a line of a generated file); any other id outside the recommended `[A-Za-z0-9_\-]+` (a SHOULD) is a warning (#175) |
 | `operationId` (short + qualified) | ✅ | ✅ cross-file | ✅ | ✅ | ✅ | |
 | `operationPath` | ✅ | ✅ cross-file | ✅ decoded method+path | ✅ | ✅ | JSON pointer resolved against the named source, the target operation needs no operationId (#53) |
 | `workflowId` (nested workflow) | ✅ | ✅ ref checked | ✅ workflow tag + link | 🟡 explicit skip | 🟡 | Generators emit a named not-supported comment and no request; nested execution stays roadmap (#54) |

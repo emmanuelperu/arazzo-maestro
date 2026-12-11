@@ -12,7 +12,7 @@ The kind (`e2e` / `perf`) is a subcommand so each one declares its own flags: e2
 
 ## Lint before generating
 
-Generating tests requires a document that passes `lint`. Each of the three commands first runs the same three passes as `arazzo-maestro lint` (JSON Schema, semantic rules, cross-file checks against the OpenAPI sources) on the whole document, reading remote sources with the same `--allow-remote` flags as generation. Findings are printed to stderr, one per line, in the `lint` format:
+Generating tests requires a document that passes `lint`. Each of the three commands first runs the same three passes as `arazzo-maestro lint` (JSON Schema, semantic rules, cross-file checks against the OpenAPI sources) on the whole document, reading remote sources with the same `--allow-remote` flags as generation. Findings are printed to stderr, one finding per line, in the `lint` format:
 
 - **warnings** do not block: the tests are generated (and run, for `test run e2e`) as usual;
 - **an error**, anywhere in the document, refuses generation: no file is written, `hurl` is not started, and the command exits 1. `--workflow` does not narrow the check: an error in another workflow still refuses.

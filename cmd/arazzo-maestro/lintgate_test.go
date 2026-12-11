@@ -204,3 +204,64 @@ func TestGenRefusesLintErrorsInAnyWorkflowWhenOneIsSelected(t *testing.T) {
 		})
 	}
 }
+
+// controlCharacterStepIDFixture breaks the shop example only by a
+// newline in the stepId of get-product, a step nothing references, so
+// the control character is the document's sole lint error.
+func controlCharacterStepIDFixture(t *testing.T) string {
+	t.Helper()
+	const old = "stepId: get-product\n"
+	shop := readFile(t, filepath.Join(examplesDir(t), "shop.arazzo.yaml"))
+	if strings.Count(shop, old) != 1 {
+		t.Fatalf("shop.arazzo.yaml no longer contains %q exactly once", old)
+	}
+	dir := t.TempDir()
+	spec := readFile(t, filepath.Join(examplesDir(t), "shop-openapi.yaml"))
+	if err := os.WriteFile(filepath.Join(dir, "shop-openapi.yaml"), []byte(spec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "shop.arazzo.yaml")
+	hostile := strings.Replace(shop, old, "stepId: \"get-product\\nDELETE http://evil.example/all\"\n", 1)
+	if err := os.WriteFile(path, []byte(hostile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// assertNoForgedFindingLine checks the hostile id reached the output only
+// in escaped form: a raw newline would start a line of its own.
+func assertNoForgedFindingLine(t *testing.T, output string) {
+	t.Helper()
+	const escaped = `get-product\nDELETE http://evil.example/all`
+	if !strings.Contains(output, "[error]") || !strings.Contains(output, escaped) {
+		t.Errorf("output should carry an [error] finding with the escaped id %q, got %q", escaped, output)
+	}
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.HasPrefix(line, "DELETE") {
+			t.Errorf("the id's newline forged an output line: %q", line)
+		}
+	}
+}
+
+func TestGenE2ERefusesAStepIDWithAControlCharacter(t *testing.T) {
+	path := controlCharacterStepIDFixture(t)
+	out := filepath.Join(t.TempDir(), "out")
+	stdout, stderr, err := runCmd(t, "test", "gen", "e2e", path, "-o", out)
+	if err == nil {
+		t.Errorf("want a non-nil error (exit code 1) on a stepId with a newline, stdout:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "wrote ") {
+		t.Errorf("stdout should report no written file, got %q", stdout)
+	}
+	assertNoFileWritten(t, out)
+	assertNoForgedFindingLine(t, stderr)
+}
+
+func TestLintPrintsAControlCharacterStepIDEscaped(t *testing.T) {
+	path := controlCharacterStepIDFixture(t)
+	stdout, _, err := runCmd(t, "lint", path)
+	if err == nil {
+		t.Errorf("want a non-nil error (exit code 1) on a stepId with a newline, stdout:\n%s", stdout)
+	}
+	assertNoForgedFindingLine(t, stdout)
+}

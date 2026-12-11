@@ -321,23 +321,23 @@ func nonStringInputs(inputs []model.InputProperty) map[string]bool {
 }
 
 func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar, path model.SuccessPath) {
-	fmt.Fprintf(b, "# Workflow: %s\n", wf.WorkflowID)
+	writeComment(b, "Workflow: %s", wf.WorkflowID)
 	if wf.Summary != "" {
 		writeComment(b, "%s", wf.Summary)
 	}
 	if len(bases) == 1 {
 		b.WriteString("#\n# Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`\n")
 		if bases[0].Default != "" {
-			fmt.Fprintf(b, "#   default (OpenAPI servers): %s\n", bases[0].Default)
+			writeComment(b, "  default (OpenAPI servers): %s", bases[0].Default)
 		}
 	} else {
 		b.WriteString("#\n# Base URLs (required, one per OpenAPI source): pass via `hurl --variable <name>=<endpoint>`\n")
 		for _, v := range bases {
-			fmt.Fprintf(b, "#   - %s (source %s)", v.Name, v.Source)
+			line := fmt.Sprintf("  - %s (source %s)", v.Name, v.Source)
 			if v.Default != "" {
-				fmt.Fprintf(b, ", default (OpenAPI servers): %s", v.Default)
+				line += ", default (OpenAPI servers): " + v.Default
 			}
-			b.WriteString("\n")
+			writeComment(b, "%s", line)
 		}
 	}
 	if checked, total := criteriaCounts(wf.Steps); total > 0 {
@@ -371,11 +371,9 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar, path
 }
 
 func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
-	fmt.Fprintf(b, "# Step: %s\n", s.StepID)
+	writeComment(b, "Step: %s", s.StepID)
 	if s.Description != "" {
-		for _, line := range strings.Split(strings.TrimSpace(s.Description), "\n") {
-			fmt.Fprintf(b, "# %s\n", line)
-		}
+		writeComment(b, "%s", strings.TrimSpace(s.Description))
 	}
 	for _, n := range s.Notes {
 		writeComment(b, "%s", n)
@@ -388,14 +386,14 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 			b.WriteString("# warning: parameters are not forwarded to the invoked workflow\n")
 		}
 		if len(s.Outputs) > 0 {
-			fmt.Fprintf(b, "# warning: outputs %s are not captured; later references to them stay unresolved\n", model.OutputNames(s.Outputs))
+			writeComment(b, "warning: outputs %s are not captured; later references to them stay unresolved", model.OutputNames(s.Outputs))
 		}
 		return
 	}
 	if s.IsAsync() {
-		fmt.Fprintf(b, "# not supported: %s; no message sent or received, no request generated\n", s.AsyncKind())
+		writeComment(b, "not supported: %s; no message sent or received, no request generated", s.AsyncKind())
 		if len(s.Outputs) > 0 {
-			fmt.Fprintf(b, "# warning: outputs %s are not captured; later references to them stay unresolved\n", model.OutputNames(s.Outputs))
+			writeComment(b, "warning: outputs %s are not captured; later references to them stay unresolved", model.OutputNames(s.Outputs))
 		}
 		return
 	}
@@ -522,7 +520,7 @@ func (tr *translator) writeBody(b *strings.Builder, body *model.RequestBody, eff
 		return
 	}
 	if ctKnown {
-		fmt.Fprintf(b, "# requestBody content-type: %s\n", ct)
+		writeComment(b, "requestBody content-type: %s", ct)
 	} else {
 		b.WriteString("# requestBody content-type: unknown (omitted by Arazzo; the operation declares none or several non-JSON types)\n")
 	}

@@ -129,12 +129,34 @@ func checkAsyncAPIFiles(descs []model.SourceDescription, basePath string) []Issu
 
 func sourceErrMessage(r oasresolver.SourceResult) string {
 	if errors.Is(r.Err, fs.ErrNotExist) {
-		return fmt.Sprintf("file not found\n\turl: %s\n\tresolved to: %s", r.URL, r.Path)
+		return fmt.Sprintf("file not found\n\turl: %s\n\tresolved to: %s", escapeControl(r.URL), escapeControl(r.Path))
 	}
-	if r.Path != "" {
-		return fmt.Sprintf("cannot load %s: %s", r.Path, r.Err)
+	errText := r.Err.Error()
+	if r.Path == "" {
+		return continuationLines(errText)
 	}
-	return r.Err.Error()
+	// The wrapped error repeats the path, which must not break a line.
+	errText = strings.ReplaceAll(errText, r.Path, escapeControl(r.Path))
+	if strings.Contains(errText, "\n") {
+		// A loader error listing several problems starts on its own line,
+		// like the ones after it.
+		return "cannot load " + escapeControl(r.Path) + ":\n\t" + continuationLines(errText)
+	}
+	return "cannot load " + escapeControl(r.Path) + ": " + continuationLines(errText)
+}
+
+// continuationLines prints each line of a multi-line error as a
+// tab-indented continuation of the finding, with its control characters
+// escaped so no line of the error can pass for a finding of its own.
+func continuationLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if i > 0 {
+			line = strings.TrimPrefix(line, "\t")
+		}
+		lines[i] = escapeControl(line)
+	}
+	return strings.Join(lines, "\n\t")
 }
 
 // asyncNotResolved is the warning for an operation reference into an
@@ -219,7 +241,7 @@ func checkStepOperation(step model.Step, wf *model.Workflow, index operationInde
 				Path:     path,
 				Message: fmt.Sprintf(
 					"unqualified operationId %q but multiple sourceDescriptions are declared\n\thint: use $sourceDescriptions.<name>.%s to disambiguate",
-					opID, opID,
+					opID, escapeControl(opID),
 				),
 			}}
 		}

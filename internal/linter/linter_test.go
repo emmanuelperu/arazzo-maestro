@@ -326,6 +326,21 @@ func TestIssueString(t *testing.T) {
 			t.Errorf("Issue.String() missing %q in %q", want, s)
 		}
 	}
+	hostilePaths := []struct {
+		name, path, want string
+	}{
+		{"line feed", "workflows[a\nDELETE http://evil.example/all]", `[error] workflows[a\nDELETE http://evil.example/all]: bad`},
+		{"escape", "workflows[a\x1b[31m]", `[error] workflows[a\x1b[31m]: bad`},
+		{"C1 next line", "workflows[a\u0085b]", `[error] workflows[a\u0085b]: bad`},
+	}
+	for _, c := range hostilePaths {
+		t.Run(c.name, func(t *testing.T) {
+			got := Issue{Severity: SeverityError, Path: c.path, Message: "bad"}.String()
+			if got != c.want {
+				t.Errorf("Issue.String() = %q, want %q", got, c.want)
+			}
+		})
+	}
 }
 
 func mustParse(t *testing.T, src string) *model.ArazzoDocument {

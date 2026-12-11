@@ -142,7 +142,7 @@ The Makefile iterates over `examples/*.arazzo.yaml`: adding a new file requires 
 ### 🔍 Three-pass linter
 
 1. **JSON Schema**: embedded official OAI Arazzo schemas (1.0 and 1.1, picked by the document's `arazzo` version). Catches types, required fields, enums, formats, regex.
-2. **Semantic rules**: uniqueness of `workflowId` / `stepId`, resolution of `$steps.X.outputs.Y` references, no forward references between steps.
+2. **Semantic rules**: uniqueness of `workflowId` / `stepId` (a control character in one is rejected, an id outside the recommended `[A-Za-z0-9_-]+` warned), resolution of `$steps.X.outputs.Y` references, no forward references between steps.
 3. **Cross-file**: loads each `sourceDescriptions[].url` from local disk (or over HTTPS with the opt-in `--allow-remote`), indexes operations, validates that every step reference (`operationId`, short form or qualified `$sourceDescriptions.<name>.<op>`, and `operationPath` JSON pointers) points at an operation that exists in an `openapi`-typed source. Offline by default; plain HTTP is always refused.
 
 ```text
