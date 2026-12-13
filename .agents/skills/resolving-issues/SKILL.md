@@ -80,7 +80,7 @@ Check each `blocking` finding (rerun the command it cites), then send the ones t
 
 From the worktree, the gate of `.agents/rules/testing.md`:
 
-- V1: `go test -race -cover ./...`, `make vet lint dist hurl perf`, `golangci-lint run`
+- V1: `go test -race -cover ./...`, `make vet lint dist hurl perf agents`, `golangci-lint run`
 - V2: `git status --short examples/generated` empty, or each change intended and explained
 - V3 when `internal/hurlgen` or `internal/k6gen` changed
 - V4 when the change adds a path no example reaches

@@ -14,11 +14,11 @@ regeneration CI does not do:
 
 ```sh
 go test -race -cover ./...
-make vet lint dist hurl perf
+make vet lint dist hurl perf agents
 golangci-lint run          # same version as .github/workflows/ci.yml
 ```
 
-The `lint`, `dist`, `hurl` and `perf` targets glob every
+The `lint`, `dist`, `hurl`, `perf` and `agents` targets glob every
 `examples/*.arazzo.yaml`, so a new example is covered without changing
 the command. CI also runs `govulncheck ./...` (it downloads the
 vulnerability database) and a `ZgotmplZ` check on the rendered pages.
@@ -26,7 +26,7 @@ vulnerability database) and a `ZgotmplZ` check on the rendered pages.
 ### V2, The generated tree must not move by accident
 
 `examples/generated/` is checked in: it is the golden output of the
-test generators. After `make hurl perf`:
+test generators. After `make hurl perf agents`:
 
 ```sh
 git status --short examples/generated
@@ -57,7 +57,7 @@ committed files do too) and 2 on a parse error: only 2 is a failure.
 When a change adds a code path no committed example reaches, write a
 scratch `.arazzo.yaml` outside the repo (copy an OpenAPI file from
 `examples/` next to it), then drive the built binary on it: `lint`,
-`view`, `view --format mermaid`, `test gen e2e`, `test gen perf`. Check
+`view`, `view --format mermaid`, `view --format markdown`, `test gen e2e`, `test gen perf`. Check
 the outputs as in V3.
 
 ### V5, Run the generated tests against a mock when runtime behaviour changes
@@ -103,7 +103,7 @@ a test depends on a substituted value, inspect the rendered request
 
 ## Checklist
 
-- [ ] V1: `go test -race -cover ./...`, `make vet lint dist hurl perf` and `golangci-lint run` clean
+- [ ] V1: `go test -race -cover ./...`, `make vet lint dist hurl perf agents` and `golangci-lint run` clean
 - [ ] V2: `git status --short examples/generated` empty, or the diff is intended and explained
 - [ ] V3: generator change, every `.hurl` and `.k6.js` parses
 - [ ] V4: new path covered by a scratch example
