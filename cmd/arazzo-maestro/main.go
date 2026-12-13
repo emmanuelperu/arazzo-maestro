@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/linter"
+	"github.com/emmanuelperu/arazzo-maestro/internal/mdgen"
 	"github.com/emmanuelperu/arazzo-maestro/internal/mermaidgen"
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
@@ -161,7 +162,7 @@ func newViewCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "view <file>",
-		Short: "Generate standalone HTML pages from an Arazzo YAML file",
+		Short: "Render an Arazzo YAML file as HTML pages, Mermaid flowcharts or Markdown",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if opts.listThemes {
 				return nil
@@ -182,7 +183,7 @@ func newViewCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.themesFile, "themes", "", "Path to a themes YAML file (bypasses ./themes.yml auto-discovery)")
 	cmd.Flags().BoolVar(&opts.listThemes, "list-themes", false, "List available themes and exit")
 	cmd.Flags().StringVar(&opts.layout, "layout", "portrait", "Workflow diagram orientation: portrait or landscape")
-	cmd.Flags().StringVar(&opts.format, "format", "html", "Output format: html or mermaid")
+	cmd.Flags().StringVar(&opts.format, "format", "html", "Output format: html, mermaid or markdown")
 	return cmd
 }
 
@@ -228,8 +229,9 @@ func runListThemes(cmd *cobra.Command, opts *viewOptions) error {
 
 // Output formats accepted by `view --format`.
 const (
-	formatHTML    = "html"
-	formatMermaid = "mermaid"
+	formatHTML     = "html"
+	formatMermaid  = "mermaid"
+	formatMarkdown = "markdown"
 )
 
 func runView(cmd *cobra.Command, path string, opts *viewOptions) error {
@@ -252,13 +254,17 @@ func runView(cmd *cobra.Command, path string, opts *viewOptions) error {
 		return nil
 	}
 
-	if format == formatMermaid {
-		for _, name := range []string{"theme", "themes", "layout"} {
-			if cmd.Flags().Changed(name) {
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: --%s is ignored with --format mermaid\n", name)
-			}
-		}
-		return writeMermaid(cmd, workflows, opts.output)
+	if format != formatHTML {
+		warnIgnoredFlags(cmd, format, "theme", "themes", "layout", "no-index")
+	}
+	switch format {
+	case formatMermaid:
+		return writeTextFiles(cmd, workflows, opts.output, ".mmd", mermaidgen.Generate)
+	case formatMarkdown:
+		sources := viewSources(cmd, doc, filepath.Dir(path))
+		return writeTextFiles(cmd, workflows, opts.output, ".md", func(wf model.Workflow) string {
+			return mdgen.Generate(wf, sources)
+		})
 	}
 	return writeHTML(cmd, doc, workflows, opts, viewSources(cmd, doc, filepath.Dir(path)))
 }
@@ -312,20 +318,28 @@ func writeHTML(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.
 	return nil
 }
 
-// writeMermaid writes one .mmd flowchart per workflow. Mermaid is a
-// theme-agnostic text format, so --theme / --layout do not apply and no
-// index is produced.
-func writeMermaid(cmd *cobra.Command, workflows []model.Workflow, outputDir string) error {
+func warnIgnoredFlags(cmd *cobra.Command, format string, names ...string) {
+	for _, name := range names {
+		if cmd.Flags().Changed(name) {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: --%s is ignored with --format %s\n", name, format)
+		}
+	}
+}
+
+// writeTextFiles writes one generated file per workflow (Mermaid or
+// Markdown). These formats are theme-agnostic, so --theme / --layout do
+// not apply, and no index is produced, so --no-index does not either.
+func writeTextFiles(cmd *cobra.Command, workflows []model.Workflow, outputDir, ext string, generate func(model.Workflow) string) error {
 	if err := os.MkdirAll(outputDir, 0o750); err != nil {
 		return err
 	}
 	for _, wf := range workflows {
-		name, err := wf.FileName(".mmd")
+		name, err := wf.FileName(ext)
 		if err != nil {
 			return err
 		}
 		out := filepath.Join(outputDir, name)
-		if err := os.WriteFile(out, []byte(mermaidgen.Generate(wf)), 0o644); err != nil {
+		if err := os.WriteFile(out, []byte(generate(wf)), 0o644); err != nil {
 			return fmt.Errorf("failed to write workflow %q: %w", wf.WorkflowID, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
@@ -348,10 +362,10 @@ func parseFormat(name string) (string, error) {
 	switch name {
 	case "", formatHTML:
 		return formatHTML, nil
-	case formatMermaid:
-		return formatMermaid, nil
+	case formatMermaid, formatMarkdown:
+		return name, nil
 	default:
-		return "", fmt.Errorf("invalid --format %q: want html or mermaid", name)
+		return "", fmt.Errorf("invalid --format %q: want html, mermaid or markdown", name)
 	}
 }
 

@@ -5,7 +5,7 @@ Every `arazzo-maestro` command with its flags, defaults and exit status.
 | Command | What it does |
 |---|---|
 | `arazzo-maestro lint <file>...` | Check schema, semantic rules and OpenAPI operations |
-| `arazzo-maestro view <file> [flags]` | Render each workflow to HTML or Mermaid |
+| `arazzo-maestro view <file> [flags]` | Render each workflow to HTML, Mermaid or Markdown |
 | `arazzo-maestro test gen e2e <file> [flags]` | Generate end-to-end tests (Hurl) |
 | `arazzo-maestro test run e2e <file> [flags]` | Generate and run them against an endpoint |
 | `arazzo-maestro test gen perf <file> [flags]` | Generate load tests (k6) |
@@ -45,14 +45,14 @@ The remote flags are the same on every `test` command.
 arazzo-maestro view <file> [flags]
 ```
 
-Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. To show each step's HTTP method and path, `view` loads the local OpenAPI files named in `sourceDescriptions`; it never fetches remote URLs (it has no `--allow-remote`), and a source that does not load only drops those lines, with a warning. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead.
+Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. To show each step's HTTP method and path, `view` loads the local OpenAPI files named in `sourceDescriptions`; it never fetches remote URLs (it has no `--allow-remote`), and a source that does not load only drops those lines, with a warning. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead. With `--format markdown`, writes one `<workflowId>.md` per workflow for AI agents and readers of plain text: inputs, steps in order with the HTTP method, path and source of each operation (or its raw reference when the source does not load), parameters, request body, success criteria, `onSuccess` / `onFailure` (stating the spec default when omitted) and outputs. Summaries and descriptions are written as escaped plain text, so the author's Markdown shows literally. Neither format writes an index, and `--theme`, `--themes`, `--layout` and `--no-index` are ignored with a warning.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-o`, `--output` | `dist` | Output directory |
 | `--workflow` | all | Only render this workflow (no `index.html` then) |
 | `--no-index` | off | Skip `index.html` |
-| `--format` | `html` | `html` or `mermaid` |
+| `--format` | `html` | `html`, `mermaid` or `markdown` |
 | `--layout` | `portrait` | Diagram orientation: `portrait` or `landscape` |
 | `--theme` | `maestro` | Theme name, or the `default:` of `./themes.yml` |
 | `--themes` | | Path to a themes file (bypasses `./themes.yml` discovery) |

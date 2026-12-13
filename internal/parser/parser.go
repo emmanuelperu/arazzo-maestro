@@ -393,6 +393,12 @@ func parseWorkflow(n *yaml.Node) (model.Workflow, error) {
 			wf.DependsOn = parseStringSequence(kv.Value)
 		case "inputs":
 			wf.Inputs = parseInputs(kv.Value)
+			wf.InputsDeclared = true
+			for _, ref := range mappingPairs(kv.Value) {
+				if ref.Key == "$ref" {
+					wf.InputsRef = scalarString(ref.Value)
+				}
+			}
 		case "parameters":
 			wf.Parameters = parseParameters(kv.Value)
 		case "successActions":
