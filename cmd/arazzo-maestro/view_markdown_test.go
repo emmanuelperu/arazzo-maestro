@@ -31,8 +31,9 @@ func TestViewMarkdownFormatWritesOneFilePerWorkflow(t *testing.T) {
 			t.Errorf("stdout missing %q, got %q", want, stdout)
 		}
 	}
-	if n := strings.Count(stdout, "wrote "); n != 2 {
-		t.Errorf("want one wrote line per workflow (2), got %d:\n%s", n, stdout)
+	// One wrote line per workflow, plus llms.txt (#185).
+	if n := strings.Count(stdout, "wrote "); n != 3 {
+		t.Errorf("want one wrote line per workflow (2) plus llms.txt, got %d:\n%s", n, stdout)
 	}
 
 	entries, err := os.ReadDir(tmp)
@@ -43,8 +44,9 @@ func TestViewMarkdownFormatWritesOneFilePerWorkflow(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if want := []string{"happy-path-checkout.md", "payment-refused-path.md"}; !slices.Equal(names, want) {
-		t.Errorf("output dir holds %v, want only %v (no index, no html, no mmd)", names, want)
+	// llms.txt is the Markdown index (#185); still no html, no mmd.
+	if want := []string{"happy-path-checkout.md", "llms.txt", "payment-refused-path.md"}; !slices.Equal(names, want) {
+		t.Errorf("output dir holds %v, want only %v (no index.html, no html, no mmd)", names, want)
 	}
 }
 
@@ -116,10 +118,14 @@ func TestViewMarkdownWarnsOnIgnoredFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ignored flags must not fail the markdown output: %v", err)
 	}
-	for _, flag := range []string{"--theme", "--themes", "--layout", "--no-index"} {
+	for _, flag := range []string{"--theme", "--themes", "--layout"} {
 		if !strings.Contains(stderr, "warning: "+flag+" is ignored with --format markdown\n") {
 			t.Errorf("want a warning for %s, got %q", flag, stderr)
 		}
+	}
+	// --no-index now skips llms.txt (#185), so it is not ignored.
+	if strings.Contains(stderr, "--no-index") {
+		t.Errorf("--no-index applies to markdown, no warning expected, got %q", stderr)
 	}
 	if _, stderr, _ := runCmd(t, "view", src, "-o", t.TempDir(), "--format", "markdown"); stderr != "" {
 		t.Errorf("no warning expected without those flags, got %q", stderr)

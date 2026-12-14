@@ -45,13 +45,13 @@ The remote flags are the same on every `test` command.
 arazzo-maestro view <file> [flags]
 ```
 
-Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. To show each step's HTTP method and path, `view` loads the local OpenAPI files named in `sourceDescriptions`; it never fetches remote URLs (it has no `--allow-remote`), and a source that does not load only drops those lines, with a warning. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead. With `--format markdown`, writes one `<workflowId>.md` per workflow for AI agents and readers of plain text: inputs, steps in order with the HTTP method, path and source of each operation (or its raw reference when the source does not load), parameters, request body, success criteria, `onSuccess` / `onFailure` (stating the spec default when omitted) and outputs. Summaries and descriptions are written as escaped plain text, so the author's Markdown shows literally. Neither format writes an index, and `--theme`, `--themes`, `--layout` and `--no-index` are ignored with a warning.
+Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. To show each step's HTTP method and path, `view` loads the local OpenAPI files named in `sourceDescriptions`; it never fetches remote URLs (it has no `--allow-remote`), and a source that does not load only drops those lines, with a warning. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead. With `--format markdown`, writes one `<workflowId>.md` per workflow for AI agents and readers of plain text: inputs, steps in order with the HTTP method, path and source of each operation (or its raw reference when the source does not load), parameters, request body, success criteria, `onSuccess` / `onFailure` (stating the spec default when omitted) and outputs. Summaries and descriptions are written as escaped plain text, so the author's Markdown shows literally. It also writes an `llms.txt` index next to them, following the [llms.txt](https://llmstxt.org/) convention: the `info` title as heading, the `info` summary (or else the description) as a quote, then one link per workflow to its `.md` file with the workflow summary; `--no-index` or `--workflow` skips it. `--theme`, `--themes` and `--layout` are ignored with a warning by both formats, and `--no-index` by `--format mermaid`, which writes no index.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-o`, `--output` | `dist` | Output directory |
-| `--workflow` | all | Only render this workflow (no `index.html` then) |
-| `--no-index` | off | Skip `index.html` |
+| `--workflow` | all | Only render this workflow (no `index.html` or `llms.txt` then) |
+| `--no-index` | off | Skip `index.html` (`llms.txt` with `--format markdown`) |
 | `--format` | `html` | `html`, `mermaid` or `markdown` |
 | `--layout` | `portrait` | Diagram orientation: `portrait` or `landscape` |
 | `--theme` | `maestro` | Theme name, or the `default:` of `./themes.yml` |

@@ -1,0 +1,7 @@
+# Authenticated orders
+
+> Login step, captured token, self-provisioned data
+
+## Workflows
+
+- [authenticated-order-lookup](authenticated-order-lookup.md): Log in, list orders, read the first one

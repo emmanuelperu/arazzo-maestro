@@ -193,7 +193,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | Parser (YAML → model, ordered outputs) | ✅ done | `internal/parser/` |
 | Renderer (HTML output) | ✅ done | `internal/renderer/` |
 | Mermaid output (`view --format mermaid`) | ✅ done | `internal/mermaidgen/` |
-| Agent-facing Markdown (`view --format markdown`) | ✅ done (#184) | `internal/mdgen/` |
+| Agent-facing Markdown (`view --format markdown`) + `llms.txt` index | ✅ done (#184, #185) | `internal/mdgen/` |
 | CLI (`lint`, `view`, `test`) | ✅ done | `cmd/arazzo-maestro/` |
 | Theme system (maestro default, maestro-linen, light, dark, pb33f, user `themes.yml`, WCAG audit) | ✅ done | `internal/theme/` |
 | Linter pass 1: JSON Schema | ✅ done | `internal/linter/schema.go` |

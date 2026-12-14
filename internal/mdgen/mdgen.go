@@ -418,3 +418,68 @@ func longestRun(s string, c byte) int {
 	}
 	return best
 }
+
+// GenerateIndex returns the llms.txt index of the document's workflows
+// (https://llmstxt.org/): the info title as H1, the info summary, or
+// else the description, as blockquote, then one H2 file list linking
+// each workflow's Markdown file, relative to llms.txt.
+func GenerateIndex(doc *model.ArazzoDocument) (string, error) {
+	var b strings.Builder
+	title := prose(doc.Title)
+	if n := len(title) - len(strings.TrimRight(title, "#")); n > 0 && n < len(title) {
+		title = title[:len(title)-n] + `\` + title[len(title)-n:]
+	}
+	fmt.Fprintf(&b, "# %s\n\n", lineStart(title))
+	quote := doc.Summary
+	if strings.TrimSpace(quote) == "" {
+		quote = doc.Description
+	}
+	if quote = lineStart(prose(quote)); quote != "" {
+		fmt.Fprintf(&b, "> %s\n\n", quote)
+	}
+	b.WriteString("## Workflows\n\n")
+	for _, wf := range doc.Workflows {
+		name, err := wf.FileName(".md")
+		if err != nil {
+			return "", fmt.Errorf("llms.txt entry: %w", err)
+		}
+		fmt.Fprintf(&b, "- [%s](%s)", prose(wf.WorkflowID), pathEscape(name))
+		if summary := prose(wf.Summary); summary != "" {
+			b.WriteString(": " + summary)
+		}
+		b.WriteString("\n")
+	}
+	return b.String(), nil
+}
+
+// lineStart escapes the markers prose leaves alone that open a heading,
+// list item or setext underline when they start a line.
+func lineStart(s string) string {
+	if s == "" {
+		return s
+	}
+	if strings.IndexByte("#-+=", s[0]) >= 0 {
+		return `\` + s
+	}
+	digits := len(s) - len(strings.TrimLeft(s, "0123456789"))
+	if digits > 0 && digits < len(s) && (s[digits] == '.' || s[digits] == ')') {
+		return s[:digits] + `\` + s[digits:]
+	}
+	return s
+}
+
+// pathEscape percent-encodes every byte outside the RFC 3986 unreserved
+// set, so a link destination has no space, parenthesis, scheme colon,
+// query or fragment and names exactly the file next to llms.txt.
+func pathEscape(name string) string {
+	var b strings.Builder
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._~", c) >= 0 {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
