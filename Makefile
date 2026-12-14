@@ -68,12 +68,13 @@ perf: $(BIN) ## Generate k6 perf tests for every examples/*.arazzo.yaml under ex
 		$(BIN) test gen perf $$f -o examples/generated; \
 	done
 
-agents: $(BIN) ## Generate agent-facing Markdown for every examples/*.arazzo.yaml under examples/generated/agents/<example>/.
+agents: $(BIN) ## Generate agent-facing Markdown and MCP tool definitions for every examples/*.arazzo.yaml under examples/generated/agents/<example>/.
 	@rm -rf examples/generated/agents
 	@set -e; for f in $(ARAZZO_FILES); do \
 		name=$$(basename $$f .arazzo.yaml); \
 		echo "→ $$f"; \
 		$(BIN) view $$f --format markdown -o examples/generated/agents/$$name; \
+		$(BIN) view $$f --format mcp -o examples/generated/agents/$$name; \
 	done
 
 css: ## Regenerate the embedded Tailwind CSS from the classes the renderer templates use.

@@ -1,0 +1,44 @@
+{
+  "tools": [
+    {
+      "name": "happy-path-checkout",
+      "title": "Browse, add to cart and pay successfully",
+      "description": "Lists the product catalog, adds a product to the cart, and pays the\nresulting order with a valid card. Assertions check each HTTP code and\nthe final payment status.\n\nOutputs: totalSpent, transactionId",
+      "inputSchema": {
+        "properties": {
+          "acceptLanguage": {
+            "default": "fr-FR",
+            "type": "string"
+          },
+          "orderId": {
+            "default": "ord-1",
+            "type": "string"
+          },
+          "productId": {
+            "default": "p-001",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "payment-refused-path",
+      "title": "Add to cart then receive a refused card payment",
+      "description": "Uses a card number that the mock dispatcher routes to the `pay_refused`\nexample. Verifies that the API returns a 200 with a REFUSED status.",
+      "inputSchema": {
+        "properties": {
+          "acceptLanguage": {
+            "default": "fr-FR",
+            "type": "string"
+          },
+          "orderId": {
+            "default": "ord-1",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  ]
+}
