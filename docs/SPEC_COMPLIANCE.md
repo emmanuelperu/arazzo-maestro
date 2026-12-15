@@ -11,8 +11,8 @@ How to read the columns: **Parse** is the typed model the renderer and
 the test generators consume; **Lint** distinguishes the embedded
 official JSON Schema pass (1.0 or 1.1, picked by the `arazzo` version) from the hand-rolled
 semantic passes; **Render** is the `view` output, primarily the HTML
-pages (the `--format mermaid` flowchart is a second, theme-agnostic
-target); **TestGen** covers both the Hurl and k6 generators. Verdicts:
+pages (the `--format mermaid` flowchart and the `--format markdown`
+description are theme-agnostic secondary targets); **TestGen** covers both the Hurl and k6 generators. Verdicts:
 
 - ✅ full: behaves as the spec requires
 - 🟡 partial: the common cases work, documented limits remain
@@ -53,7 +53,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 |---|---|---|---|---|---|---|
 | `workflowId` | ✅ | ✅ uniqueness + pattern | ✅ | ✅ | ✅ | A control character is an error (it would break a line of a generated file); any other id outside the recommended `[A-Za-z0-9_\-]+` (a SHOULD) is a warning (#175) |
 | `summary` / `description` | ✅ | ✅ | ✅ | ✅ | ✅ | CommonMark rendered as plain text |
-| `inputs` (JSON Schema 2020-12) | 🟡 | ✅ schema | ✅ | ✅ | 🟡 | `required` carried through (render marker + generator doc-comment) and nested object properties flattened to dotted names for declaration (#57); arrays/items, enums and `$ref` remain schema-only |
+| `inputs` (JSON Schema 2020-12) | 🟡 | ✅ schema | ✅ | ✅ | 🟡 | `required` carried through (render marker + generator doc-comment) and nested object properties flattened to dotted names for declaration (#57); arrays/items, enums and `$ref` remain schema-only (`view --format markdown` says the inputs come from a schema it does not expand and shows a `$ref` raw) |
 | `dependsOn` | ✅ | ✅ targets + cycles | ✅ Start block | n/a | ✅ | Each entry checked as a local workflowId or $sourceDescriptions form (a source declared with a type other than `arazzo` is rejected); cycles between local workflows reported; rendered with links to local workflows (#50) |
 | `steps` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `successActions` / `failureActions` (workflow-level) | ✅ | ✅ once at workflow level | ✅ badged per step | n/a | ✅ | Merged into every step at parse time with the per-step override-by-name rule; inherited copies badged `workflow` (#50) |

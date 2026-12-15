@@ -49,7 +49,7 @@
 `arazzo-maestro` is a CLI that turns [Arazzo](https://spec.openapis.org/arazzo/latest.html) workflow specifications into something useful for the rest of your team:
 
 - **`lint`**: validate Arazzo files against the official JSON Schema, internal semantic rules (unique IDs, `$steps` references), and cross-file checks against the referenced OpenAPI contracts.
-- **`view`**: generate a standalone HTML page per workflow (or a Mermaid flowchart with `--format mermaid`), no server, no build, no JavaScript framework. Open in any browser, commit to a docs folder, ship to GitHub Pages.
+- **`view`**: generate a standalone HTML page per workflow (or a Mermaid flowchart with `--format mermaid`, or agent-facing Markdown with `--format markdown`), no server, no build, no JavaScript framework. Open in any browser, commit to a docs folder, ship to GitHub Pages.
 - **`test`**: generate runnable tests from a workflow. End-to-end with `test gen e2e` (Hurl), or generate and run them against an endpoint with an optional HTML report (`test run e2e`); load/performance with `test gen perf` (k6).
 
 ```text
@@ -249,7 +249,7 @@ These are **engineering constraints**, not afterthoughts. The rules are formalis
 ```text
 arazzo-maestro --version                         Print version and exit
 arazzo-maestro lint <file>...                    Validate against schema + rules + cross-file
-arazzo-maestro view <file> [flags]               Render to HTML or Mermaid
+arazzo-maestro view <file> [flags]               Render to HTML, Mermaid or Markdown
 arazzo-maestro test gen e2e  <file> [flags]      Generate e2e tests (hurl)
 arazzo-maestro test run e2e  <file> [flags]      Generate + run e2e tests, optional HTML report
 arazzo-maestro test gen perf <file> [flags]      Generate perf tests (k6)
@@ -262,7 +262,7 @@ view flags:
       --themes <path>         Path to a themes YAML (bypasses ./themes.yml)
       --list-themes           List available themes and exit
       --layout <orientation>  Diagram orientation: portrait (default) or landscape
-      --format <name>         Output format: html (default) or mermaid (one .mmd flowchart per workflow)
+      --format <name>         Output format: html (default), mermaid (one .mmd per workflow) or markdown (one .md per workflow)
 
 test gen e2e flags:
   -o, --output <dir>          Output directory (default: dist)
@@ -311,11 +311,12 @@ internal/
 ├── k6gen/         model.Workflow + oasresolver → k6 (.k6.js) perf test script
 ├── theme/         Loads built-in + user themes, validates, audits WCAG contrast
 ├── renderer/      model + theme → standalone HTML (html/template + embedded assets)
-└── mermaidgen/    model.Workflow → Mermaid flowchart (.mmd) text (no theme, no external library)
+├── mermaidgen/    model.Workflow → Mermaid flowchart (.mmd) text (no theme, no external library)
+└── mdgen/         model.Workflow + oasresolver → agent-facing Markdown (.md)
 cmd/arazzo-maestro/   Cobra CLI entry point
 ```
 
-Dependency graph: `model` → ∅, `expr` → ∅, `parser` → `model`, `oasresolver` → `model` + `expr` (external: `pb33f/libopenapi`), `payload` → `model` + `expr`, `linter` → `parser` + `model` + `oasresolver`, `hurlgen`/`k6gen` → `model` + `expr` + `payload` + `oasresolver`, `theme` → ∅, `renderer` → `model` + `oasresolver` + `theme`, `mermaidgen` → `model` + `oasresolver`, `cmd` → all. No cycles.
+Dependency graph: `model` → ∅, `expr` → ∅, `parser` → `model`, `oasresolver` → `model` + `expr` (external: `pb33f/libopenapi`), `payload` → `model` + `expr`, `linter` → `parser` + `model` + `oasresolver`, `hurlgen`/`k6gen` → `model` + `expr` + `payload` + `oasresolver`, `theme` → ∅, `renderer` → `model` + `oasresolver` + `theme`, `mermaidgen` / `mdgen` → `model` + `oasresolver`, `cmd` → all. No cycles.
 
 ## What makes us different
 
@@ -338,7 +339,7 @@ Ready-to-copy recipes for **CI** (GitHub Actions + Pages), a **pre-commit hook**
 
 ## Roadmap
 
-Core (parse, lint, render, themes, e2e + perf test generation, landscape and Mermaid `view` outputs) is shipped, as are opt-in HTTPS sources (`--allow-remote`) and the spec-compliance wave (components, workflow-level defaults and `dependsOn`, `operationPath`, criterion `context`/`type`, JSON-pointer sub-access). What's next: the OpenSSF `passing` badge, binary-size shrink, nested workflow execution, PNG/WebP export. Full checklist of done and planned items in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
+Core (parse, lint, render, themes, e2e + perf test generation, landscape, Mermaid and Markdown `view` outputs) is shipped, as are opt-in HTTPS sources (`--allow-remote`) and the spec-compliance wave (components, workflow-level defaults and `dependsOn`, `operationPath`, criterion `context`/`type`, JSON-pointer sub-access). What's next: the OpenSSF `passing` badge, binary-size shrink, nested workflow execution, PNG/WebP export. Full checklist of done and planned items in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
 
 ## Documentation
 

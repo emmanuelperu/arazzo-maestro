@@ -36,7 +36,7 @@ Run from the repository root:
 
 ```sh
 go test -race -cover ./...
-make vet lint dist hurl perf
+make vet lint dist hurl perf agents
 golangci-lint run
 git status --short examples/generated
 ```

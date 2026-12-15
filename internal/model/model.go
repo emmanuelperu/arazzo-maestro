@@ -201,6 +201,8 @@ type Workflow struct {
 	Description    string
 	DependsOn      []string // workflowIds that must complete before this workflow runs
 	Inputs         []InputProperty
+	InputsDeclared bool            // the workflow has an `inputs` key, even when Inputs stays empty
+	InputsRef      string          // raw `$ref` of the inputs schema, not resolved
 	Parameters     []Parameter     // workflow-level defaults, also merged into every step
 	SuccessActions []SuccessAction // workflow-level defaults, also merged into every step
 	FailureActions []FailureAction // workflow-level defaults, also merged into every step
