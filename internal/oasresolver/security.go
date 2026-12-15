@@ -72,18 +72,19 @@ var nonWordRe = regexp.MustCompile(`[^A-Za-z0-9_]`)
 // WithCredentials returns the workflow with, on each HTTP step whose
 // operation requires a credential the step does not already send, the
 // parameter carrying it. Its value reads a workflow input named after the
-// security scheme (prefixed with the source name when another source
-// already uses that scheme name), declared when the workflow has none of
-// that name, so both generators document and translate it like any other
-// input. The step's Notes explain what was added, which declared input
-// is reused, or why a scheme could not be sent.
+// security scheme (prefixed with the source name, and numbered if needed,
+// when another source already uses that scheme name), declared when the
+// workflow has none of that name, so both generators document and
+// translate it like any other input. The step's Notes explain what was
+// added, which declared input is reused, or why a scheme could not be
+// sent.
 func WithCredentials(wf model.Workflow, sources map[string]*Source) model.Workflow {
 	declared := map[string]bool{}
 	for _, in := range wf.Inputs {
 		declared[in.Name] = true
 	}
 	userDeclared := maps.Clone(declared)
-	owner := map[string]string{} // scheme input name -> source it was assigned to
+	owner := map[string]credentialOwner{}
 	steps := make([]model.Step, len(wf.Steps))
 	copy(steps, wf.Steps)
 	var inputs []model.InputProperty
@@ -97,10 +98,8 @@ func WithCredentials(wf model.Workflow, sources map[string]*Source) model.Workfl
 		}
 		name, _ := StepSource(s, sources)
 		for _, c := range sources[name].Security(op) {
-			input := c.Scheme
-			if o, taken := owner[input]; taken && o != name {
-				input = nonWordRe.ReplaceAllString(name, "_") + "_" + c.Scheme
-			}
+			key := credentialOwner{name, c.Scheme}
+			input := credentialInput(key, owner)
 			p, note, ok := credentialParam(c, input)
 			if ok && hasParam(s.Parameters, p) {
 				continue
@@ -109,7 +108,7 @@ func WithCredentials(wf model.Workflow, sources map[string]*Source) model.Workfl
 			if !ok {
 				continue
 			}
-			owner[input] = name
+			owner[input] = key
 			s.Parameters = append(s.Parameters[:len(s.Parameters):len(s.Parameters)], p)
 			if userDeclared[input] {
 				s.Notes = append(s.Notes, fmt.Sprintf("credential: input %s is declared by the workflow and reused for security scheme %s", input, c.Scheme))
@@ -126,6 +125,29 @@ func WithCredentials(wf model.Workflow, sources map[string]*Source) model.Workfl
 		wf.Inputs = append(wf.Inputs[:len(wf.Inputs):len(wf.Inputs)], inputs...)
 	}
 	return wf
+}
+
+type credentialOwner struct{ source, scheme string }
+
+// credentialInput names the input carrying key's credential: the scheme
+// name for the first source using it, else the scheme prefixed with the
+// source name, made a valid variable name and suffixed until no other
+// (source, scheme) pair owns it. A workflow input of that name is reused.
+func credentialInput(key credentialOwner, owner map[string]credentialOwner) string {
+	if o, taken := owner[key.scheme]; !taken || o == key {
+		return key.scheme
+	}
+	base := nonWordRe.ReplaceAllString(key.source, "_") + "_" + key.scheme
+	if base[0] >= '0' && base[0] <= '9' {
+		base = "_" + base
+	}
+	input := base
+	for n := 2; ; n++ {
+		if o, taken := owner[input]; !taken || o == key {
+			return input
+		}
+		input = fmt.Sprintf("%s_%d", base, n)
+	}
 }
 
 // credentialParam maps a credential to the parameter that sends it, with

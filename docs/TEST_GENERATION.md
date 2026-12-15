@@ -181,7 +181,7 @@ Three layers, demonstrated by [`auth.arazzo.yaml`](../examples/auth.arazzo.yaml)
 
 2. **Captured outputs.** Authentication is just a step: the login response token is captured and chained into later headers (`Bearer {$steps.login.outputs.token}` becomes `Bearer {{login_token}}` in Hurl and a JS template literal in k6).
 
-   When the OpenAPI contract declares `security` for an operation and the step sends no matching credential, the generators add it, read from an input named after the security scheme (declared as a required input, so it is listed in the file header and passed like any other: `--variable bearerAuth=...`, `-e bearerAuth=...`). A credential the step sets explicitly always wins, and `security: []` or an optional `{}` alternative adds nothing.
+   When the OpenAPI contract declares `security` for an operation and the step sends no matching credential, the generators add it, read from an input named after the security scheme (declared as a required input, so it is listed in the file header and passed like any other: `--variable bearerAuth=...`, `-e bearerAuth=...`). When a second source uses the same scheme name, its input is prefixed with the source name (`orders_bearerAuth`; `_` first when the source name starts with a digit, as in `_2api_bearerAuth`, then `_2`, `_3`... while the name is taken by another source; a workflow input of that name is reused). A credential the step sets explicitly always wins, and `security: []` or an optional `{}` alternative adds nothing.
 
    | `securitySchemes` entry | Sent as |
    |---|---|

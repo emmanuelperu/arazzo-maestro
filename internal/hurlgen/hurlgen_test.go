@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -1584,6 +1585,38 @@ func TestGenerateSendsCredentialsFromSecuritySchemes(t *testing.T) {
 	assertContains(t, out, "[QueryStringParams]\napi_key: {{apiKey}}\n")
 	assertContains(t, out, "# Step: mine\nGET {{baseUrl}}/orders\nAuthorization: Bearer fixed\n")
 	assertContains(t, out, "# Step: login\nPOST {{baseUrl}}/login\n")
+}
+
+func TestGenerateSendsEachSourceCredentialUnderItsOwnVariable(t *testing.T) {
+	spec := `
+openapi: "3.1.0"
+info: { title: Secured, version: "1.0.0" }
+security: [ { bearerAuth: [] } ]
+paths:
+  /ping:
+    get: { operationId: ping, responses: { "200": { description: ok } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+`
+	sources := map[string]*oasresolver.Source{"1api": loadSource(t, spec), "2api": loadSource(t, spec)}
+	wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "first", OperationID: "$sourceDescriptions.1api.ping"},
+		{StepID: "second", OperationID: "$sourceDescriptions.2api.ping"},
+	}}
+	out := mustGenerate(t, wf, sources)
+
+	assertNotContains(t, out, "credential not sent:")
+	sent := regexp.MustCompile(`(?m)^Authorization: Bearer \{\{([A-Za-z_][A-Za-z0-9_]*)\}\}$`).FindAllStringSubmatch(out, -1)
+	if len(sent) != 2 || sent[0][1] == sent[1][1] {
+		t.Fatalf("want two Authorization headers reading distinct variables, got %v in:\n%s", sent, out)
+	}
+	if sent[0][1] != "bearerAuth" {
+		t.Errorf("first source variable = %s; want bearerAuth", sent[0][1])
+	}
+	for _, m := range sent {
+		assertContains(t, out, "#   - "+m[1]+" (string, required)\n")
+	}
 }
 
 func mustGenerate(t *testing.T, wf model.Workflow, sources map[string]*oasresolver.Source) string {
