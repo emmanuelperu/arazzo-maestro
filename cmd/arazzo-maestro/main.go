@@ -79,7 +79,7 @@ func newLintCmd() *cobra.Command {
 		Use:   "lint <file>...",
 		Short: "Validate Arazzo YAML files against built-in rules",
 		Long: `Validate one or more Arazzo YAML files against the JSON Schema, the
-semantic rules and the OpenAPI sources they declare.
+semantic rules and the OpenAPI and AsyncAPI sources they declare.
 
 With several files, every finding is prefixed with its file so the
 output stays readable when a pre-commit hook passes all staged files at

@@ -469,7 +469,7 @@
   <style>
     /* ---- tapestry ----
        Two cream linen tapestries hang in the dark page, as on the project banner: the diagram and
-       the closing banner. Dashed lines keep one meaning, partly shipped (the AsyncAPI input: steps linted and rendered, document not resolved). */
+       the closing banner. Dashed lines keep one meaning, partly shipped (the AsyncAPI input: steps linted against their document and rendered, no message tested). */
     :root { --linen: #efe5cf; --ink: #1b2340; --ink-2: #4a4234;
       --t-teal: #0b6b62; --t-violet: #5b21b6; --t-blue: #1d4ed8; --t-orange: #a3360a; }
     .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -695,7 +695,7 @@
         <div class="flow-scroll" tabindex="0" role="region" aria-label="How arazzo-maestro works, scrollable diagram">
           <svg viewBox="0 0 1000 430" role="img" aria-labelledby="flow-title flow-desc">
             <title id="flow-title">How arazzo-maestro works</title>
-            <desc id="flow-desc">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI steps are linted and rendered; resolving the AsyncAPI document and testing message steps are coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML, Mermaid or Markdown pages or MCP tool definitions, Hurl end-to-end tests, and k6 load tests.</desc>
+            <desc id="flow-desc">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI steps are linted against their AsyncAPI document and rendered; testing message steps is coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML, Mermaid or Markdown pages or MCP tool definitions, Hurl end-to-end tests, and k6 load tests.</desc>
             <!-- rails -->
             <path class="rail" d="M280 85 C 350 85, 350 215, 410 215"/>
             <path class="rail" d="M280 215 L 410 215"/>
@@ -734,7 +734,7 @@
         </div>
         <svg class="tall" viewBox="0 0 260 572" role="img" aria-labelledby="flow-title-tall flow-desc-tall">
           <title id="flow-title-tall">How arazzo-maestro works</title>
-          <desc id="flow-desc-tall">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI steps are linted and rendered; resolving the AsyncAPI document and testing message steps are coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML, Mermaid or Markdown pages or MCP tool definitions, Hurl end-to-end tests, and k6 load tests.</desc>
+          <desc id="flow-desc-tall">A workflow file and its OpenAPI contracts go into arazzo-maestro (AsyncAPI steps are linted against their AsyncAPI document and rendered; testing message steps is coming soon), which produces four outputs: lint findings with exit code 0 or 1, standalone HTML, Mermaid or Markdown pages or MCP tool definitions, Hurl end-to-end tests, and k6 load tests.</desc>
           <!-- rails: inputs join a bus on the right, outputs leave a bus on the left -->
           <path class="rail" d="M242 36 C 250 36, 252 40, 252 52"/>
           <path class="rail" d="M242 100 C 250 100, 252 104, 252 116"/>

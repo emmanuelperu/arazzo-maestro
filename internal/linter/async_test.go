@@ -50,13 +50,41 @@ workflows:
           orderId: $message.payload#/orderId
 `
 
+// eventsAsyncAPI defines every operation and channel asyncDoc references,
+// with the actions its steps declare.
+const eventsAsyncAPI = `
+asyncapi: 3.0.0
+info: { title: Events, version: 1.0.0 }
+channels:
+  orderPlaced:
+    address: orders.placed
+  orderConfirmed:
+    address: orders.confirmed
+operations:
+  placeOrder:
+    action: send
+    channel: { $ref: '#/channels/orderPlaced' }
+  confirmOrder:
+    action: receive
+    channel: { $ref: '#/channels/orderConfirmed' }
+`
+
 func writeAsyncProject(t *testing.T, src string, withAsyncFile bool) string {
 	t.Helper()
+	if !withAsyncFile {
+		path, _ := setupArazzoProject(t, src, tinyOpenAPI)
+		return path
+	}
+	return writeAsyncProjectWith(t, src, eventsAsyncAPI)
+}
+
+// writeAsyncProjectWith writes the Arazzo document, tinyOpenAPI and the
+// given AsyncAPI document as events.asyncapi.yaml in a fresh directory.
+func writeAsyncProjectWith(t *testing.T, src, asyncapi string) string {
+	t.Helper()
 	path, dir := setupArazzoProject(t, src, tinyOpenAPI)
-	if withAsyncFile {
-		if err := os.WriteFile(filepath.Join(dir, "events.asyncapi.yaml"), []byte("asyncapi: 3.0.0\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(dir, "events.asyncapi.yaml"), []byte(asyncapi), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	return path
 }
@@ -66,18 +94,10 @@ func TestLintAcceptsSpecAsyncSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	warnings := 0
+	// The send's operationId and the receive's channelPath both resolve
+	// against the AsyncAPI 3.0 document, with matching actions.
 	for _, issue := range issues {
-		if issue.Severity == SeverityError {
-			t.Errorf("unexpected error: %s", issue)
-			continue
-		}
-		warnings++
-	}
-	// The send's operationId and the receive's channelPath are accepted
-	// but not resolved, and say so.
-	if warnings != 2 || !containsMessage(issues, `"placeOrder" not checked`) || !containsMessage(issues, `"channel orderConfirmed" not checked`) {
-		t.Errorf("expected the two not-resolved warnings, got %v", issues)
+		t.Errorf("unexpected finding: %s", issue)
 	}
 }
 

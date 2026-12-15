@@ -2,7 +2,8 @@
 // references, loads each OpenAPI document from disk via the
 // oasresolver package, and checks that every step's operation
 // reference (`operationId` or `operationPath`) points at an operation
-// that actually exists in the right source.
+// that actually exists in the right source. Local AsyncAPI 3 sources
+// are read too, for their root operations and channels.
 //
 // HTTPS URLs are fetched only when remote loading is explicitly allowed:
 // by default lint stays offline and deterministic (eco-design rule).
@@ -14,8 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
-	"os"
 	"strings"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
@@ -32,9 +31,10 @@ func lintCrossFile(ctx context.Context, doc *model.ArazzoDocument, basePath stri
 	// Without a base path no source is loaded, but the references are
 	// still checked for syntax and declared sources.
 	var index operationIndex
+	var async asyncAPIIndex
 	var issues []Issue
 	if basePath != "" {
-		index, issues = buildOperationIndex(ctx, doc, basePath, remote)
+		index, async, issues = buildOperationIndex(ctx, doc, basePath, remote)
 	}
 	// When a single source is declared and a step uses the short
 	// `operationId: foo` form, we resolve `foo` against this source.
@@ -54,9 +54,9 @@ func lintCrossFile(ctx context.Context, doc *model.ArazzoDocument, basePath stri
 	for i := range doc.Workflows {
 		wf := &doc.Workflows[i]
 		for _, step := range wf.Steps {
-			issues = append(issues, checkStepOperation(step, wf, index, implicitSource, multipleSources, sourceTypes)...)
-			issues = append(issues, checkStepOperationPath(step, wf, index, sourceTypes)...)
-			issues = append(issues, checkStepChannelPath(step, wf, sourceTypes)...)
+			issues = append(issues, checkStepOperation(step, wf, index, async, implicitSource, multipleSources, sourceTypes)...)
+			issues = append(issues, checkStepOperationPath(step, wf, index, async, sourceTypes)...)
+			issues = append(issues, checkStepChannelPath(step, wf, async, sourceTypes)...)
 		}
 	}
 	return issues
@@ -73,7 +73,7 @@ func nonOpenAPISource(sourceTypes map[string]string, name string) (string, bool)
 	return typ, true
 }
 
-func buildOperationIndex(ctx context.Context, doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) (operationIndex, []Issue) {
+func buildOperationIndex(ctx context.Context, doc *model.ArazzoDocument, basePath string, remote oasresolver.RemoteOptions) (operationIndex, asyncAPIIndex, []Issue) {
 	index := make(operationIndex, len(doc.SourceDescriptions))
 	var issues []Issue
 	for _, r := range oasresolver.LoadAll(ctx, doc.SourceDescriptions, basePath, remote) {
@@ -87,44 +87,8 @@ func buildOperationIndex(ctx context.Context, doc *model.ArazzoDocument, basePat
 		}
 		index[r.Name] = r.Source
 	}
-	issues = append(issues, checkAsyncAPIFiles(doc.SourceDescriptions, basePath)...)
-	return index, issues
-}
-
-// checkAsyncAPIFiles reports local asyncapi sources whose file is
-// missing, and plain HTTP ones, refused like for every other source.
-// Their content is not parsed, and HTTPS ones are not fetched.
-func checkAsyncAPIFiles(descs []model.SourceDescription, basePath string) []Issue {
-	var issues []Issue
-	for _, src := range descs {
-		if src.Type != "asyncapi" {
-			continue
-		}
-		r := oasresolver.SourceResult{Name: src.Name}
-		if u, err := url.Parse(src.URL); err == nil && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) {
-			if strings.EqualFold(u.Scheme, "https") {
-				continue
-			}
-			r.Err = fmt.Errorf("%w\n\turl: %s", oasresolver.ErrPlainHTTP, u.Redacted())
-		} else {
-			r.Path, r.Err = oasresolver.ResolveURL(src.URL, basePath)
-			r.URL = src.URL
-		}
-		if r.Err == nil {
-			var info os.FileInfo
-			if info, r.Err = os.Stat(r.Path); r.Err == nil && info.IsDir() {
-				r.Err = errors.New("is a directory")
-			}
-		}
-		if r.Err != nil {
-			issues = append(issues, Issue{
-				Severity: SeverityError,
-				Path:     "sourceDescriptions[" + src.Name + "]",
-				Message:  sourceErrMessage(r),
-			})
-		}
-	}
-	return issues
+	async, asyncIssues := loadAsyncAPISources(doc.SourceDescriptions, basePath)
+	return index, async, append(issues, asyncIssues...)
 }
 
 func sourceErrMessage(r oasresolver.SourceResult) string {
@@ -159,21 +123,10 @@ func continuationLines(text string) string {
 	return strings.Join(lines, "\n\t")
 }
 
-// asyncNotResolved is the warning for an operation reference into an
-// asyncapi source: the reference is accepted, but nothing checks that
-// the AsyncAPI document defines it.
-func asyncNotResolved(path, target, sourceName string) Issue {
-	return Issue{
-		Severity: SeverityWarning,
-		Path:     path,
-		Message:  fmt.Sprintf("%q not checked: lint does not resolve AsyncAPI documents (source %q)", target, sourceName),
-	}
-}
-
 // checkStepChannelPath validates a step's `channelPath`: the canonical
 // '{$sourceDescriptions.<name>.url}#/channels/<channel>' form, naming
-// a declared asyncapi source. The channel itself is not resolved.
-func checkStepChannelPath(step model.Step, wf *model.Workflow, sourceTypes map[string]string) []Issue {
+// a declared asyncapi source whose root channels hold the channel.
+func checkStepChannelPath(step model.Step, wf *model.Workflow, async asyncAPIIndex, sourceTypes map[string]string) []Issue {
 	if step.ChannelPath == "" {
 		return nil
 	}
@@ -204,7 +157,20 @@ func checkStepChannelPath(step model.Step, wf *model.Workflow, sourceTypes map[s
 			Message:  fmt.Sprintf("channelPath references source %q of type %q; channels live in an asyncapi source", sourceName, typeOrDefault(typ)),
 		}}
 	}
-	return []Issue{asyncNotResolved(path, "channel "+channel, sourceName)}
+	src, loaded := async[sourceName]
+	switch {
+	case !loaded:
+		return nil
+	case src.notChecked != "":
+		return []Issue{asyncNotChecked(path, "channel "+channel, sourceName, src.notChecked)}
+	case !src.channels[channel]:
+		return []Issue{{
+			Severity: SeverityError,
+			Path:     path,
+			Message:  fmt.Sprintf("channel %q not found in source %q", channel, sourceName),
+		}}
+	}
+	return nil
 }
 
 // typeOrDefault returns a source description type, an omitted one
@@ -220,7 +186,7 @@ func typeOrDefault(typ string) string {
 // the operation index. `implicitSource` is the source name a short-form
 // (unqualified) operationId resolves to, empty when no single source
 // can disambiguate (either zero or multiple declared).
-func checkStepOperation(step model.Step, wf *model.Workflow, index operationIndex, implicitSource string, multipleSources bool, sourceTypes map[string]string) []Issue {
+func checkStepOperation(step model.Step, wf *model.Workflow, index operationIndex, async asyncAPIIndex, implicitSource string, multipleSources bool, sourceTypes map[string]string) []Issue {
 	if step.OperationID == "" {
 		return nil
 	}
@@ -261,12 +227,12 @@ func checkStepOperation(step model.Step, wf *model.Workflow, index operationInde
 	}
 	if typ, isOther := nonOpenAPISource(sourceTypes, sourceName); isOther {
 		if typ == "asyncapi" {
-			return []Issue{asyncNotResolved(path, opID, sourceName)}
+			return checkAsyncOperation(step, path, opID, sourceName, async)
 		}
 		return []Issue{{
 			Severity: SeverityError,
 			Path:     path,
-			Message:  fmt.Sprintf("operationId references source %q of type %q; operations can only be resolved against an openapi source", sourceName, typ),
+			Message:  fmt.Sprintf("operationId references source %q of type %q; operations can only be resolved against an openapi or asyncapi source", sourceName, typ),
 		}}
 	}
 	src, ok := index[sourceName]
@@ -291,7 +257,7 @@ func checkStepOperation(step model.Step, wf *model.Workflow, index operationInde
 // must be the canonical '{$sourceDescriptions.<name>.url}#<pointer>'
 // form, name a declared source, and its JSON pointer must address an
 // operation that exists in that source.
-func checkStepOperationPath(step model.Step, wf *model.Workflow, index operationIndex, sourceTypes map[string]string) []Issue {
+func checkStepOperationPath(step model.Step, wf *model.Workflow, index operationIndex, async asyncAPIIndex, sourceTypes map[string]string) []Issue {
 	if step.OperationPath == "" {
 		return nil
 	}
@@ -316,12 +282,12 @@ func checkStepOperationPath(step model.Step, wf *model.Workflow, index operation
 	}
 	if typ, isOther := nonOpenAPISource(sourceTypes, sourceName); isOther {
 		if typ == "asyncapi" {
-			return []Issue{asyncNotResolved(path, pointer, sourceName)}
+			return checkAsyncOperationPath(step, path, pointer, sourceName, async)
 		}
 		return []Issue{{
 			Severity: SeverityError,
 			Path:     path,
-			Message:  fmt.Sprintf("operationPath references source %q of type %q; operations can only be resolved against an openapi source", sourceName, typ),
+			Message:  fmt.Sprintf("operationPath references source %q of type %q; operations can only be resolved against an openapi or asyncapi source", sourceName, typ),
 		}}
 	}
 	src, loaded := index[sourceName]

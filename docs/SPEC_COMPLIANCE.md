@@ -43,7 +43,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `arazzo` version 1.0.x / 1.1.x | ✅ | ✅ | n/a | n/a | ✅ | Picks the embedded official 1.0 or 1.1 schema (#112), see [1.1 schema overrides](#embedded-11-schema-overrides) |
 | `$self` (1.1) | ❌ | 😶 accepted | ❌ | ❌ | 😶 | Accepted structurally since #47; no base-URI / identity-based reference resolution |
 | `info` | ✅ | ✅ | 🟡 | n/a | 🟡 | `description` rendered only as the `llms.txt` quote of `view --format markdown` when `summary` is absent; `version` parsed but never rendered |
-| `sourceDescriptions` | ✅ | ✅ | 🟡 | 🟡 | 🟡 | `name` uniqueness linted (the schema's `uniqueItems` only compares whole entries); rendered as the loaded source names in the page header, and each step shows the method and path resolved from its local OpenAPI source (#154); the descriptions themselves are not rendered; `type: arazzo` sources accepted but never resolved; `type: asyncapi` sources have their local file checked, their content is not parsed; HTTPS URLs fetched only with the opt-in `--allow-remote` ([#106](https://github.com/emmanuelperu/arazzo-maestro/issues/106)), plain HTTP always rejected; generated tests read one base URL per `openapi` source when a workflow calls several ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128)) |
+| `sourceDescriptions` | ✅ | ✅ | 🟡 | 🟡 | 🟡 | `name` uniqueness linted (the schema's `uniqueItems` only compares whole entries); rendered as the loaded source names in the page header, and each step shows the method and path resolved from its local OpenAPI source (#154); the descriptions themselves are not rendered; `type: arazzo` sources accepted but never resolved; local `type: asyncapi` sources are read for their root `operations` and `channels` (AsyncAPI 3.x; a 2.x document or an HTTPS AsyncAPI source keeps its references with a "not checked" warning) ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)); HTTPS URLs fetched only with the opt-in `--allow-remote` ([#106](https://github.com/emmanuelperu/arazzo-maestro/issues/106)), plain HTTP always rejected; generated tests read one base URL per `openapi` source when a workflow calls several ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128)) |
 | `components` + Reusable Objects | ✅ | ✅ refs checked | ✅ inlined | ✅ inlined | 🟡 | `parameters`/`successActions`/`failureActions` parsed, `$components.*` references inlined at parse time (`value` override honoured), dangling/malformed/kind-mismatched refs linted, unresolved entries surfaced instead of blank (#52); reusable `inputs` schemas still schema-only (not covered by the closed [#57](https://github.com/emmanuelperu/arazzo-maestro/issues/57)), except in `view --format mcp`, which inlines `$ref: '#/components/inputs/<name>'` into the tool `inputSchema` (#186) |
 | `x-` extensions | 😶 | ✅ | ❌ | ❌ | 🟡 | Accepted, never surfaced |
 
@@ -68,9 +68,9 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `operationId` (short + qualified) | ✅ | ✅ cross-file | ✅ | ✅ | ✅ | |
 | `operationPath` | ✅ | ✅ cross-file | ✅ decoded method+path | ✅ | ✅ | JSON pointer resolved against the named source, the target operation needs no operationId (#53) |
 | `workflowId` (nested workflow) | ✅ | ✅ ref checked | ✅ workflow tag + link | 🟡 explicit skip | 🟡 | Generators emit a named not-supported comment and no request; nested execution stays roadmap (#54) |
-| `channelPath` (1.1, AsyncAPI) | ✅ | 🟡 form + source type | ✅ channel name | 🟡 explicit skip | 🟡 | `{$sourceDescriptions.<name>.url}#/channels/<channel>` on a declared `asyncapi` source; the channel itself is not resolved and lint says so in a warning ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)) |
-| Operations on an `asyncapi` source (`operationId` / `operationPath`) | ✅ | 🟡 warning | ✅ | 🟡 explicit skip | 🟡 | Accepted with a "not checked" warning: AsyncAPI documents are not parsed ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)) |
-| `action` (1.1, `send` / `receive`) | ✅ | ✅ enum + applicability | ✅ step tag | 🟡 explicit skip | 🟡 | Warned when the step does not target an `asyncapi` source; generators emit a named not-supported comment and no request (Hurl and k6 scripts speak HTTP only) |
+| `channelPath` (1.1, AsyncAPI) | ✅ | ✅ cross-file | ✅ channel name | 🟡 explicit skip | 🟡 | `{$sourceDescriptions.<name>.url}#/channels/<channel>` on a declared `asyncapi` source; the channel must be a key of the root `channels` of a local AsyncAPI 3.x document, otherwise an error; a 2.x document or an HTTPS source gets a "not checked" warning stating why ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)) |
+| Operations on an `asyncapi` source (`operationId` / `operationPath`) | ✅ | ✅ cross-file | ✅ | 🟡 explicit skip | 🟡 | The `operationId` (short or qualified) must be a key of the root `operations` of a local AsyncAPI 3.x document, and an `operationPath` pointer must be `#/operations/<operationId>`; otherwise an error. An operation given as a `$ref` is found but its `action` is not compared. A 2.x document or an HTTPS source gets a "not checked" warning stating why ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)) |
+| `action` (1.1, `send` / `receive`) | ✅ | ✅ enum + applicability | ✅ step tag | 🟡 explicit skip | 🟡 | Warned when the step does not target an `asyncapi` source, and when it differs from the `action` of the AsyncAPI operation its `operationId` or `operationPath` names ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)); generators emit a named not-supported comment and no request (Hurl and k6 scripts speak HTTP only) |
 | `correlationId` (1.1) | ✅ | ✅ | ✅ | ❌ | 🟡 | Warned unless `action: receive`, per the spec; `$steps` references checked |
 | `timeout` (1.1) | ✅ | ✅ schema | ✅ `N ms` | ❌ | 🟡 | Not translated to a Hurl or k6 timeout |
 | Step `dependsOn` (1.1) | ✅ | ✅ refs + cycles | ✅ | n/a | ✅ | Current-workflow `stepId`, `$workflows.<id>.steps.<id>` and `$sourceDescriptions.<name>.<id>.steps.<id>` forms (`arazzo` sources only); a `$workflows` form naming the current workflow is warned (the spec names such steps by `stepId`); cycles across this document's steps reported; generated scripts follow the success path (see `onSuccess` / `onFailure`) and do not reorder steps for `dependsOn` |
@@ -107,10 +107,17 @@ flagged with a named comment instead of shipping verbatim (#56).
 | Names containing dots (legal per ABNF `identifier`) | ✅ `$steps` refs split on `.outputs.` | ✅ | 🟡 k6 translates, Hurl flags (no dotted var) | 🟡 Hurl limitation, noted in the generated header ([#49](https://github.com/emmanuelperu/arazzo-maestro/issues/49), closed) |
 | Expression grammar validation | ❌ | n/a | n/a | ❌ no ABNF validation pass exists |
 
-AsyncAPI steps are parsed, linted for form and rendered (see
-[`order-events.arazzo.yaml`](../examples/order-events.arazzo.yaml)); the
-AsyncAPI document itself is not resolved and no message is generated
-([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)).
+AsyncAPI steps are parsed, linted and rendered (see
+[`order-events.arazzo.yaml`](../examples/order-events.arazzo.yaml)).
+`lint` reads a local AsyncAPI 3.x document for its root `operations`
+(with their `action`) and `channels`, and checks every `operationId`,
+`operationPath` and `channelPath` against them
+([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)); the
+rest of the document (messages, `$ref`s, correlation ids) is not
+checked. AsyncAPI 2.x documents and HTTPS AsyncAPI sources are not
+read: their references keep a "not checked" warning. `view` and the
+test generators do not read the AsyncAPI document, and no message is
+generated.
 
 ## Embedded 1.1 schema overrides
 
