@@ -221,8 +221,7 @@ func overridesAction(ownNames []string, name string) bool {
 	return false
 }
 
-// parseComponents reads the document's Components Object. Reusable
-// `inputs` schemas are left to the schema pass (see model.Components).
+// parseComponents reads the document's Components Object.
 func parseComponents(n *yaml.Node) model.Components {
 	c := model.Components{}
 	if n == nil || n.Kind != yaml.MappingNode {
@@ -230,6 +229,8 @@ func parseComponents(n *yaml.Node) model.Components {
 	}
 	for _, kv := range mappingPairs(n) {
 		switch kv.Key {
+		case "inputs":
+			c.Inputs, _ = nodeToAny(kv.Value).(map[string]any)
 		case "parameters":
 			c.Parameters = parseComponentMap(kv.Value, parseParameter)
 		case "successActions":
@@ -394,6 +395,7 @@ func parseWorkflow(n *yaml.Node) (model.Workflow, error) {
 		case "inputs":
 			wf.Inputs = parseInputs(kv.Value)
 			wf.InputsDeclared = true
+			wf.InputsSchema = nodeToAny(kv.Value)
 			for _, ref := range mappingPairs(kv.Value) {
 				if ref.Key == "$ref" {
 					wf.InputsRef = scalarString(ref.Value)

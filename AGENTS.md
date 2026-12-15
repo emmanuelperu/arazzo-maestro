@@ -77,7 +77,7 @@ templates, themes, generators, the linter, or external dependencies.
 specifications into:
 
 - structured validation findings (`lint` subcommand)
-- standalone HTML pages, Mermaid flowcharts or agent-facing Markdown, per workflow (`view` subcommand, `--format html|mermaid|markdown`)
+- standalone HTML pages, Mermaid flowcharts or agent-facing Markdown, per workflow, or MCP tool definitions per document (`view` subcommand, `--format html|mermaid|markdown|mcp`)
 - runnable tests: end-to-end (`test gen e2e` / `test run e2e`, Hurl)
   and load/performance (`test gen perf`, k6)
 
@@ -138,8 +138,9 @@ internal/
 ├── renderer/                model + theme → standalone HTML
 │   └── templates/           workflow.html + index.html + tailwind.css (embedded)
 ├── mermaidgen/              model.Workflow → Mermaid flowchart (.mmd)
-└── mdgen/                   model.Workflow + oasresolver → agent-facing
-                             Markdown (.md)
+├── mdgen/                   model.Workflow + oasresolver → agent-facing
+│                            Markdown (.md)
+└── mcpgen/                  model → MCP tool definitions (.mcp-tools.json)
 examples/                    Naming convention:
 ├── *.arazzo.yaml            Arazzo workflow files (auto-picked by `make dist` / `make lint`)
 ├── *.yaml                   OpenAPI contracts referenced by sourceDescriptions[].url
@@ -184,7 +185,8 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 `hurlgen` / `k6gen` → `expr` + `model` + `oasresolver` + `payload`,
 `renderer` → `model` + `oasresolver` + `theme`,
 `mermaidgen` → `model` + `oasresolver`,
-`mdgen` → `model` + `oasresolver`, `cmd` → all.
+`mdgen` → `model` + `oasresolver`, `mcpgen` → `model`,
+`cmd` → all.
 
 ### State as of 2026-12-07
 
@@ -194,6 +196,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | Renderer (HTML output) | ✅ done | `internal/renderer/` |
 | Mermaid output (`view --format mermaid`) | ✅ done | `internal/mermaidgen/` |
 | Agent-facing Markdown (`view --format markdown`) + `llms.txt` index | ✅ done (#184, #185) | `internal/mdgen/` |
+| MCP tool definitions (`view --format mcp`) | ✅ done (#186) | `internal/mcpgen/` |
 | CLI (`lint`, `view`, `test`) | ✅ done | `cmd/arazzo-maestro/` |
 | Theme system (maestro default, maestro-linen, light, dark, pb33f, user `themes.yml`, WCAG audit) | ✅ done | `internal/theme/` |
 | Linter pass 1: JSON Schema | ✅ done | `internal/linter/schema.go` |
@@ -236,7 +239,7 @@ make site                            # build the documentation site (website/, n
 make landing-check                   # fail when docs lag behind the latest release or go.mod
 make hurl                            # generate Hurl e2e tests under examples/generated/e2e/hurl/
 make perf                            # generate k6 perf tests under examples/generated/perf/k6/
-make agents                          # generate agent-facing Markdown under examples/generated/agents/
+make agents                          # generate agent-facing Markdown and MCP tools under examples/generated/agents/
 make clean                           # rm -rf dist bin examples/generated
 
 # One-off invocations still work:

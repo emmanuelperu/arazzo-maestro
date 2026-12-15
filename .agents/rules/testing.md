@@ -57,7 +57,7 @@ committed files do too) and 2 on a parse error: only 2 is a failure.
 When a change adds a code path no committed example reaches, write a
 scratch `.arazzo.yaml` outside the repo (copy an OpenAPI file from
 `examples/` next to it), then drive the built binary on it: `lint`,
-`view`, `view --format mermaid`, `view --format markdown`, `test gen e2e`, `test gen perf`. Check
+`view`, `view --format mermaid`, `view --format markdown`, `view --format mcp`, `test gen e2e`, `test gen perf`. Check
 the outputs as in V3.
 
 ### V5, Run the generated tests against a mock when runtime behaviour changes
