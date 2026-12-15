@@ -70,15 +70,28 @@ func ChannelPathTarget(ref string) (sourceName, channel string, ok bool) {
 	if !ok {
 		return "", "", false
 	}
+	channel, ok = rootEntry(pointer, "channels")
+	return sourceName, channel, ok
+}
+
+// AsyncOperationPointerTarget decodes the operation id an operationPath
+// pointer into an AsyncAPI 3 document addresses ('/operations/<id>').
+func AsyncOperationPointerTarget(pointer string) (operationID string, ok bool) {
+	return rootEntry(pointer, "operations")
+}
+
+// rootEntry decodes a '/<object>/<key>' JSON Pointer taken from a URI
+// fragment (percent-decoded first, RFC 6901 section 6) into the key.
+func rootEntry(pointer, object string) (string, bool) {
 	pointer, err := url.PathUnescape(pointer)
 	if err != nil {
-		return "", "", false
+		return "", false
 	}
-	name, found := strings.CutPrefix(pointer, "/channels/")
-	if !found || name == "" || strings.Contains(name, "/") {
-		return "", "", false
+	key, found := strings.CutPrefix(pointer, "/"+object+"/")
+	if !found || key == "" || strings.Contains(key, "/") {
+		return "", false
 	}
-	return sourceName, expr.UnescapeJSONPointer(name), true
+	return expr.UnescapeJSONPointer(key), true
 }
 
 // OperationPointerTarget decodes a '/paths/<escaped-path>/<method>' JSON

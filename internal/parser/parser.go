@@ -48,6 +48,20 @@ func ParseFile(path string) (*model.ArazzoDocument, error) {
 
 // ParseBytes parses an Arazzo YAML document from bytes.
 func ParseBytes(raw []byte) (*model.ArazzoDocument, error) {
+	top, err := DecodeYAML(raw)
+	if err != nil {
+		return nil, err
+	}
+	if top == nil || top.Kind != yaml.MappingNode {
+		return nil, errf("top-level YAML must be a mapping")
+	}
+	return parseDocument(top)
+}
+
+// DecodeYAML decodes a YAML document into its top-level node, aliases
+// expanded and merge keys applied. Alias cycles and alias bombs are
+// rejected; the node is nil for an empty document.
+func DecodeYAML(raw []byte) (*yaml.Node, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(raw, &root); err != nil {
 		return nil, errf("invalid YAML: %w", err)
@@ -56,11 +70,7 @@ func ParseBytes(raw []byte) (*model.ArazzoDocument, error) {
 		return nil, err
 	}
 	expandAliases(&root, map[*yaml.Node]bool{})
-	top := unwrapDocument(&root)
-	if top == nil || top.Kind != yaml.MappingNode {
-		return nil, errf("top-level YAML must be a mapping")
-	}
-	return parseDocument(top)
+	return unwrapDocument(&root), nil
 }
 
 func unwrapDocument(n *yaml.Node) *yaml.Node {

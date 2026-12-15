@@ -210,7 +210,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | One base URL per OpenAPI source (multi-API workflows) | ✅ done (#128) | `oasresolver.WorkflowSources`, `hurlgen.BaseURLVars` |
 | Official Arazzo 1.1 schema for 1.1 documents | ✅ done (#150) | `internal/linter/schema.go` |
 | Credentials from OpenAPI `securitySchemes` in generated tests | ✅ done (#152) | `internal/oasresolver/security.go` |
-| AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); document resolution and message tests not yet | `internal/linter/`, `internal/renderer/` |
+| AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); lint resolves local AsyncAPI 3.x documents (#75); message tests not yet | `internal/linter/`, `internal/renderer/` |
 | Test coverage | 🟡 ≥80 % on every package except `model` (~61 %, plain data types) | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
 | CI (GitHub Actions) | ✅ done | `.github/workflows/ci.yml` |

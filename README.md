@@ -217,7 +217,7 @@ The short version:
   official schema of its version (1.0 or 1.1, both embedded), the 1.1
   one with a few documented load-time overrides (see
   [`SPEC_COMPLIANCE.md`](./docs/SPEC_COMPLIANCE.md#embedded-11-schema-overrides)). AsyncAPI steps are
-  linted and rendered, but the AsyncAPI document is not resolved and no
+  linted against their local AsyncAPI 3.x document and rendered, but no
   message is generated.
 
 ### 🧪 Test generation

@@ -274,27 +274,15 @@ func TestLintSeveralFilesKeepsGoingPastUnreadableOne(t *testing.T) {
 }
 
 func TestLintCountsErrorsAndWarningsSeparately(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(examplesDir(t), "order-events.arazzo.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	for _, f := range []string{"order-events-api.yaml", "order-events-asyncapi.yaml"} {
-		b, err := os.ReadFile(filepath.Join(examplesDir(t), f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, f), b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The example lints with two warnings; a duplicate workflowId adds one error.
+	dir, src := orderEventsWithAsyncAPI2(t)
+	// Against an AsyncAPI 2.6.0 document the example lints with two
+	// not-checked warnings; a duplicate workflowId adds one error.
 	broken := string(src) + "  - workflowId: " + firstWorkflowID(t, string(src)) + "\n    steps: []\n"
 	path := filepath.Join(dir, "broken.arazzo.yaml")
 	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = runCmd(t, "lint", path)
+	_, _, err := runCmd(t, "lint", path)
 	if err == nil || !strings.Contains(err.Error(), "error(s) and 2 warning(s) found") {
 		t.Errorf("want errors and warnings counted apart, got %v", err)
 	}

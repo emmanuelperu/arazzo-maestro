@@ -143,10 +143,10 @@ func TestRunE2ERefusesADocumentWithLintErrorsWithoutRunningHurl(t *testing.T) {
 }
 
 func TestGenAcceptsADocumentWithLintWarningsOnly(t *testing.T) {
-	path := filepath.Join(examplesDir(t), "order-events.arazzo.yaml")
-	const warning = `"requestPayment" not checked: lint does not resolve AsyncAPI documents`
+	path := writeOrderEventsWithAsyncAPI2(t)
+	const warning = `"requestPayment" not checked`
 	if lintOut, _, err := runCmd(t, "lint", path); err != nil || !strings.Contains(lintOut, "[warning]") || strings.Contains(lintOut, "[error]") {
-		t.Fatalf("order-events.arazzo.yaml should lint with warnings only, got %v\n%s", err, lintOut)
+		t.Fatalf("order-events with an AsyncAPI 2.6.0 document should lint with warnings only, got %v\n%s", err, lintOut)
 	}
 	for _, kind := range []string{"e2e", "perf"} {
 		t.Run("gen "+kind, func(t *testing.T) {

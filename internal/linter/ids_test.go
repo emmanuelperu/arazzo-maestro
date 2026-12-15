@@ -180,8 +180,8 @@ func TestLintWarnsOnWorkflowIDOutsideRecommendedPattern(t *testing.T) {
 	}
 }
 
-// The committed examples conform: the id checks add no finding to them.
-// order-events keeps its two AsyncAPI warnings and nothing else.
+// The committed examples conform: lint reports no finding on them, the
+// AsyncAPI references of order-events included.
 func TestLintAddsNoFindingToTheExamples(t *testing.T) {
 	examples, err := filepath.Glob(filepath.Join("..", "..", "examples", "*.arazzo.yaml"))
 	if err != nil || len(examples) == 0 {
@@ -194,9 +194,6 @@ func TestLintAddsNoFindingToTheExamples(t *testing.T) {
 				t.Fatalf("LintFile: %v", err)
 			}
 			for _, issue := range issues {
-				if issue.Severity == SeverityWarning && strings.Contains(issue.Message, "lint does not resolve AsyncAPI documents") {
-					continue
-				}
 				t.Errorf("unexpected finding: %s", issue)
 			}
 		})

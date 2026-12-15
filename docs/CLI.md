@@ -4,7 +4,7 @@ Every `arazzo-maestro` command with its flags, defaults and exit status.
 
 | Command | What it does |
 |---|---|
-| `arazzo-maestro lint <file>...` | Check schema, semantic rules and OpenAPI operations |
+| `arazzo-maestro lint <file>...` | Check schema, semantic rules, and OpenAPI and AsyncAPI operations |
 | `arazzo-maestro view <file> [flags]` | Render each workflow to HTML, Mermaid, Markdown or MCP tool definitions |
 | `arazzo-maestro test gen e2e <file> [flags]` | Generate end-to-end tests (Hurl) |
 | `arazzo-maestro test run e2e <file> [flags]` | Generate and run them against an endpoint |
@@ -24,7 +24,7 @@ Runs three passes on each file:
 
 1. **JSON Schema**: the official Arazzo schema (1.0 or 1.1, picked by the document's `arazzo` version): types, required fields, enums, patterns.
 2. **Semantic rules**: unique `workflowId` and `stepId` (a control character in one is an error, any other id outside the spec's recommended `[A-Za-z0-9_-]+` a warning), `$steps.<id>.outputs.<name>` references that resolve, no reference to a later step.
-3. **Cross-file**: loads every OpenAPI document listed under `sourceDescriptions` and checks that each `operationId` (short or `$sourceDescriptions.<name>.<op>`) and `operationPath` points at an operation that exists.
+3. **Cross-file**: loads every OpenAPI document listed under `sourceDescriptions` and checks that each `operationId` (short or `$sourceDescriptions.<name>.<op>`) and `operationPath` points at an operation that exists. Local AsyncAPI 3.x sources are read too: their `operationId`, `operationPath` (`#/operations/<id>`) and `channelPath` references must exist, and a step `action` that differs from the operation's is a warning; an AsyncAPI 2.x document or an HTTPS AsyncAPI source keeps a "not checked" warning.
 
 Output is one finding per line, prefixed `[error]` or `[warning]`; details such as a source's load errors follow on tab-indented continuation lines, and control characters from the document are printed escaped. With several files, each line is prefixed with its file, so a pre-commit hook can pass every staged file at once.
 
