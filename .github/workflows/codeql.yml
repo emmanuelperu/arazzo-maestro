@@ -61,7 +61,7 @@ jobs:
           cache: true
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v3
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v3
         with:
           languages: ${{ matrix.language }}
           # security-and-quality runs the full pack (CWE + maintainability
@@ -69,9 +69,9 @@ jobs:
           queries: security-and-quality
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v3
+        uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3 # v3
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v3
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v3
         with:
           category: "/language:${{ matrix.language }}"
