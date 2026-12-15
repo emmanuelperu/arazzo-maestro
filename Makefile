@@ -24,7 +24,7 @@ TAILWIND ?= tailwindcss
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build test vet lint dist hurl perf css site clean landing-sync landing-check
+.PHONY: help build test vet lint dist hurl perf agents css site clean landing-sync landing-check
 
 help: ## Show this help.
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -66,6 +66,15 @@ perf: $(BIN) ## Generate k6 perf tests for every examples/*.arazzo.yaml under ex
 	@set -e; for f in $(ARAZZO_FILES); do \
 		echo "→ $$f"; \
 		$(BIN) test gen perf $$f -o examples/generated; \
+	done
+
+agents: $(BIN) ## Generate agent-facing Markdown and MCP tool definitions for every examples/*.arazzo.yaml under examples/generated/agents/<example>/.
+	@rm -rf examples/generated/agents
+	@set -e; for f in $(ARAZZO_FILES); do \
+		name=$$(basename $$f .arazzo.yaml); \
+		echo "→ $$f"; \
+		$(BIN) view $$f --format markdown -o examples/generated/agents/$$name; \
+		$(BIN) view $$f --format mcp -o examples/generated/agents/$$name; \
 	done
 
 css: ## Regenerate the embedded Tailwind CSS from the classes the renderer templates use.

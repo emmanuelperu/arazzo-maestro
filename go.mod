@@ -1,6 +1,6 @@
 module github.com/emmanuelperu/arazzo-maestro
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/pb33f/libopenapi v0.45.2

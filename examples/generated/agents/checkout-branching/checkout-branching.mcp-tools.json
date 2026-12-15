@@ -1,0 +1,22 @@
+{
+  "tools": [
+    {
+      "name": "checkout-with-branching",
+      "title": "Pay, then confirm on success or cancel on failure",
+      "description": "Submits a card payment for an existing order. If the bank approves\nit (HTTP 200 and a body status of OK), the workflow confirms the\norder; otherwise it cancels the order and releases the reserved\nstock. Both branches terminate the workflow.\n\nOutputs: finalPaymentStatus",
+      "inputSchema": {
+        "properties": {
+          "acceptLanguage": {
+            "default": "fr-FR",
+            "type": "string"
+          },
+          "orderId": {
+            "default": "ord-1",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  ]
+}

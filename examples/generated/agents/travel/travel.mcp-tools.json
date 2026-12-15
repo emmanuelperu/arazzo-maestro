@@ -1,0 +1,26 @@
+{
+  "tools": [
+    {
+      "name": "book-trip",
+      "title": "Book a flight, then a room where it lands",
+      "description": "Outputs: flightBookingId, reservationId",
+      "inputSchema": {
+        "properties": {
+          "flightNumber": {
+            "default": "AF1234",
+            "type": "string"
+          },
+          "nights": {
+            "default": 3,
+            "type": "integer"
+          },
+          "traveller": {
+            "default": "Ada Lovelace",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  ]
+}

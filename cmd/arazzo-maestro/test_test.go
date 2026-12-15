@@ -457,6 +457,7 @@ func TestOutputWritersRejectEscapingWorkflowID(t *testing.T) {
 		{"test", "gen", "perf", src},
 		{"view", src},
 		{"view", src, "--format", "mermaid"},
+		{"view", src, "--format", "markdown"},
 	} {
 		out := filepath.Join(dir, "out", "nested")
 		_, _, err := runCmd(t, append(args, "-o", out)...)

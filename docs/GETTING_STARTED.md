@@ -3,7 +3,7 @@
 `arazzo-maestro` is a single Go binary that takes an [Arazzo](https://spec.openapis.org/arazzo/latest.html) workflow file and the OpenAPI contracts it references, and gives you three things:
 
 - **`lint`**: is the workflow valid, and does every step point at an operation that really exists?
-- **`view`**: a standalone HTML page (or a Mermaid flowchart) per workflow, to share with people who will never open the YAML.
+- **`view`**: a standalone HTML page (or a Mermaid flowchart, or agent-facing Markdown) per workflow, to share with people who will never open the YAML.
 - **`test`**: runnable end-to-end tests ([Hurl](https://hurl.dev)) and load tests ([k6](https://k6.io)) generated from the workflow.
 
 ## Why use it

@@ -1,0 +1,26 @@
+{
+  "tools": [
+    {
+      "name": "authenticated-order-lookup",
+      "title": "Log in, list orders, read the first one",
+      "description": "A three-step authenticated scenario. No concrete value lives in this file: credentials arrive as inputs, everything else is captured from responses.\n\nOutputs: orderStatus",
+      "inputSchema": {
+        "properties": {
+          "password": {
+            "description": "Supplied per environment (CI secret store, shell); deliberately no default.",
+            "type": "string"
+          },
+          "username": {
+            "description": "Account to authenticate with, supplied at run time.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# Trip booking across two APIs
+
+> A flight on one host, then a hotel on another
+
+## Workflows
+
+- [book-trip](book-trip.md): Book a flight, then a room where it lands

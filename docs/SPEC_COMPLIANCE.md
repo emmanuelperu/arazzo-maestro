@@ -11,8 +11,8 @@ How to read the columns: **Parse** is the typed model the renderer and
 the test generators consume; **Lint** distinguishes the embedded
 official JSON Schema pass (1.0 or 1.1, picked by the `arazzo` version) from the hand-rolled
 semantic passes; **Render** is the `view` output, primarily the HTML
-pages (the `--format mermaid` flowchart is a second, theme-agnostic
-target); **TestGen** covers both the Hurl and k6 generators. Verdicts:
+pages (the `--format mermaid` flowchart and the `--format markdown`
+description are theme-agnostic secondary targets); **TestGen** covers both the Hurl and k6 generators. Verdicts:
 
 - ✅ full: behaves as the spec requires
 - 🟡 partial: the common cases work, documented limits remain
@@ -42,9 +42,9 @@ flagged with a named comment instead of shipping verbatim (#56).
 |---|---|---|---|---|---|---|
 | `arazzo` version 1.0.x / 1.1.x | ✅ | ✅ | n/a | n/a | ✅ | Picks the embedded official 1.0 or 1.1 schema (#112), see [1.1 schema overrides](#embedded-11-schema-overrides) |
 | `$self` (1.1) | ❌ | 😶 accepted | ❌ | ❌ | 😶 | Accepted structurally since #47; no base-URI / identity-based reference resolution |
-| `info` | ✅ | ✅ | 🟡 | n/a | 🟡 | `description` and `version` parsed but never rendered |
+| `info` | ✅ | ✅ | 🟡 | n/a | 🟡 | `description` rendered only as the `llms.txt` quote of `view --format markdown` when `summary` is absent; `version` parsed but never rendered |
 | `sourceDescriptions` | ✅ | ✅ | 🟡 | 🟡 | 🟡 | `name` uniqueness linted (the schema's `uniqueItems` only compares whole entries); rendered as the loaded source names in the page header, and each step shows the method and path resolved from its local OpenAPI source (#154); the descriptions themselves are not rendered; `type: arazzo` sources accepted but never resolved; `type: asyncapi` sources have their local file checked, their content is not parsed; HTTPS URLs fetched only with the opt-in `--allow-remote` ([#106](https://github.com/emmanuelperu/arazzo-maestro/issues/106)), plain HTTP always rejected; generated tests read one base URL per `openapi` source when a workflow calls several ([#128](https://github.com/emmanuelperu/arazzo-maestro/issues/128)) |
-| `components` + Reusable Objects | ✅ | ✅ refs checked | ✅ inlined | ✅ inlined | 🟡 | `parameters`/`successActions`/`failureActions` parsed, `$components.*` references inlined at parse time (`value` override honoured), dangling/malformed/kind-mismatched refs linted, unresolved entries surfaced instead of blank (#52); reusable `inputs` schemas still schema-only (not covered by the closed [#57](https://github.com/emmanuelperu/arazzo-maestro/issues/57)) |
+| `components` + Reusable Objects | ✅ | ✅ refs checked | ✅ inlined | ✅ inlined | 🟡 | `parameters`/`successActions`/`failureActions` parsed, `$components.*` references inlined at parse time (`value` override honoured), dangling/malformed/kind-mismatched refs linted, unresolved entries surfaced instead of blank (#52); reusable `inputs` schemas still schema-only (not covered by the closed [#57](https://github.com/emmanuelperu/arazzo-maestro/issues/57)), except in `view --format mcp`, which inlines `$ref: '#/components/inputs/<name>'` into the tool `inputSchema` (#186) |
 | `x-` extensions | 😶 | ✅ | ❌ | ❌ | 🟡 | Accepted, never surfaced |
 
 ## Workflow object
@@ -53,7 +53,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 |---|---|---|---|---|---|---|
 | `workflowId` | ✅ | ✅ uniqueness + pattern | ✅ | ✅ | ✅ | A control character is an error (it would break a line of a generated file); any other id outside the recommended `[A-Za-z0-9_\-]+` (a SHOULD) is a warning (#175) |
 | `summary` / `description` | ✅ | ✅ | ✅ | ✅ | ✅ | CommonMark rendered as plain text |
-| `inputs` (JSON Schema 2020-12) | 🟡 | ✅ schema | ✅ | ✅ | 🟡 | `required` carried through (render marker + generator doc-comment) and nested object properties flattened to dotted names for declaration (#57); arrays/items, enums and `$ref` remain schema-only |
+| `inputs` (JSON Schema 2020-12) | 🟡 | ✅ schema | ✅ | ✅ | 🟡 | `required` carried through (render marker + generator doc-comment) and nested object properties flattened to dotted names for declaration (#57); arrays/items, enums and `$ref` remain schema-only (`view --format markdown` says the inputs come from a schema it does not expand and shows a `$ref` raw; `view --format mcp` writes the whole schema as authored as the tool `inputSchema`, `#/components/inputs/` refs inlined, other refs kept with a warning) |
 | `dependsOn` | ✅ | ✅ targets + cycles | ✅ Start block | n/a | ✅ | Each entry checked as a local workflowId or $sourceDescriptions form (a source declared with a type other than `arazzo` is rejected); cycles between local workflows reported; rendered with links to local workflows (#50) |
 | `steps` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | `successActions` / `failureActions` (workflow-level) | ✅ | ✅ once at workflow level | ✅ badged per step | n/a | ✅ | Merged into every step at parse time with the per-step override-by-name rule; inherited copies badged `workflow` (#50) |
