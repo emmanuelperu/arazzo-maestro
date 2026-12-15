@@ -1,0 +1,7 @@
+# Checkout, success / failure branching
+
+> Routes to a different step depending on whether the payment succeeds
+
+## Workflows
+
+- [checkout-with-branching](checkout-with-branching.md): Pay, then confirm on success or cancel on failure

@@ -1,0 +1,25 @@
+{
+  "tools": [
+    {
+      "name": "event-driven-checkout",
+      "title": "Place an order, pay by message, confirm over HTTP",
+      "description": "Four steps across two sources. The receive step waits at most ten seconds for a confirmation carrying the same correlation id; without one, the step fails and so does the workflow.\n\nOutputs: orderId, paymentId",
+      "inputSchema": {
+        "properties": {
+          "correlationId": {
+            "description": "Generated per run, so parallel checkouts never match each other's messages.",
+            "type": "string"
+          },
+          "productId": {
+            "default": 42,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "correlationId"
+        ],
+        "type": "object"
+      }
+    }
+  ]
+}

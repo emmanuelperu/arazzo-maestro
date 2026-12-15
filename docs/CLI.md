@@ -5,7 +5,7 @@ Every `arazzo-maestro` command with its flags, defaults and exit status.
 | Command | What it does |
 |---|---|
 | `arazzo-maestro lint <file>...` | Check schema, semantic rules and OpenAPI operations |
-| `arazzo-maestro view <file> [flags]` | Render each workflow to HTML or Mermaid |
+| `arazzo-maestro view <file> [flags]` | Render each workflow to HTML, Mermaid, Markdown or MCP tool definitions |
 | `arazzo-maestro test gen e2e <file> [flags]` | Generate end-to-end tests (Hurl) |
 | `arazzo-maestro test run e2e <file> [flags]` | Generate and run them against an endpoint |
 | `arazzo-maestro test gen perf <file> [flags]` | Generate load tests (k6) |
@@ -45,14 +45,14 @@ The remote flags are the same on every `test` command.
 arazzo-maestro view <file> [flags]
 ```
 
-Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. To show each step's HTTP method and path, `view` loads the local OpenAPI files named in `sourceDescriptions`; it never fetches remote URLs (it has no `--allow-remote`), and a source that does not load only drops those lines, with a warning. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead.
+Writes one page per workflow plus an `index.html` linking them. HTML pages are standalone: no network request, no JavaScript, system fonts only. To show each step's HTTP method and path, `view` loads the local OpenAPI files named in `sourceDescriptions`; it never fetches remote URLs (it has no `--allow-remote`), and a source that does not load only drops those lines, with a warning. With `--format mermaid`, writes one `.mmd` flowchart per workflow instead. With `--format markdown`, writes one `<workflowId>.md` per workflow for AI agents and readers of plain text: inputs, steps in order with the HTTP method, path and source of each operation (or its raw reference when the source does not load), parameters, request body, success criteria, `onSuccess` / `onFailure` (stating the spec default when omitted) and outputs. Summaries and descriptions are written as escaped plain text, so the author's Markdown shows literally. It also writes an `llms.txt` index next to them, following the [llms.txt](https://llmstxt.org/) convention: the `info` title as heading, the `info` summary (or else the description) as a quote, then one link per workflow to its `.md` file with the workflow summary; `--no-index` or `--workflow` skips it. With `--format mcp`, writes one `<doc>.mcp-tools.json` per document (`<doc>` is named as by `test gen`: the file name without `.arazzo.yaml` or `.arazzo.yml`, or else without its extension), shaped like the result of an [MCP](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) `tools/list` call: one tool per workflow, in document order, with the `workflowId` as `name`, the `summary` as `title`, the `description` followed by the output names as `description`, and the `inputs` JSON Schema as authored as `inputSchema` (`{"type": "object", "additionalProperties": false}` when the workflow has no inputs). `$ref: '#/components/inputs/<name>'` references are inlined, up to 10,000 schema nodes per document, shared by all its workflows; any other `$ref`, and any past that cap, is kept with a warning naming each affected workflow. A `$ref` under `default`, `const`, `enum` or `examples` is a value, not a schema, and stays as written. No `outputSchema` is written: outputs are runtime expressions with no declared type. A `workflowId` outside the MCP tool name recommendation (1 to 128 characters among `A-Z`, `a-z`, `0-9`, `_`, `-` and `.`) or used twice gets a warning, and the tool is still written. These are static definitions: arazzo-maestro does not run an MCP server. `--theme`, `--themes` and `--layout` are ignored with a warning by the three non-HTML formats, and `--no-index` by `--format mermaid` and `--format mcp`, which write no index.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-o`, `--output` | `dist` | Output directory |
-| `--workflow` | all | Only render this workflow (no `index.html` then) |
-| `--no-index` | off | Skip `index.html` |
-| `--format` | `html` | `html` or `mermaid` |
+| `--workflow` | all | Only render this workflow (no `index.html` or `llms.txt` then) |
+| `--no-index` | off | Skip `index.html` (`llms.txt` with `--format markdown`) |
+| `--format` | `html` | `html`, `mermaid`, `markdown` or `mcp` |
 | `--layout` | `portrait` | Diagram orientation: `portrait` or `landscape` |
 | `--theme` | `maestro` | Theme name, or the `default:` of `./themes.yml` |
 | `--themes` | | Path to a themes file (bypasses `./themes.yml` discovery) |

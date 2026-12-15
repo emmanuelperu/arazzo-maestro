@@ -23,6 +23,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/linter"
+	"github.com/emmanuelperu/arazzo-maestro/internal/mcpgen"
+	"github.com/emmanuelperu/arazzo-maestro/internal/mdgen"
 	"github.com/emmanuelperu/arazzo-maestro/internal/mermaidgen"
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
@@ -161,7 +163,7 @@ func newViewCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "view <file>",
-		Short: "Generate standalone HTML pages from an Arazzo YAML file",
+		Short: "Render an Arazzo YAML file as HTML pages, Mermaid flowcharts, Markdown or MCP tool definitions",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if opts.listThemes {
 				return nil
@@ -177,12 +179,12 @@ func newViewCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&opts.output, "output", "o", "dist", "Output directory")
 	cmd.Flags().StringVar(&opts.workflowID, "workflow", "", "Only generate this workflow (default: all)")
-	cmd.Flags().BoolVar(&opts.noIndex, "no-index", false, "Skip generating index.html")
+	cmd.Flags().BoolVar(&opts.noIndex, "no-index", false, "Skip generating the index (index.html, or llms.txt with --format markdown)")
 	cmd.Flags().StringVar(&opts.themeName, "theme", "", "Theme name (default: built-in 'maestro', or 'default:' from ./themes.yml)")
 	cmd.Flags().StringVar(&opts.themesFile, "themes", "", "Path to a themes YAML file (bypasses ./themes.yml auto-discovery)")
 	cmd.Flags().BoolVar(&opts.listThemes, "list-themes", false, "List available themes and exit")
 	cmd.Flags().StringVar(&opts.layout, "layout", "portrait", "Workflow diagram orientation: portrait or landscape")
-	cmd.Flags().StringVar(&opts.format, "format", "html", "Output format: html or mermaid")
+	cmd.Flags().StringVar(&opts.format, "format", "html", "Output format: html, mermaid, markdown or mcp")
 	return cmd
 }
 
@@ -228,8 +230,10 @@ func runListThemes(cmd *cobra.Command, opts *viewOptions) error {
 
 // Output formats accepted by `view --format`.
 const (
-	formatHTML    = "html"
-	formatMermaid = "mermaid"
+	formatHTML     = "html"
+	formatMermaid  = "mermaid"
+	formatMarkdown = "markdown"
+	formatMCP      = "mcp"
 )
 
 func runView(cmd *cobra.Command, path string, opts *viewOptions) error {
@@ -252,13 +256,16 @@ func runView(cmd *cobra.Command, path string, opts *viewOptions) error {
 		return nil
 	}
 
-	if format == formatMermaid {
-		for _, name := range []string{"theme", "themes", "layout"} {
-			if cmd.Flags().Changed(name) {
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: --%s is ignored with --format mermaid\n", name)
-			}
-		}
-		return writeMermaid(cmd, workflows, opts.output)
+	switch format {
+	case formatMermaid:
+		warnIgnoredFlags(cmd, format, "theme", "themes", "layout", "no-index")
+		return writeTextFiles(cmd, workflows, opts.output, ".mmd", mermaidgen.Generate)
+	case formatMarkdown:
+		warnIgnoredFlags(cmd, format, "theme", "themes", "layout")
+		return writeMarkdown(cmd, doc, workflows, opts, viewSources(cmd, doc, filepath.Dir(path)))
+	case formatMCP:
+		warnIgnoredFlags(cmd, format, "theme", "themes", "layout", "no-index")
+		return writeMCPTools(cmd, doc, workflows, path, opts.output)
 	}
 	return writeHTML(cmd, doc, workflows, opts, viewSources(cmd, doc, filepath.Dir(path)))
 }
@@ -312,20 +319,70 @@ func writeHTML(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.
 	return nil
 }
 
-// writeMermaid writes one .mmd flowchart per workflow. Mermaid is a
-// theme-agnostic text format, so --theme / --layout do not apply and no
-// index is produced.
-func writeMermaid(cmd *cobra.Command, workflows []model.Workflow, outputDir string) error {
+func warnIgnoredFlags(cmd *cobra.Command, format string, names ...string) {
+	for _, name := range names {
+		if cmd.Flags().Changed(name) {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: --%s is ignored with --format %s\n", name, format)
+		}
+	}
+}
+
+// writeMarkdown writes one Markdown file per workflow plus the llms.txt
+// index, which, like index.html, needs the whole document.
+func writeMarkdown(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.Workflow, opts *viewOptions, sources map[string]*oasresolver.Source) error {
+	err := writeTextFiles(cmd, workflows, opts.output, ".md", func(wf model.Workflow) string {
+		return mdgen.Generate(wf, sources)
+	})
+	if err != nil || opts.noIndex || opts.workflowID != "" {
+		return err
+	}
+	index, err := mdgen.GenerateIndex(doc)
+	if err != nil {
+		return fmt.Errorf("failed to write llms.txt: %w", err)
+	}
+	out := filepath.Join(opts.output, "llms.txt")
+	if err := os.WriteFile(out, []byte(index), 0o644); err != nil {
+		return fmt.Errorf("failed to write llms.txt: %w", err)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
+	return nil
+}
+
+// writeMCPTools writes the selected workflows as one MCP tools/list
+// file named after the document.
+func writeMCPTools(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.Workflow, path, outputDir string) error {
+	content, warnings, err := mcpgen.Generate(doc, workflows)
+	for _, w := range warnings {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", w)
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(outputDir, 0o750); err != nil {
+		return err
+	}
+	out := filepath.Join(outputDir, arazzoBaseName(path)+".mcp-tools.json")
+	if err := os.WriteFile(out, content, 0o644); err != nil {
+		return fmt.Errorf("failed to write MCP tools: %w", err)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
+	return nil
+}
+
+// writeTextFiles writes one generated file per workflow (Mermaid or
+// Markdown). These formats are theme-agnostic, so --theme / --layout do
+// not apply.
+func writeTextFiles(cmd *cobra.Command, workflows []model.Workflow, outputDir, ext string, generate func(model.Workflow) string) error {
 	if err := os.MkdirAll(outputDir, 0o750); err != nil {
 		return err
 	}
 	for _, wf := range workflows {
-		name, err := wf.FileName(".mmd")
+		name, err := wf.FileName(ext)
 		if err != nil {
 			return err
 		}
 		out := filepath.Join(outputDir, name)
-		if err := os.WriteFile(out, []byte(mermaidgen.Generate(wf)), 0o644); err != nil {
+		if err := os.WriteFile(out, []byte(generate(wf)), 0o644); err != nil {
 			return fmt.Errorf("failed to write workflow %q: %w", wf.WorkflowID, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
@@ -348,10 +405,10 @@ func parseFormat(name string) (string, error) {
 	switch name {
 	case "", formatHTML:
 		return formatHTML, nil
-	case formatMermaid:
-		return formatMermaid, nil
+	case formatMermaid, formatMarkdown, formatMCP:
+		return name, nil
 	default:
-		return "", fmt.Errorf("invalid --format %q: want html or mermaid", name)
+		return "", fmt.Errorf("invalid --format %q: want html, mermaid, markdown or mcp", name)
 	}
 }
 

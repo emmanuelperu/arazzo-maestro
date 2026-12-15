@@ -358,6 +358,7 @@ workflows:
 	body := doc.Workflows[0].Steps[0].RequestBody
 	if body == nil {
 		t.Fatal("RequestBody is nil")
+		return // staticcheck SA5011 does not always see that t.Fatal stops the test
 	}
 	// The entry missing a target is dropped; only the valid one survives.
 	if len(body.Replacements) != 1 {

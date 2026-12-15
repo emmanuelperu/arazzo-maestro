@@ -201,6 +201,9 @@ type Workflow struct {
 	Description    string
 	DependsOn      []string // workflowIds that must complete before this workflow runs
 	Inputs         []InputProperty
+	InputsDeclared bool            // the workflow has an `inputs` key, even when Inputs stays empty
+	InputsRef      string          // raw `$ref` of the inputs schema, not resolved
+	InputsSchema   any             // the `inputs` JSON Schema as authored, decoded to maps, slices and scalars
 	Parameters     []Parameter     // workflow-level defaults, also merged into every step
 	SuccessActions []SuccessAction // workflow-level defaults, also merged into every step
 	FailureActions []FailureAction // workflow-level defaults, also merged into every step
@@ -253,10 +256,9 @@ func (o OutputEntry) RuntimeExpression() (string, bool) {
 }
 
 // Components holds the document's reusable objects (Components Object).
-// Reusable `inputs` schemas are accepted by the schema pass but not
-// modelled: workflow inputs only keep per-property type/default/required
-// (arrays, enums and $ref stay schema-only).
+// Reusable `inputs` schemas are kept as authored, unresolved, in Inputs.
 type Components struct {
+	Inputs         map[string]any
 	Parameters     map[string]Parameter
 	SuccessActions map[string]SuccessAction
 	FailureActions map[string]FailureAction
