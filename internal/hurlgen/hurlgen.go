@@ -435,7 +435,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 			url = tr.baseFor(s) + "/__unresolved__/" + neturl.PathEscape(s.OperationID)
 		}
 	}
-	if qs := escapeOutsideTemplates(tr.querystringValue(s.Parameters), queryLineEscaper.Replace); qs != "" {
+	if qs := escapeOutsideTemplates(tr.querystringValue(s.Parameters), queryLineEscape); qs != "" {
 		sep := "?"
 		if strings.Contains(url, "?") {
 			sep = "&"
@@ -453,7 +453,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 
 	tr.writeHeaders(b, s.Parameters)
 	if ctKnown && !hasHeaderParam(s.Parameters, "content-type") {
-		fmt.Fprintf(b, "Content-Type: %s\n", ct)
+		fmt.Fprintf(b, "Content-Type: %s\n", literalValueEscaper.Replace(ct))
 	}
 	writeRetry(b, s)
 	tr.writeQuery(b, s.Parameters)
@@ -468,7 +468,11 @@ func (tr *translator) writeHeaders(b *strings.Builder, params []model.Parameter)
 		if p.In != "header" {
 			continue
 		}
-		fmt.Fprintf(b, "%s: %s\n", p.Name, valueEscaper.Replace(tr.renderValue(p.Value)))
+		if p.Name == "" {
+			writeEmptyKeyComment(b, "header parameter")
+			continue
+		}
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), valueEscaper.Replace(tr.renderValue(p.Value)))
 	}
 }
 
@@ -478,11 +482,15 @@ func (tr *translator) writeQuery(b *strings.Builder, params []model.Parameter) {
 		if p.In != "query" {
 			continue
 		}
+		if p.Name == "" {
+			writeEmptyKeyComment(b, "query parameter")
+			continue
+		}
 		if first {
 			b.WriteString("[QueryStringParams]\n")
 			first = false
 		}
-		fmt.Fprintf(b, "%s: %s\n", p.Name, valueEscaper.Replace(tr.renderValue(p.Value)))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), valueEscaper.Replace(tr.renderValue(p.Value)))
 	}
 }
 
@@ -492,11 +500,15 @@ func (tr *translator) writeCookies(b *strings.Builder, params []model.Parameter)
 		if p.In != "cookie" {
 			continue
 		}
+		if p.Name == "" {
+			writeEmptyKeyComment(b, "cookie parameter")
+			continue
+		}
 		if first {
 			b.WriteString("[Cookies]\n")
 			first = false
 		}
-		fmt.Fprintf(b, "%s: %s\n", p.Name, valueEscaper.Replace(tr.renderValue(p.Value)))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), valueEscaper.Replace(tr.renderValue(p.Value)))
 	}
 }
 
@@ -556,15 +568,23 @@ func (tr *translator) writeFormParams(b *strings.Builder, form map[string]any) {
 	if payloadHasLiteralBraces(form) {
 		b.WriteString("# warning: literal '{{' in the body is interpreted by Hurl templating at run time\n")
 	}
-	b.WriteString("[FormParams]\n")
+	first := true
 	for _, k := range slices.Sorted(maps.Keys(form)) {
+		if k == "" {
+			writeEmptyKeyComment(b, "form field")
+			continue
+		}
+		if first {
+			b.WriteString("[FormParams]\n")
+			first = false
+		}
 		v, ok := form[k].(string)
 		if ok {
 			v = tr.renderValue(v)
 		} else {
 			v = compactValue(form[k])
 		}
-		fmt.Fprintf(b, "%s: %s\n", k, valueEscaper.Replace(v))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(k), valueEscaper.Replace(v))
 	}
 }
 
@@ -576,15 +596,77 @@ func isFormMediaType(ct string) bool {
 var (
 	// valueEscaper escapes a header, query, cookie or form value: an
 	// unescaped '#' starts a Hurl comment and a backslash an escape.
-	valueEscaper = strings.NewReplacer(`\`, `\\`, "#", `\#`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
-	// queryLineEscaper keeps a raw query string one request-line token
-	// whose '#' is not read as a comment.
-	queryLineEscaper = strings.NewReplacer("#", "%23", " ", "%20")
-	onelineEscaper   = strings.NewReplacer(`\`, `\\`, "`", "\\`", "\n", `\n`, "\r", `\r`, "\t", `\t`)
-	templateRe       = regexp.MustCompile(`\{\{[^{}]*\}\}`)
-	pathParamRe      = regexp.MustCompile(`\{([^{}/]+)\}`)
-	commentBreaks    = strings.NewReplacer("\r\n", "\n# ", "\n", "\n# ", "\r", "\n# ")
+	valueEscaper = strings.NewReplacer(append([]string{`\`, `\\`, "#", `\#`}, controlEscapes()...)...)
+	// literalValueEscaper escapes a value that holds no template, so a
+	// '{{' in it is sent as text rather than rendered.
+	literalValueEscaper = strings.NewReplacer(append([]string{`\`, `\\`, "#", `\#`, "{", `\u{7b}`}, controlEscapes()...)...)
+	onelineEscaper      = strings.NewReplacer(`\`, `\\`, "`", "\\`", "\n", `\n`, "\r", `\r`, "\t", `\t`)
+	// templateRe matches only the variable syntax the translator emits, so
+	// any other brace span (one holding a newline, say) is escaped.
+	templateRe    = regexp.MustCompile(`\{\{[A-Za-z0-9_.-]+\}\}`)
+	pathParamRe   = regexp.MustCompile(`\{([^{}/]+)\}`)
+	commentBreaks = strings.NewReplacer("\r\n", "\n# ", "\n", "\n# ", "\r", "\n# ")
 )
+
+// controlEscapes returns strings.NewReplacer pairs writing every C0 and
+// C1 control character as a Hurl value escape (\n, \r, \t or \u{..}), so
+// no raw control byte reaches the file.
+func controlEscapes() []string {
+	var pairs []string
+	for r := rune(0); r <= 0x9f; r++ {
+		if !unicode.IsControl(r) {
+			continue
+		}
+		esc := map[rune]string{'\n': `\n`, '\r': `\r`, '\t': `\t`}[r]
+		if esc == "" {
+			esc = fmt.Sprintf(`\u{%x}`, r)
+		}
+		pairs = append(pairs, string(r), esc)
+	}
+	return pairs
+}
+
+// queryLineEscape keeps a raw query string one request-line token: a
+// space or control character would end it, a '#' start a comment, a '\'
+// an escape and a '{' a template.
+func queryLineEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune("# \\{}", r) || unicode.IsControl(r) {
+			for _, c := range []byte(string(r)) {
+				fmt.Fprintf(&b, "%%%02X", c)
+			}
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// writeEmptyKeyComment names an entry left out because Hurl has no empty
+// key.
+func writeEmptyKeyComment(b *strings.Builder, what string) {
+	writeComment(b, "not sent: %s with an empty name (Hurl keys cannot be empty)", what)
+}
+
+// hurlKey writes a document name as a Hurl key that Hurl reads back
+// unchanged. Hurl's key grammar takes a small literal alphabet; anything
+// else either fails to parse or carries meaning (':' ends the key, '#'
+// starts a comment, '{{' a template, a newline a new line, a leading '['
+// a section), so it becomes a \u{...} escape (accepted in keys by hurl
+// 8.0.1).
+func hurlKey(name string) string {
+	var b strings.Builder
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("_-.@$]", r), r == '[' && i > 0:
+			b.WriteRune(r)
+		default:
+			fmt.Fprintf(&b, `\u{%x}`, r)
+		}
+	}
+	return b.String()
+}
 
 // comment renders text as Hurl comment lines, so a newline in
 // user-supplied text can never start a request line.
@@ -948,23 +1030,41 @@ func jsonpathAssert(c model.SuccessCriterion) ([]string, bool) {
 	if strings.TrimSpace(c.Context) != "$response.body" || !strings.HasPrefix(query, "$") || strings.Contains(query, "{$") {
 		return nil, false
 	}
+	// %q escapes a non-printable rune Go-style (\x01), which Hurl rejects,
+	// and Hurl renders '{{' in a quoted string as a template.
+	if strings.Contains(query, "{{") || strings.ContainsFunc(query, func(r rune) bool { return !strconv.IsPrint(r) }) {
+		return nil, false
+	}
 	return []string{fmt.Sprintf("jsonpath %q exists", query)}, true
 }
 
 // escapeRegexSlashes escapes the unescaped slashes of a pattern so it
-// fits a Hurl /.../ regex literal.
+// fits a Hurl /.../ regex literal, and writes each control character as
+// the regex escape \x{..}, which matches the same character without
+// breaking the assert line.
 func escapeRegexSlashes(p string) string {
 	var b strings.Builder
-	for i := 0; i < len(p); i++ {
+	escaped := false
+	for _, r := range p {
 		switch {
-		case p[i] == '\\' && i+1 < len(p):
-			b.WriteString(p[i : i+2])
-			i++
-		case p[i] == '/':
+		case unicode.IsControl(r):
+			// An escaped control character is that character literally.
+			fmt.Fprintf(&b, `\x{%x}`, r)
+		case escaped:
+			b.WriteString(`\`)
+			b.WriteRune(r)
+		case r == '\\':
+			escaped = true
+			continue
+		case r == '/':
 			b.WriteString(`\/`)
 		default:
-			b.WriteByte(p[i])
+			b.WriteRune(r)
 		}
+		escaped = false
+	}
+	if escaped {
+		b.WriteString(`\`)
 	}
 	return b.String()
 }
