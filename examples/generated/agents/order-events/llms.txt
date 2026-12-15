@@ -1,0 +1,7 @@
+# Event-driven checkout
+
+> HTTP calls and AsyncAPI messages in one workflow
+
+## Workflows
+
+- [event-driven-checkout](event-driven-checkout.md): Place an order, pay by message, confirm over HTTP

@@ -257,12 +257,12 @@ arazzo-maestro test gen perf <file> [flags]      Generate perf tests (k6)
 view flags:
   -o, --output <dir>          Output directory (default: dist)
       --workflow <id>         Only render this workflow
-      --no-index              Skip generating index.html
+      --no-index              Skip generating index.html (llms.txt for markdown)
       --theme <name>          Theme (default: maestro, or themes.yml's default:)
       --themes <path>         Path to a themes YAML (bypasses ./themes.yml)
       --list-themes           List available themes and exit
       --layout <orientation>  Diagram orientation: portrait (default) or landscape
-      --format <name>         Output format: html (default), mermaid (one .mmd per workflow) or markdown (one .md per workflow)
+      --format <name>         Output format: html (default), mermaid (one .mmd per workflow) or markdown (one .md per workflow, plus llms.txt)
 
 test gen e2e flags:
   -o, --output <dir>          Output directory (default: dist)
@@ -312,7 +312,7 @@ internal/
 ├── theme/         Loads built-in + user themes, validates, audits WCAG contrast
 ├── renderer/      model + theme → standalone HTML (html/template + embedded assets)
 ├── mermaidgen/    model.Workflow → Mermaid flowchart (.mmd) text (no theme, no external library)
-└── mdgen/         model.Workflow + oasresolver → agent-facing Markdown (.md)
+└── mdgen/         model.Workflow + oasresolver → agent-facing Markdown (.md) + llms.txt index
 cmd/arazzo-maestro/   Cobra CLI entry point
 ```
 

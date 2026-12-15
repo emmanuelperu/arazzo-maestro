@@ -1,0 +1,8 @@
+# Shop workflows
+
+> Business workflows orchestrating Shop API operations
+
+## Workflows
+
+- [happy-path-checkout](happy-path-checkout.md): Browse, add to cart and pay successfully
+- [payment-refused-path](payment-refused-path.md): Add to cart then receive a refused card payment

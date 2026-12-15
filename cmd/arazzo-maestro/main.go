@@ -178,7 +178,7 @@ func newViewCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&opts.output, "output", "o", "dist", "Output directory")
 	cmd.Flags().StringVar(&opts.workflowID, "workflow", "", "Only generate this workflow (default: all)")
-	cmd.Flags().BoolVar(&opts.noIndex, "no-index", false, "Skip generating index.html")
+	cmd.Flags().BoolVar(&opts.noIndex, "no-index", false, "Skip generating the index (index.html, or llms.txt with --format markdown)")
 	cmd.Flags().StringVar(&opts.themeName, "theme", "", "Theme name (default: built-in 'maestro', or 'default:' from ./themes.yml)")
 	cmd.Flags().StringVar(&opts.themesFile, "themes", "", "Path to a themes YAML file (bypasses ./themes.yml auto-discovery)")
 	cmd.Flags().BoolVar(&opts.listThemes, "list-themes", false, "List available themes and exit")
@@ -254,17 +254,13 @@ func runView(cmd *cobra.Command, path string, opts *viewOptions) error {
 		return nil
 	}
 
-	if format != formatHTML {
-		warnIgnoredFlags(cmd, format, "theme", "themes", "layout", "no-index")
-	}
 	switch format {
 	case formatMermaid:
+		warnIgnoredFlags(cmd, format, "theme", "themes", "layout", "no-index")
 		return writeTextFiles(cmd, workflows, opts.output, ".mmd", mermaidgen.Generate)
 	case formatMarkdown:
-		sources := viewSources(cmd, doc, filepath.Dir(path))
-		return writeTextFiles(cmd, workflows, opts.output, ".md", func(wf model.Workflow) string {
-			return mdgen.Generate(wf, sources)
-		})
+		warnIgnoredFlags(cmd, format, "theme", "themes", "layout")
+		return writeMarkdown(cmd, doc, workflows, opts, viewSources(cmd, doc, filepath.Dir(path)))
 	}
 	return writeHTML(cmd, doc, workflows, opts, viewSources(cmd, doc, filepath.Dir(path)))
 }
@@ -326,9 +322,30 @@ func warnIgnoredFlags(cmd *cobra.Command, format string, names ...string) {
 	}
 }
 
+// writeMarkdown writes one Markdown file per workflow plus the llms.txt
+// index, which, like index.html, needs the whole document.
+func writeMarkdown(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.Workflow, opts *viewOptions, sources map[string]*oasresolver.Source) error {
+	err := writeTextFiles(cmd, workflows, opts.output, ".md", func(wf model.Workflow) string {
+		return mdgen.Generate(wf, sources)
+	})
+	if err != nil || opts.noIndex || opts.workflowID != "" {
+		return err
+	}
+	index, err := mdgen.GenerateIndex(doc)
+	if err != nil {
+		return fmt.Errorf("failed to write llms.txt: %w", err)
+	}
+	out := filepath.Join(opts.output, "llms.txt")
+	if err := os.WriteFile(out, []byte(index), 0o644); err != nil {
+		return fmt.Errorf("failed to write llms.txt: %w", err)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
+	return nil
+}
+
 // writeTextFiles writes one generated file per workflow (Mermaid or
 // Markdown). These formats are theme-agnostic, so --theme / --layout do
-// not apply, and no index is produced, so --no-index does not either.
+// not apply.
 func writeTextFiles(cmd *cobra.Command, workflows []model.Workflow, outputDir, ext string, generate func(model.Workflow) string) error {
 	if err := os.MkdirAll(outputDir, 0o750); err != nil {
 		return err
