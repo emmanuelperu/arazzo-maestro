@@ -69,3 +69,8 @@ updates:
     commit-message:
       prefix: deps
       include: scope
+    # The builder image follows the `go` directive of go.mod: patch
+    # bumps only, a new Go minor moves go.mod and the image together.
+    ignore:
+      - dependency-name: golang
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
