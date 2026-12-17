@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 
@@ -87,7 +88,7 @@ func scalarToAny(n *yaml.Node) any {
 		}
 		return n.Value
 	case "!!float":
-		if v, err := strconv.ParseFloat(n.Value, 64); err == nil {
+		if v, err := strconv.ParseFloat(n.Value, 64); err == nil && !math.IsInf(v, 0) && !math.IsNaN(v) {
 			return v
 		}
 		return n.Value

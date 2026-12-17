@@ -916,7 +916,11 @@ func writeRetry(b *strings.Builder, s model.Step) {
 		}
 		writeComment(b, "retry approximated: Hurl retries on any failed assert, Arazzo only when %s", strings.Join(conds, " and "))
 	}
-	fmt.Fprintf(b, "[Options]\nretry: %d\nretry-interval: %dms\n", limit, max(0, int(math.Round(a.RetryAfter*1000))))
+	wait := a.RetryAfter
+	if math.IsInf(wait, 0) || math.IsNaN(wait) {
+		wait = 0
+	}
+	fmt.Fprintf(b, "[Options]\nretry: %d\nretry-interval: %dms\n", limit, max(0, int(math.Round(wait*1000))))
 }
 
 // statusEquality reports the code of a criterion that is exactly one
