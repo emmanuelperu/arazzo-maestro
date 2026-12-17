@@ -48,7 +48,7 @@
 
 `arazzo-maestro` is a CLI that turns [Arazzo](https://spec.openapis.org/arazzo/latest.html) workflow specifications into something useful for the rest of your team:
 
-- **`lint`**: validate Arazzo files against the official JSON Schema, internal semantic rules (unique IDs, `$steps` references), and cross-file checks against the referenced OpenAPI contracts.
+- **`lint`**: validate Arazzo files against the official JSON Schema, internal semantic rules (unique IDs, `$steps` references), and cross-file checks against the referenced OpenAPI contracts and local AsyncAPI 3.x documents.
 - **`view`**: generate a standalone HTML page per workflow (or a Mermaid flowchart with `--format mermaid`, agent-facing Markdown with `--format markdown`, or MCP tool definitions with `--format mcp`), no server, no build, no JavaScript framework. Open in any browser, commit to a docs folder, ship to GitHub Pages.
 - **`test`**: generate runnable tests from a workflow. End-to-end with `test gen e2e` (Hurl), or generate and run them against an endpoint with an optional HTML report (`test run e2e`); load/performance with `test gen perf` (k6).
 
@@ -67,7 +67,7 @@ themes.yml (opt.)        ──┘                       └─►  test perf �
 | Share workflows with non-devs | ✅ Standalone HTML, no IDE, no auth | A live editor |
 | Cross-file integrity (operationId exists?) | ✅ Reads `sourceDescriptions.url`, indexes operations, validates references | A full OpenAPI validator |
 | Turn a workflow into runnable tests | ✅ `test gen/run e2e` emits Hurl files (`{{baseUrl}}`, captures, asserts), runs them, writes an HTML report; `test gen perf` emits k6 scripts | A workflow runtime/orchestrator |
-| Eco-designed output | ✅ 0 network requests, system fonts, ~34 kB HTML | A pixel-perfect design system |
+| Eco-designed output | ✅ 0 network requests, system fonts, ~36 kB HTML | A pixel-perfect design system |
 | Accessibility-first | ✅ WCAG 2.2 AA contrasts, semantic HTML, `aria-hidden` on decoratives | An a11y testing tool |
 
 See ["What makes us different"](#what-makes-us-different) below for the longer take.
@@ -143,7 +143,7 @@ The Makefile iterates over `examples/*.arazzo.yaml`: adding a new file requires 
 
 1. **JSON Schema**: embedded official OAI Arazzo schemas (1.0 and 1.1, picked by the document's `arazzo` version). Catches types, required fields, enums, formats, regex.
 2. **Semantic rules**: uniqueness of `workflowId` / `stepId` (a control character in one is rejected, an id outside the recommended `[A-Za-z0-9_-]+` warned), resolution of `$steps.X.outputs.Y` references, no forward references between steps.
-3. **Cross-file**: loads each `sourceDescriptions[].url` from local disk (or over HTTPS with the opt-in `--allow-remote`), indexes operations, validates that every step reference (`operationId`, short form or qualified `$sourceDescriptions.<name>.<op>`, and `operationPath` JSON pointers) points at an operation that exists in an `openapi`-typed source. Offline by default; plain HTTP is always refused.
+3. **Cross-file**: loads each `sourceDescriptions[].url` from local disk (or over HTTPS with the opt-in `--allow-remote`), indexes operations, validates that every step reference (`operationId`, short form or qualified `$sourceDescriptions.<name>.<op>`, and `operationPath` JSON pointers) points at an operation that exists in an `openapi`-typed source; references into a local AsyncAPI 3.x source (`operationId`, `operationPath`, `channelPath`) are checked against its root `operations` and `channels`, with a warning when the step `action` differs from the operation's. Offline by default; plain HTTP is always refused.
 
 ```text
 $ arazzo-maestro lint examples/shop.arazzo.yaml
@@ -188,8 +188,7 @@ Custom themes that drop below WCAG AA contrast emit warnings at load time. See [
 
 What works, what degrades, and what is missing, audited field by field
 against the official Arazzo 1.1.0 spec: the full, honest matrix lives
-in [`docs/SPEC_COMPLIANCE.md`](./docs/SPEC_COMPLIANCE.md) (tracking
-issue [#58](https://github.com/emmanuelperu/arazzo-maestro/issues/58)).
+in [`docs/SPEC_COMPLIANCE.md`](./docs/SPEC_COMPLIANCE.md).
 The short version:
 
 - **Solid**: the core path: `info`/`sourceDescriptions`/`workflows`,
@@ -197,7 +196,8 @@ The short version:
   parameters (path/query/header/cookie/querystring), request bodies with whole-string and
   embedded `{$expr}` substitution and payload replacements, success
   criteria conditions, outputs and capture chaining,
-  `onSuccess`/`onFailure` incl. self-retry rendering. Nested
+  `onSuccess`/`onFailure` rendered, followed by the generators on the
+  success path (`goto`/`end`), self-retries turned into polling. Nested
   `step.workflowId` steps render with a workflow tag and link; the
   generators skip them with an explicit not-supported comment.
 - **Validated but dropped downstream**: reusable `components.inputs`
@@ -233,7 +233,7 @@ arazzo-maestro test gen perf <file> [flags]      Load / performance tests (k6)
 - **`e2e --format=hurl`** (default): one `.hurl` per workflow, every request prefixed with the `{{baseUrl}}` variable (one per OpenAPI source when a workflow calls several APIs) so the same file runs against staging, pre-prod or a local mock. `test run e2e` generates and executes them with [Hurl](https://hurl.dev), with an optional HTML report.
 - **`perf --format=k6`**: one k6 script per workflow; load profile and thresholds from `--vus` / `--duration` / `--threshold`, target from the `BASE_URL` env var (`BASE_URL_<source>` when a workflow calls several OpenAPI sources).
 
-Parameters, outputs, success criteria and runtime expressions (including the embedded `{$expr}` form) are translated per format; unresolvable parts degrade to comments rather than guesses, and secrets stay out of the YAML (run-time inputs, captured outputs, self-provisioned data).
+Both commands lint the document first and refuse one with errors. Parameters, outputs (response headers included), success criteria (`&&`, `regex` and `jsonpath` conditions become Hurl asserts and k6 checks, and a failed check fails the k6 run) and runtime expressions (including the embedded `{$expr}` form) are translated per format; a step that retries itself polls, a branching workflow follows its success path, and credentials declared by OpenAPI `securitySchemes` are sent from run-time variables. Unresolvable parts degrade to comments rather than guesses, and secrets stay out of the YAML (run-time inputs, captured outputs, self-provisioned data).
 
 📖 Full guide, the Arazzo→Hurl translation table and the test-data model: [`TEST_GENERATION`](./docs/TEST_GENERATION.md).
 
@@ -241,7 +241,7 @@ Parameters, outputs, success criteria and runtime expressions (including the emb
 
 These are **engineering constraints**, not afterthoughts. The rules are formalised in [`.agents/rules/`](./.agents/rules/) and enforced by reviews and tests:
 
-- **Eco-design**: 0 network requests at page load and no JavaScript (the Tailwind CSS the page uses is embedded), ~34 kB HTML, ~6 kB gzipped, no fonts loaded from third parties, single Go binary (~20 MB) packaged in a `FROM scratch` Docker image.
+- **Eco-design**: 0 network requests at page load and no JavaScript (the Tailwind CSS the page uses is embedded), ~36 kB HTML, ~6 kB gzipped, no fonts loaded from third parties, single Go binary (~20 MB) packaged in a `FROM scratch` Docker image.
 - **Accessibility**: WCAG 2.2 AA contrasts (4.5:1 on body text), semantic HTML (`<main>`, `<section>`, `<h1>`→`<h2>`→`<h3>`), `aria-hidden` on decorative icons, visible focus, `prefers-reduced-motion` honoured, no info conveyed by colour alone, fluid `rem` sizing.
 
 ### 🧰 Built-in CLI
@@ -306,6 +306,7 @@ internal/
 │                  schema.go (official JSON Schema, via santhosh-tekuri/jsonschema)
 │                  linter.go (uniqueness, $steps.X.outputs.Y references)
 │                  crossfile.go (sourceDescriptions[].url → oasresolver, opId checks)
+│                  asyncapi.go (local AsyncAPI 3.x operations and channels)
 ├── payload/       Applies requestBody replacements (RFC 6901 targets)
 ├── hurlgen/       model.Workflow + oasresolver → Hurl (.hurl) e2e test text
 ├── k6gen/         model.Workflow + oasresolver → k6 (.k6.js) perf test script
@@ -358,20 +359,20 @@ Published at [arazzo-maestro.dev/docs](https://arazzo-maestro.dev/docs/).
 - [`.agents/rules/`](./.agents/rules/), eco-design, accessibility, code-style, testing, generated-code and spec-fidelity rules
 - [`themes.yml.example`](./themes.yml.example), annotated theme template
 - [`examples/`](./examples/), `*.arazzo.yaml` (Arazzo files, picked up by `make dist` / `make lint`) + their referenced OpenAPI contracts
-- [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|css|site|landing-sync|landing-check|clean` targets
+- [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|agents|css|site|landing-sync|landing-check|clean` targets
 - [`Dockerfile`](./Dockerfile), multi-stage `FROM scratch` build, accepts `--build-arg VERSION=…`
 
 ## Metrics
 
 | Metric | Value |
 |---|---|
-| Generated HTML (`happy-path-checkout.html`) | ~34 kB raw, ~6 kB gzipped, CSS included |
+| Generated HTML (`happy-path-checkout.html`) | ~36 kB raw, ~6 kB gzipped, CSS included |
 | Network requests at page load | 0 |
 | Binary size (`-s -w -trimpath`) | ~20 MB |
 | Docker image (`FROM scratch`) | ~20 MB |
 | Direct dependencies | 4 (`cobra`, `yaml.v3`, `jsonschema`, `libopenapi`) |
-| Lines of Go (excl. tests) | ~7,800 |
-| Test coverage | parser 86 %, linter 88 %, oasresolver 88 %, hurlgen 97 %, k6gen 98 %, expr 90 %, payload 86 %, mermaidgen 92 %, theme 86 %, renderer 82 %, cmd 83 % |
+| Lines of Go (excl. tests) | ~10,200 |
+| Test coverage | parser 91 %, linter 92 %, oasresolver 93 %, hurlgen 97 %, k6gen 98 %, expr 99 %, payload 92 %, mermaidgen 96 %, mdgen 84 %, mcpgen 93 %, theme 87 %, renderer 84 %, model 90 %, cmd 88 % |
 | Built-in themes WCAG AA conformance | 100 % of the pairs `theme.Audit()` checks (text 4.5:1, borders 3:1) |
 
 ## Feedback
