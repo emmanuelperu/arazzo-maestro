@@ -108,7 +108,7 @@ arazzo-maestro test run e2e examples/shop.arazzo.yaml \
   --report-html dist/hurl-report
 ```
 
-When the OpenAPI contract declares `securitySchemes`, the credential is one more input named after the scheme (for example `--variable bearerAuth=<token>`); see [Test generation](TEST_GENERATION.md).
+When the OpenAPI contract declares `securitySchemes`, the credential is one more input named after the scheme (for example `--variable bearerAuth=<token>`, prefixed with the source name when two sources share a scheme name); see [Test generation](TEST_GENERATION.md).
 
 ## Next steps
 

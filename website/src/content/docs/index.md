@@ -8,5 +8,5 @@ description: Guides for arazzo-maestro, the Arazzo workflow linter, viewer and t
 - [Getting started](getting-started/): why use it, install, a first tour of `lint`, `view` and `test`.
 - [CLI reference](cli/): every command and flag.
 - [Test generation](test-generation/): end-to-end and performance tests from a workflow.
-- [Recipes](recipes/): ready-to-copy CI and Docker integrations.
+- [Recipes](recipes/): ready-to-copy CI, pre-commit and Docker integrations.
 - [Spec compliance](spec-compliance/): field-by-field status against the Arazzo specification.
