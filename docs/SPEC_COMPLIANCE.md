@@ -12,7 +12,7 @@ the test generators consume; **Lint** distinguishes the embedded
 official JSON Schema pass (1.0 or 1.1, picked by the `arazzo` version) from the hand-rolled
 semantic passes; **Render** is the `view` output, primarily the HTML
 pages (the `--format mermaid` flowchart and the `--format markdown`
-description are theme-agnostic secondary targets); **TestGen** covers both the Hurl and k6 generators. Verdicts:
+description, its `llms.txt` index and the `--format mcp` tool definitions are theme-agnostic secondary targets); **TestGen** covers both the Hurl and k6 generators. Verdicts:
 
 - ✅ full: behaves as the spec requires
 - 🟡 partial: the common cases work, documented limits remain

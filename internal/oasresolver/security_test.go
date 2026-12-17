@@ -1,7 +1,11 @@
 package oasresolver
 
 import (
+	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
@@ -190,5 +194,197 @@ components:
 	}
 	if len(got.Inputs) != 2 || got.Inputs[1].Name != "other_api_bearerAuth" {
 		t.Errorf("inputs = %+v", got.Inputs)
+	}
+}
+
+type sourceScheme struct{ source, scheme string }
+
+// bearerSpec is an OpenAPI document whose only operation, ping, requires
+// the given http bearer scheme.
+func bearerSpec(scheme string) string {
+	return fmt.Sprintf(`
+openapi: "3.1.0"
+info: { title: Secured, version: "1.0.0" }
+security: [ { %[1]s: [] } ]
+paths:
+  /ping:
+    get: { operationId: ping, responses: { "200": { description: ok } } }
+components:
+  securitySchemes:
+    %[1]s: { type: http, scheme: bearer }
+`, scheme)
+}
+
+// credentialWorkflow builds one step per (source, scheme) pair, in order,
+// each calling the ping operation of its own source.
+func credentialWorkflow(t *testing.T, pairs []sourceScheme) (model.Workflow, map[string]*Source) {
+	t.Helper()
+	sources := map[string]*Source{}
+	wf := model.Workflow{WorkflowID: "wf"}
+	for i, p := range pairs {
+		src, err := Load(writeSpec(t, bearerSpec(p.scheme)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources[p.source] = src
+		wf.Steps = append(wf.Steps, model.Step{StepID: fmt.Sprintf("step%d", i), OperationID: "$sourceDescriptions." + p.source + ".ping"})
+	}
+	return wf, sources
+}
+
+var bearerInputRe = regexp.MustCompile(`^Bearer \{\$inputs\.([A-Za-z_][A-Za-z0-9_]*)\}$`)
+
+// sentCredentialInput returns the input the step's Authorization header
+// reads, failing the test when the credential is not sent from a valid
+// input name.
+func sentCredentialInput(t *testing.T, s model.Step) string {
+	t.Helper()
+	for _, n := range s.Notes {
+		if strings.HasPrefix(n, "credential not sent:") {
+			t.Errorf("step %s: %q", s.StepID, n)
+		}
+	}
+	if len(s.Parameters) != 1 || s.Parameters[0].Name != "Authorization" || s.Parameters[0].In != "header" {
+		t.Errorf("step %s parameters = %+v; want one Authorization header", s.StepID, s.Parameters)
+		return ""
+	}
+	v, _ := s.Parameters[0].Value.(string)
+	m := bearerInputRe.FindStringSubmatch(v)
+	if m == nil {
+		t.Errorf("step %s Authorization = %q; want Bearer {$inputs.<valid variable name>}", s.StepID, v)
+		return ""
+	}
+	return m[1]
+}
+
+func TestWithCredentialsGivesEachSourceSchemeItsOwnValidInput(t *testing.T) {
+	tests := []struct {
+		name  string
+		pairs []sourceScheme
+		plain map[int]string // step index -> input expected to keep the plain scheme name
+	}{
+		{
+			name:  "source names starting with a digit",
+			pairs: []sourceScheme{{"1api", "bearerAuth"}, {"2api", "bearerAuth"}},
+			plain: map[int]string{0: "bearerAuth"},
+		},
+		{
+			name: "prefixed name already owned by another source",
+			pairs: []sourceScheme{
+				{"s0", "bearerAuth"}, {"a_b", "bearerAuth"}, {"s1", "b_bearerAuth"}, {"a", "b_bearerAuth"},
+			},
+			plain: map[int]string{0: "bearerAuth", 2: "b_bearerAuth"},
+		},
+		{
+			name:  "source names that sanitise alike",
+			pairs: []sourceScheme{{"api", "bearerAuth"}, {"1-api", "bearerAuth"}, {"1_api", "bearerAuth"}},
+			plain: map[int]string{0: "bearerAuth"},
+		},
+		{
+			name:  "digit prefix meeting an underscore source",
+			pairs: []sourceScheme{{"api", "bearerAuth"}, {"1api", "bearerAuth"}, {"_1api", "bearerAuth"}, {"x_1api", "bearerAuth"}},
+			plain: map[int]string{0: "bearerAuth"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf, sources := credentialWorkflow(t, tt.pairs)
+			got := WithCredentials(wf, sources)
+
+			owner := map[string]string{}
+			for i, s := range got.Steps {
+				input := sentCredentialInput(t, s)
+				if input == "" {
+					continue
+				}
+				if want, ok := tt.plain[i]; ok && input != want {
+					t.Errorf("step %s (source %s) input = %s; want the plain scheme name %s", s.StepID, tt.pairs[i].source, input, want)
+				}
+				if o, taken := owner[input]; taken {
+					t.Errorf("sources %s and %s share the credential input %s", o, tt.pairs[i].source, input)
+				}
+				owner[input] = tt.pairs[i].source
+			}
+			if len(owner) != len(tt.pairs) {
+				t.Errorf("got %d distinct credential inputs; want %d", len(owner), len(tt.pairs))
+			}
+		})
+	}
+}
+
+func TestWithCredentialsDeclaresRenamedInputsAsRequired(t *testing.T) {
+	pairs := []sourceScheme{{"s0", "bearerAuth"}, {"a_b", "bearerAuth"}, {"s1", "b_bearerAuth"}, {"a", "b_bearerAuth"}, {"2api", "bearerAuth"}}
+	wf, sources := credentialWorkflow(t, pairs)
+	got := WithCredentials(wf, sources)
+
+	declared := map[string]model.InputProperty{}
+	for _, in := range got.Inputs {
+		if _, dup := declared[in.Name]; dup {
+			t.Errorf("input %s declared twice", in.Name)
+		}
+		declared[in.Name] = in
+	}
+	if len(got.Inputs) != len(pairs) {
+		t.Errorf("inputs = %+v; want one per (source, scheme) pair", got.Inputs)
+	}
+	for _, s := range got.Steps {
+		input := sentCredentialInput(t, s)
+		if input == "" {
+			continue
+		}
+		want := model.InputProperty{Name: input, Type: "string", Required: true}
+		if in := declared[input]; !reflect.DeepEqual(in, want) {
+			t.Errorf("step %s reads input %s, declared as %+v; want %+v", s.StepID, input, in, want)
+		}
+	}
+}
+
+func TestWithCredentialsReusesDeclaredSchemeInputAcrossSources(t *testing.T) {
+	wf, sources := credentialWorkflow(t, []sourceScheme{{"s0", "bearerAuth"}, {"1api", "bearerAuth"}})
+	wf.Inputs = []model.InputProperty{{Name: "bearerAuth", Type: "string"}}
+	got := WithCredentials(wf, sources)
+
+	first := sentCredentialInput(t, got.Steps[0])
+	if first != "bearerAuth" {
+		t.Errorf("first source input = %s; want the declared bearerAuth", first)
+	}
+	reuse := "credential: input bearerAuth is declared by the workflow and reused for security scheme bearerAuth"
+	if !slices.Contains(got.Steps[0].Notes, reuse) {
+		t.Errorf("first step notes = %#v; want %q", got.Steps[0].Notes, reuse)
+	}
+	second := sentCredentialInput(t, got.Steps[1])
+	if second == "" || second == "bearerAuth" {
+		t.Fatalf("second source input = %q; want its own input", second)
+	}
+	want := []model.InputProperty{
+		{Name: "bearerAuth", Type: "string"},
+		{Name: second, Type: "string", Required: true},
+	}
+	if !reflect.DeepEqual(got.Inputs, want) {
+		t.Errorf("inputs = %+v; want %+v", got.Inputs, want)
+	}
+}
+
+func TestWithCredentialsReusesDeclaredInputNamedLikeTheDerivedName(t *testing.T) {
+	wf, sources := credentialWorkflow(t, []sourceScheme{{"api", "bearerAuth"}, {"other_api", "bearerAuth"}})
+	wf.Inputs = []model.InputProperty{{Name: "other_api_bearerAuth", Type: "string"}}
+	got := WithCredentials(wf, sources)
+
+	if first := sentCredentialInput(t, got.Steps[0]); first != "bearerAuth" {
+		t.Errorf("first source input = %s; want bearerAuth", first)
+	}
+	if second := sentCredentialInput(t, got.Steps[1]); second != "other_api_bearerAuth" {
+		t.Errorf("second source input = %s; want the declared other_api_bearerAuth", second)
+	}
+	reuse := "credential: input other_api_bearerAuth is declared by the workflow and reused for security scheme bearerAuth"
+	if !slices.Contains(got.Steps[1].Notes, reuse) {
+		t.Errorf("second step notes = %#v; want %q", got.Steps[1].Notes, reuse)
+	}
+	want := []model.InputProperty{
+		{Name: "other_api_bearerAuth", Type: "string"},
+		{Name: "bearerAuth", Type: "string", Required: true},
+	}
+	if !reflect.DeepEqual(got.Inputs, want) {
+		t.Errorf("inputs = %+v; want %+v", got.Inputs, want)
 	}
 }

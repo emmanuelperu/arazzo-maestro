@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -131,6 +132,7 @@ func lintSchema(raw []byte) []Issue {
 			Message:  fmt.Sprintf("invalid YAML: %s", err),
 		}}
 	}
+	issues := replaceNonFinite(instance, "")
 	schema, err := schemaFor(instance)
 	if err != nil {
 		return []Issue{{
@@ -140,9 +142,47 @@ func lintSchema(raw []byte) []Issue {
 		}}
 	}
 	if err := schema.Validate(instance); err != nil {
-		return collectSchemaIssues(err)
+		issues = append(issues, collectSchemaIssues(err)...)
 	}
-	return nil
+	return issues
+}
+
+// replaceNonFinite reports every YAML .inf or .nan and sets it to 0 in
+// place: JSON has no such number and the validator panics on one.
+func replaceNonFinite(v any, path string) []Issue {
+	var issues []Issue
+	check := func(val any, at string, set func(any)) {
+		if f, ok := val.(float64); ok && (math.IsInf(f, 0) || math.IsNaN(f)) {
+			issues = append(issues, Issue{
+				Severity: SeverityError,
+				Path:     at,
+				Message:  fmt.Sprintf("non-finite number %v: JSON and the Arazzo schema only allow finite numbers", f),
+			})
+			set(0.0)
+			return
+		}
+		issues = append(issues, replaceNonFinite(val, at)...)
+	}
+	switch t := v.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			at := k
+			if path != "" {
+				at = path + "." + k
+			}
+			check(t[k], at, func(z any) { t[k] = z })
+		}
+	case []any:
+		for i := range t {
+			check(t[i], fmt.Sprintf("%s[%d]", path, i), func(z any) { t[i] = z })
+		}
+	}
+	return issues
 }
 
 // yamlToJSONValue decodes a YAML document into a JSON-compatible
