@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -642,13 +643,14 @@ func parseFailureAction(item *yaml.Node) model.FailureAction {
 }
 
 // scalarFloat and scalarInt decode through yaml.v3 so YAML number forms
-// (0x10, 0o17, 1_000) read as numbers; anything else reads as 0.
+// (0x10, 0o17, 1_000) read as numbers; anything else, .inf and .nan
+// included, reads as 0.
 func scalarFloat(n *yaml.Node) float64 {
 	if v, ok := leadingZeroDecimal(scalarString(n)); ok {
 		return float64(v)
 	}
 	var v float64
-	if scalarString(n) == "" || n.Decode(&v) != nil {
+	if scalarString(n) == "" || n.Decode(&v) != nil || math.IsInf(v, 0) || math.IsNaN(v) {
 		return 0
 	}
 	return v

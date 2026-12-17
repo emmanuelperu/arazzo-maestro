@@ -61,6 +61,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"mime"
 	neturl "net/url"
 	"regexp"
@@ -522,7 +523,11 @@ func writeRetryLoop(b *strings.Builder, resVar, checksVar, request string, a mod
 	fmt.Fprintf(b, "  for (let attempt = 0; ; attempt++) {\n")
 	fmt.Fprintf(b, "    %s = %s;\n", resVar, request)
 	fmt.Fprintf(b, "    if (attempt === %d || %s) break;\n", limit, stop)
-	fmt.Fprintf(b, "    sleep(%s);\n", strconv.FormatFloat(a.RetryAfter, 'f', -1, 64))
+	wait := a.RetryAfter
+	if math.IsInf(wait, 0) || math.IsNaN(wait) {
+		wait = 0
+	}
+	fmt.Fprintf(b, "    sleep(%s);\n", strconv.FormatFloat(wait, 'f', -1, 64))
 	b.WriteString("  }\n")
 	writeUnchecked(b, unchecked)
 	fmt.Fprintf(b, "  if (!check(%s, %s)) return;\n", resVar, checksVar)

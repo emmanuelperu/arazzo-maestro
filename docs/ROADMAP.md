@@ -39,6 +39,7 @@
 - [x] Test generation lints the document first: findings on stderr, warnings do not block, any lint error refuses to generate (and to run) with exit 1 ([#176](https://github.com/emmanuelperu/arazzo-maestro/issues/176))
 - [x] No more false greens in generated tests: k6 runs fail on a failed check (default `checks: ["rate==1"]` threshold, the iteration stops at the first failed step or missing output), and `$response.header.<name>` outputs are captured and chained into later steps (Hurl `header`, case-insensitive read in k6) ([#170](https://github.com/emmanuelperu/arazzo-maestro/issues/170))
 - [x] Hostile ids: Hurl comment lines escape every document value, and the linter rejects control characters in `stepId` / `workflowId` (error) and warns on ids outside the spec's recommended pattern; lint output escapes control characters from document values, so no finding line can be forged ([#175](https://github.com/emmanuelperu/arazzo-maestro/issues/175))
+- [x] Hurl generation: key names, `Content-Type` and querystring values are escaped, empty keys are left out with a comment, and a jsonpath criterion holding `{{` or a non-printable character stays a `not checked:` comment, so no document value can add a line, section or request ([#197](https://github.com/emmanuelperu/arazzo-maestro/issues/197))
 - [x] AsyncAPI: `lint` resolves local AsyncAPI 3.x documents (root operations and channels, `action` matching) ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)); 2.x documents and HTTPS AsyncAPI sources keep a "not checked" warning
 
 ## Planned
