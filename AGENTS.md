@@ -120,6 +120,8 @@ internal/
 │   ├── linter.go            Semantic rules (uniqueness, $steps refs)
 │   ├── crossfile.go         sourceDescriptions checks (operationId
 │   │                        exists?), built on internal/oasresolver
+│   ├── asyncapi.go          Local AsyncAPI 3.x sources: operations,
+│   │                        channels, action match
 │   └── schemas/arazzo-1.{0,1}.json  Official schemas, picked by version
 ├── oasresolver/             OpenAPI source loader (pb33f/libopenapi):
 │                            operationId → method/path/server/params,
@@ -211,7 +213,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | Official Arazzo 1.1 schema for 1.1 documents | ✅ done (#150) | `internal/linter/schema.go` |
 | Credentials from OpenAPI `securitySchemes` in generated tests | ✅ done (#152) | `internal/oasresolver/security.go` |
 | AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); lint resolves local AsyncAPI 3.x documents (#75); message tests not yet | `internal/linter/`, `internal/renderer/` |
-| Test coverage | 🟡 ≥80 % on every package except `model` (~61 %, plain data types) | `*_test.go` |
+| Test coverage | ✅ ≥80 % on every package | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
 | CI (GitHub Actions) | ✅ done | `.github/workflows/ci.yml` |
 | Releases (goreleaser, cosign-signed, SBOM) | ✅ shipped (latest v0.8.0) | `.github/workflows/release.yml` |
