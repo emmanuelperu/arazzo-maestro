@@ -42,7 +42,7 @@ Arazzo step features translated:
 | Arazzo                     | Hurl                                          |
 |----------------------------|-----------------------------------------------|
 | request host               | `{{baseUrl}}` variable (set per environment)  |
-| `parameters` in=header     | header lines on the request                   |
+| `parameters` in=header     | header lines on the request; an entry with an empty name (header, query, cookie or form field) is left out with a `not sent:` comment, Hurl keys cannot be empty |
 | `parameters` in=query      | `[QueryStringParams]` block                   |
 | `parameters` in=path       | substituted into the URL template             |
 | `parameters` in=cookie     | `[Cookies]` block                             |
@@ -75,7 +75,7 @@ Simple conditions comparing the response with a literal become real checks, in H
 | `type: regex`, `context: $response.header.X-Id`, `^a\d+$` | `header "X-Id" matches /^a\d+$/` | `matchesRe(headerOf(r, "X-Id"), "^a\\d+$")` |
 | `type: jsonpath`, `context: $response.body`, `$.items[?@.price > 0]` | `jsonpath "$.items[?@.price > 0]" exists` | not checked (k6 has no JSONPath evaluator) |
 
-String comparisons are case-insensitive and numeric strings (header values included) are coerced for numeric comparisons, as the Arazzo spec requires. A `!=` check fails when the value is missing, and a whole `$response.body` compared to a string reads the raw body, so plain-text responses work. String literals use single quotes (`'OK'`, `''` escapes a quote); double quotes are tolerated. A regex applies unanchored to its context (`$statusCode`, `$response.body[#/ptr]` or `$response.header.<name>`) and fails on a null or missing value; a pattern the target engine would read differently (lookaround in Hurl, inline flags, named groups, `\p` or POSIX classes such as `[:digit:]` in k6) is left alone. A jsonpath criterion passes when its RFC 9535 query on the response body returns at least one node. Anything else (`||`, `!`, grouping, an expression on the right-hand side, embedded `{$...}` in a typed condition, `xpath`, an exponent literal in Hurl) stays a `not checked:` comment, and a criterion is translated whole or not at all. Each generated file's header says how many criteria are checked, so a partial translation is visible.
+String comparisons are case-insensitive and numeric strings (header values included) are coerced for numeric comparisons, as the Arazzo spec requires. A `!=` check fails when the value is missing, and a whole `$response.body` compared to a string reads the raw body, so plain-text responses work. String literals use single quotes (`'OK'`, `''` escapes a quote); double quotes are tolerated. A regex applies unanchored to its context (`$statusCode`, `$response.body[#/ptr]` or `$response.header.<name>`) and fails on a null or missing value; a pattern the target engine would read differently (lookaround in Hurl, inline flags, named groups, `\p` or POSIX classes such as `[:digit:]` in k6) is left alone. A jsonpath criterion passes when its RFC 9535 query on the response body returns at least one node. Anything else (`||`, `!`, grouping, an expression on the right-hand side, embedded `{$...}` in a typed condition, a Hurl jsonpath query holding `{{` or a non-printable character, `xpath`, an exponent literal in Hurl) stays a `not checked:` comment, and a criterion is translated whole or not at all. Each generated file's header says how many criteria are checked, so a partial translation is visible.
 
 ### Retry: polling a step
 
