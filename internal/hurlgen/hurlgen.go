@@ -57,6 +57,7 @@
 package hurlgen
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -739,25 +740,26 @@ func payloadHasLiteralBraces(v any) bool {
 }
 
 // serialiseBody turns the requestBody payload into the text of the Hurl
-// body block, with runtime expressions translated to Hurl templates.
-// bracesEscaped reports whether literal '{{' were escaped, which only a
-// structured JSON body allows.
+// body block, with runtime expressions translated to Hurl templates. A
+// structured payload is written as JSON whatever the content type, as
+// k6gen does. bracesEscaped reports whether literal '{{' were escaped,
+// which only a JSON content type allows: the server decodes \u007b.
 func (tr *translator) serialiseBody(payload any, ct string) (text string, bracesEscaped bool) {
 	if s, ok := payload.(string); ok {
 		return tr.renderValue(s), false
 	}
-	if strings.Contains(strings.ToLower(ct), "json") {
-		if out, err := tr.jsonBodyWithTemplates(payload); err == nil {
-			return out, true
-		}
+	jsonType := strings.Contains(strings.ToLower(ct), "json")
+	if out, err := tr.jsonBodyWithTemplates(payload, jsonType); err == nil {
+		return out, jsonType
 	}
 	return fmt.Sprintf("%v", tr.translateBodyExprs(payload)), false
 }
 
 // jsonBodyWithTemplates marshals the payload with expressions swapped
 // for sentinels absent from the payload itself, so a literal string can
-// never be mistaken for a template.
-func (tr *translator) jsonBodyWithTemplates(payload any) (string, error) {
+// never be mistaken for a template. jsonEscapes enables the \u escapes
+// that only a JSON-decoding server reads back as the original text.
+func (tr *translator) jsonBodyWithTemplates(payload any, jsonEscapes bool) (string, error) {
 	probe, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
@@ -768,11 +770,16 @@ func (tr *translator) jsonBodyWithTemplates(payload any) (string, error) {
 	}
 	var repls []string
 	swapped := tr.swapBodyExprs(payload, base, &repls)
-	raw, err := json.MarshalIndent(swapped, "", "  ")
-	if err != nil {
+	// No HTML escaping: \u003c is only undone by a JSON decoder, and
+	// k6gen sends the same characters as is.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(swapped); err != nil {
 		return "", err
 	}
-	out := string(raw)
+	out := strings.TrimSuffix(buf.String(), "\n")
 	for i, repl := range repls {
 		out = strings.Replace(out, fmt.Sprintf("%q", fmt.Sprintf("%s%d__", base, i)), repl, 1)
 	}
@@ -780,6 +787,9 @@ func (tr *translator) jsonBodyWithTemplates(payload any) (string, error) {
 	// sends the text as is, so it no longer reads as a template, and the
 	// server decodes the same string. A backtick becomes \u0060 for the
 	// same reason: a literal ``` would close the Hurl body fence.
+	if !jsonEscapes {
+		return strings.ReplaceAll(out, base+"lbrace__", "{"), nil
+	}
 	out = strings.ReplaceAll(out, base+"lbrace__", `\u007b`)
 	return strings.ReplaceAll(out, "`", `\u0060`), nil
 }

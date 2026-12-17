@@ -1094,3 +1094,19 @@ func TestGenerateOmitsFormSectionWithOnlyEmptyKeys(t *testing.T) {
 	}})
 	assertNotContains(t, out, "[FormParams]")
 }
+
+// A structured payload under a non-JSON or unknown content type is sent
+// as JSON, as k6gen does with JSON.stringify, never as Go's map syntax.
+// Literal '{{' stay as is (a { escape would change non-JSON data)
+// and keep the templating warning.
+func TestGenerateStructuredBodyUnderNonJSONContentTypeIsJSON(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "xml", OperationID: "getItem", RequestBody: &model.RequestBody{ContentType: "application/x-unknown", Payload: map[string]any{"k": "v", "n": []any{1, "$inputs.name"}}}},
+		{StepID: "braces", OperationID: "getItem", RequestBody: &model.RequestBody{ContentType: "text/plain", Payload: map[string]any{"t": "{{x}}"}}},
+		{StepID: "html", OperationID: "getItem", RequestBody: &model.RequestBody{ContentType: "text/plain", Payload: map[string]any{"h": "<b>&"}}},
+	}})
+	assertContains(t, out, `"h": "<b>&"`)
+	assertNotContains(t, out, "map[")
+	assertContains(t, out, "```\n{\n  \"k\": \"v\",\n  \"n\": [\n    1,\n    \"{{name}}\"\n  ]\n}\n```\n")
+	assertContains(t, out, "# warning: literal '{{' in the body is interpreted by Hurl templating at run time\n```\n{\n  \"t\": \"{{x}}\"\n}\n```\n")
+}

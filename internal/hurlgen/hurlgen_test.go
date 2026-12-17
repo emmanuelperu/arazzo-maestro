@@ -644,10 +644,11 @@ func TestGenerateTranslatesExprsInNonJSONBodyDump(t *testing.T) {
 	out := mustGenerate(t, wf, map[string]*oasresolver.Source{"shop": loadSource(t, shopSpec)})
 	assertContains(t, out, "{{productId}}")
 	assertContains(t, out, "{{s_o}}")
-	assertContains(t, out, "map[")
+	assertContains(t, out, `"id": "{{productId}}"`)
+	assertNotContains(t, out, "map[")
 }
 
-func TestGenerateFallsBackToGoFormattingForUnknownContentType(t *testing.T) {
+func TestGenerateWritesJSONForUnknownContentType(t *testing.T) {
 	wf := model.Workflow{
 		WorkflowID: "wf",
 		Steps: []model.Step{
@@ -665,7 +666,7 @@ func TestGenerateFallsBackToGoFormattingForUnknownContentType(t *testing.T) {
 		"shop": loadSource(t, shopSpec),
 	})
 	assertContains(t, out, "# requestBody content-type: application/x-mystery")
-	assertContains(t, out, "map[k:v]")
+	assertContains(t, out, "```\n{\n  \"k\": \"v\"\n}\n```\n")
 }
 
 func TestGenerateEmitsOutputsAsCaptures(t *testing.T) {
