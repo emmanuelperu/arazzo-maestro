@@ -499,8 +499,17 @@ func checkStepDependsOn(dep, selfID string, wf *model.Workflow, doc *model.Arazz
 // checkAsyncFields warns about AsyncAPI step fields that cannot apply:
 // per the spec, action is "only applicable for asyncapi steps" and
 // correlationId "only applicable to asyncapi steps with action receive".
+// A missing action is warned on operationId steps only: the published 1.1
+// schema rejects action next to operationPath (OAI#657).
 func checkAsyncFields(step model.Step, sources []model.SourceDescription, path string) []Issue {
 	var issues []Issue
+	if step.Action == "" && step.OperationID != "" && stepTargetType(step, sources) == "an asyncapi source" {
+		issues = append(issues, Issue{
+			Severity: SeverityWarning,
+			Path:     path + ".action",
+			Message:  "action is missing on a step targeting an asyncapi source operation",
+		})
+	}
 	if step.Action != "" {
 		if typ := stepTargetType(step, sources); typ != "" && typ != "an asyncapi source" {
 			issues = append(issues, Issue{
