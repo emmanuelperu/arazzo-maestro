@@ -92,8 +92,8 @@ func Generate(wf model.Workflow, sources map[string]*oasresolver.Source) (string
 	path := wf.SuccessPath()
 	wf.Steps = path.Steps
 	var b strings.Builder
-	writeHeader(&b, wf, bases, path)
 	tr := newTranslator(wf, sources, bases)
+	writeHeader(&b, wf, bases, path, tr.inputs)
 	for i, step := range wf.Steps {
 		if i > 0 {
 			b.WriteString("\n")
@@ -173,7 +173,13 @@ type translator struct {
 	derivedByStep map[string][]capture
 	bases         map[string]string // source name -> base-URL variable
 	fallbackBase  string
+	inputs        map[string]string // input name -> Hurl variable
 }
+
+// hurlFunctions are Hurl's built-in template functions: {{newUuid}}
+// calls the function, so no variable may take their names (hurl 8.0.1
+// refuses `--variable getEnv=1`).
+var hurlFunctions = []string{"newUuid", "newDate", "getEnv"}
 
 // newTranslator names the outputs that will get a [Captures] entry and
 // pre-scans the workflow for $steps output references carrying a
@@ -191,6 +197,7 @@ func newTranslator(wf model.Workflow, sources map[string]*oasresolver.Source, ba
 		derivedByStep: make(map[string][]capture),
 		bases:         make(map[string]string, len(bases)),
 		fallbackBase:  bases[0].Name,
+		inputs:        make(map[string]string, len(wf.Inputs)),
 	}
 	taken := make(map[string]bool)
 	for _, v := range bases {
@@ -198,7 +205,14 @@ func newTranslator(wf model.Workflow, sources map[string]*oasresolver.Source, ba
 		taken[v.Name] = true
 	}
 	for _, in := range wf.Inputs {
+		tr.inputs[in.Name] = in.Name
 		taken[in.Name] = true
+	}
+	for _, fn := range hurlFunctions {
+		if _, declared := tr.inputs[fn]; declared {
+			tr.inputs[fn] = claimVar(taken, fn)
+		}
+		taken[fn] = true
 	}
 
 	// Outputs per step, excluding workflow-invoking and AsyncAPI steps:
@@ -228,7 +242,7 @@ func newTranslator(wf model.Workflow, sources map[string]*oasresolver.Source, ba
 		step.Parameters = model.ResolvedParameters(step.Parameters)
 		var effective any
 		if step.RequestBody != nil {
-			effective, _ = payload.Apply(step.RequestBody.Payload, step.RequestBody.Replacements)
+			effective, _ = payload.ApplyDecoded(step.RequestBody.Payload, step.RequestBody.Replacements)
 		}
 		for _, value := range model.InlineValues(step, effective) {
 			for _, ref := range expr.CollectRefs(value) {
@@ -321,7 +335,7 @@ func nonStringInputs(inputs []model.InputProperty) map[string]bool {
 	return m
 }
 
-func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar, path model.SuccessPath) {
+func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar, path model.SuccessPath, inputVars map[string]string) {
 	writeComment(b, "Workflow: %s", wf.WorkflowID)
 	if wf.Summary != "" {
 		writeComment(b, "%s", wf.Summary)
@@ -361,7 +375,11 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar, path
 		b.WriteString("#\n# Inputs (pass via `hurl --variable name=value`):\n")
 		dotted := false
 		for _, in := range wf.Inputs {
-			writeComment(b, "  - %s (%s)", in.Name, in.TypeLabel())
+			if v := inputVars[in.Name]; v != in.Name {
+				writeComment(b, "  - %s (%s): input %s, renamed because Hurl reserves the name", v, in.TypeLabel(), in.Name)
+			} else {
+				writeComment(b, "  - %s (%s)", in.Name, in.TypeLabel())
+			}
 			dotted = dotted || strings.ContainsRune(in.Name, '.')
 		}
 		if dotted {
@@ -416,7 +434,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 	var effective any
 	var unresolved []string
 	if s.RequestBody != nil {
-		effective, unresolved = payload.Apply(s.RequestBody.Payload, s.RequestBody.Replacements)
+		effective, unresolved = payload.ApplyDecoded(s.RequestBody.Payload, s.RequestBody.Replacements)
 	}
 	for _, e := range expr.UnsupportedInline(model.InlineValues(s, effective), tr.translateInlineExpr) {
 		writeComment(b, "unsupported expression (not translated): %s", e)
@@ -453,7 +471,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 	}
 
 	tr.writeHeaders(b, s.Parameters)
-	if ctKnown && !hasHeaderParam(s.Parameters, "content-type") {
+	if ctKnown && !hasSentHeader(s.Parameters, "content-type") && !headerNotSent(b, "Content-Type", ct) {
 		fmt.Fprintf(b, "Content-Type: %s\n", literalValueEscaper.Replace(ct))
 	}
 	writeRetry(b, s)
@@ -473,7 +491,10 @@ func (tr *translator) writeHeaders(b *strings.Builder, params []model.Parameter)
 			writeEmptyKeyComment(b, "header parameter")
 			continue
 		}
-		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), valueEscaper.Replace(tr.renderValue(p.Value)))
+		if headerNotSent(b, p.Name, paramText(p.Value)) {
+			continue
+		}
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), lineValue(tr.renderValue(p.Value)))
 	}
 }
 
@@ -491,7 +512,7 @@ func (tr *translator) writeQuery(b *strings.Builder, params []model.Parameter) {
 			b.WriteString("[QueryStringParams]\n")
 			first = false
 		}
-		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), valueEscaper.Replace(tr.renderValue(p.Value)))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), lineValue(tr.renderValue(p.Value)))
 	}
 }
 
@@ -509,7 +530,7 @@ func (tr *translator) writeCookies(b *strings.Builder, params []model.Parameter)
 			b.WriteString("[Cookies]\n")
 			first = false
 		}
-		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), valueEscaper.Replace(tr.renderValue(p.Value)))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), lineValue(tr.renderValue(p.Value)))
 	}
 }
 
@@ -585,7 +606,7 @@ func (tr *translator) writeFormParams(b *strings.Builder, form map[string]any) {
 		} else {
 			v = compactValue(form[k])
 		}
-		fmt.Fprintf(b, "%s: %s\n", hurlKey(k), valueEscaper.Replace(v))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(k), lineValue(v))
 	}
 }
 
@@ -601,7 +622,7 @@ var (
 	// literalValueEscaper escapes a value that holds no template, so a
 	// '{{' in it is sent as text rather than rendered.
 	literalValueEscaper = strings.NewReplacer(append([]string{`\`, `\\`, "#", `\#`, "{", `\u{7b}`}, controlEscapes()...)...)
-	onelineEscaper      = strings.NewReplacer(`\`, `\\`, "`", "\\`", "\n", `\n`, "\r", `\r`, "\t", `\t`)
+	onelineEscaper      = strings.NewReplacer(append([]string{`\`, `\\`, "`", "\\`"}, controlEscapes()...)...)
 	// templateRe matches only the variable syntax the translator emits, so
 	// any other brace span (one holding a newline, say) is escaped.
 	templateRe    = regexp.MustCompile(`\{\{[A-Za-z0-9_.-]+\}\}`)
@@ -642,6 +663,32 @@ func queryLineEscape(s string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// headerNotSent writes a comment and reports true when the header is not
+// valid HTTP.
+func headerNotSent(b *strings.Builder, name, value string) bool {
+	problem := oasresolver.HeaderProblem(name, value)
+	if problem != "" {
+		writeComment(b, "not sent: header %q = %q: %s", name, value, problem)
+	}
+	return problem != ""
+}
+
+// lineValue escapes a header, query, cookie or form value; Hurl trims
+// the raw edge spaces of a value, so those become \u{20}.
+func lineValue(s string) string {
+	v := valueEscaper.Replace(s)
+	inner := strings.Trim(v, " ")
+	if inner == v {
+		return v
+	}
+	lead := len(v) - len(strings.TrimLeft(v, " "))
+	trail := len(v) - len(strings.TrimRight(v, " "))
+	if inner == "" {
+		lead, trail = len(v), 0
+	}
+	return strings.Repeat(`\u{20}`, lead) + inner + strings.Repeat(`\u{20}`, trail)
 }
 
 // writeEmptyKeyComment names an entry left out because Hurl has no empty
@@ -693,22 +740,33 @@ func escapeOutsideTemplates(s string, escape func(string) string) string {
 	return b.String()
 }
 
-// compactValue renders a replacement value for a comment: JSON when it
-// marshals (so objects, arrays and quoted strings read naturally),
-// otherwise Go's default formatting.
+// compactValue renders a value as compact JSON, without HTML escaping,
+// as k6gen sends it; Go's default formatting when it does not marshal.
 func compactValue(v any) string {
-	if raw, err := json.Marshal(v); err == nil {
-		return string(raw)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err == nil {
+		return strings.TrimSuffix(buf.String(), "\n")
 	}
 	return fmt.Sprintf("%v", v)
 }
 
-// hasHeaderParam reports whether the step already declares a header
-// parameter with this name (case-insensitive), so a derived Content-Type
-// never duplicates an explicit one.
-func hasHeaderParam(params []model.Parameter, name string) bool {
+// paramText is the wire text of a parameter value: strings as is, other
+// values as JSON, never Go's %v syntax.
+func paramText(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return compactValue(v)
+}
+
+// hasSentHeader reports whether the step sends a header parameter with
+// this name (case-insensitive), so a derived Content-Type never
+// duplicates an explicit one, yet replaces one left out as invalid.
+func hasSentHeader(params []model.Parameter, name string) bool {
 	for _, p := range params {
-		if p.In == "header" && strings.EqualFold(p.Name, name) {
+		if p.In == "header" && strings.EqualFold(p.Name, name) && oasresolver.HeaderProblem(p.Name, paramText(p.Value)) == "" {
 			return true
 		}
 	}
@@ -1181,7 +1239,9 @@ func (tr *translator) resolveRequestLine(s model.Step) (op oasresolver.Operation
 
 // substitutePathParams fills the path template in one pass, so a value
 // containing another {placeholder} is never substituted again, and
-// percent-encodes the literal parts of each value.
+// percent-encodes the literal parts of each value and of the path key,
+// so the key stays one request-line token; an unfilled placeholder stays
+// as written.
 func (tr *translator) substitutePathParams(path string, params []model.Parameter) string {
 	values := make(map[string]string)
 	for _, p := range params {
@@ -1189,18 +1249,36 @@ func (tr *translator) substitutePathParams(path string, params []model.Parameter
 			values[p.Name] = escapeOutsideTemplates(tr.renderValue(p.Value), neturl.PathEscape)
 		}
 	}
-	return pathParamRe.ReplaceAllStringFunc(path, func(m string) string {
-		if v, ok := values[m[1:len(m)-1]]; ok {
-			return v
+	var b strings.Builder
+	text := 0
+	for _, loc := range pathParamRe.FindAllStringSubmatchIndex(path, -1) {
+		value, ok := values[path[loc[2]:loc[3]]]
+		if !ok {
+			continue
 		}
-		return m
-	})
+		lit := pathTextEscape(path[text:loc[0]])
+		if strings.HasSuffix(lit, "{") && strings.HasPrefix(value, "{") {
+			// A literal '{' before an emitted {{var}} would open a template.
+			lit = strings.TrimSuffix(lit, "{") + "%7B"
+		}
+		b.WriteString(lit)
+		b.WriteString(value)
+		text = loc[1]
+	}
+	b.WriteString(pathTextEscape(path[text:]))
+	return b.String()
+}
+
+// pathTextEscape keeps literal path text one request-line token that
+// Hurl reads as written: a '\' would start an escape and '{{' a template.
+func pathTextEscape(s string) string {
+	return markLiteralBraces(strings.ReplaceAll(oasresolver.EscapePath(s), `\`, "%5C"), "%7B")
 }
 
 func (tr *translator) renderValue(v any) string {
 	s, ok := v.(string)
 	if !ok {
-		return fmt.Sprintf("%v", v)
+		return compactValue(v)
 	}
 	if tpl := tr.translateInlineExpr(s); tpl != s {
 		return tpl
@@ -1237,8 +1315,12 @@ func (tr *translator) translateEmbedded(s string) (string, bool) {
 func (tr *translator) translateInlineExpr(s string) string {
 	switch e := expr.Parse(s); e.Kind {
 	case expr.KindInput:
-		if hurlVarSafe(e.Name) && !e.HasPointer {
-			return "{{" + e.Name + "}}"
+		v, declared := tr.inputs[e.Name]
+		if !declared {
+			v = e.Name
+		}
+		if hurlVarSafe(e.Name) && !e.HasPointer && !slices.Contains(hurlFunctions, v) {
+			return "{{" + v + "}}"
 		}
 		return s
 	case expr.KindStepOutput:

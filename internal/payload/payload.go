@@ -57,6 +57,21 @@ func Apply(root any, repls []model.Replacement) (any, []string) {
 	return out, unresolved
 }
 
+// ApplyDecoded is Apply, except that a JSON text payload a JSON-pointer
+// replacement targets is returned decoded, so the values it injects
+// (runtime expressions included) are serialised as in a structured
+// payload, whatever the spacing of the original text.
+func ApplyDecoded(root any, repls []model.Replacement) (any, []string) {
+	out, unresolved := Apply(root, repls)
+	_, isText := root.(string)
+	text, ok := out.(string)
+	var parsed any
+	if isText && ok && slices.ContainsFunc(repls, PointerTarget) && decodeJSONText(text, &parsed) {
+		return parsed, unresolved
+	}
+	return out, unresolved
+}
+
 // PointerTarget reports whether the replacement's target is a JSON
 // pointer: an explicit jsonpointer selector type, or none (the default
 // for a JSON body). JSONPath and XPath targets are not evaluated.

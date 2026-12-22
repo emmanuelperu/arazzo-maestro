@@ -2,6 +2,7 @@ package hurlgen
 
 import (
 	"encoding/json"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -975,6 +976,21 @@ func TestGenerateWritesBracketedKeysReadably(t *testing.T) {
 			out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
 				{StepID: "s", OperationID: "postItem", Parameters: []model.Parameter{{Name: "filter[status]", In: c.in, Value: "v"}}},
 			}})
+			// '[' and ']' are not tchar (RFC 9110 section 5.6.2): no valid header name.
+			if c.location == "header" {
+				named := false
+				for _, line := range strings.Split(out, "\n") {
+					if strings.HasPrefix(line, "#") {
+						named = named || (strings.Contains(line, "not sent:") && strings.Contains(line, "filter[status]"))
+					} else if strings.Contains(line, "filter") {
+						t.Errorf("header filter[status] written to the request: line %q", line)
+					}
+				}
+				if !named {
+					t.Errorf("no `not sent:` comment names filter[status]\n--- output ---\n%s", out)
+				}
+				return
+			}
 			assertContains(t, out, "\n"+c.section+"filter[status]: v\n")
 			parsed, ok := parseHurl(t, out)
 			if !ok {
@@ -1062,6 +1078,22 @@ func TestGenerateEscapesControlCharactersInParameterValues(t *testing.T) {
 				if strings.Contains(out, ctl.char) {
 					t.Errorf("raw %s control character written to the .hurl file\n--- output ---\n%q", ctl.name, out)
 				}
+				// A NUL is not allowed in an HTTP header value (RFC 9110
+				// section 5.5): the header is left out with a comment.
+				if loc.location == "header" && ctl.name == "NUL" {
+					named := false
+					for _, line := range strings.Split(out, "\n") {
+						if strings.HasPrefix(line, "#") {
+							named = named || (strings.Contains(line, "not sent:") && strings.Contains(line, "X-Val"))
+						} else if strings.Contains(line, "X-Val") {
+							t.Errorf("header with a NUL value written to the request: line %q", line)
+						}
+					}
+					if !named {
+						t.Errorf("no `not sent:` comment names X-Val\n--- output ---\n%q", out)
+					}
+					return
+				}
 				parsed, ok := parseHurl(t, out)
 				if !ok {
 					return
@@ -1109,4 +1141,344 @@ func TestGenerateStructuredBodyUnderNonJSONContentTypeIsJSON(t *testing.T) {
 	assertNotContains(t, out, "map[")
 	assertContains(t, out, "```\n{\n  \"k\": \"v\",\n  \"n\": [\n    1,\n    \"{{name}}\"\n  ]\n}\n```\n")
 	assertContains(t, out, "# warning: literal '{{' in the body is interpreted by Hurl templating at run time\n```\n{\n  \"t\": \"{{x}}\"\n}\n```\n")
+}
+
+// pathKeySpec declares one operation whose OpenAPI path key is key, with
+// a path parameter id and a query parameter q.
+func pathKeySpec(key string) string {
+	return `
+openapi: "3.1.0"
+info: { title: Keys, version: "1.0.0" }
+paths:
+  ` + strconv.Quote(key) + `:
+    get:
+      operationId: getOdd
+      responses: { "200": { description: ok } }
+`
+}
+
+// hostilePathKeys are OpenAPI path keys whose text, written verbatim,
+// would split the request, start a comment, a query or a fragment.
+var hostilePathKeys = []struct{ name, key string }{
+	{"space", "/a b/{id}"},
+	{"hash", "/a#c/{id}"},
+	{"query and fragment", "/a b/{id}?admin=1#frag"},
+	{"newline request", "/a b#c\nGET https://evil.test/{id}"},
+}
+
+func TestGeneratePercentEncodesOpenAPIPathKeys(t *testing.T) {
+	for _, c := range hostilePathKeys {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := Generate(model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "getOdd", Parameters: []model.Parameter{
+				{Name: "id", In: "path", Value: "1"},
+				{Name: "q", In: "query", Value: "v"},
+			}}}}, map[string]*oasresolver.Source{"keys": loadSource(t, pathKeySpec(c.key))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertSingleRequest(t, out, 2)
+			line := requestLineOf(out, "GET")
+			path, ok := strings.CutPrefix(line, "GET {{baseUrl}}")
+			if !ok {
+				t.Fatalf("request line %q does not start with GET {{baseUrl}}\n--- output ---\n%s", line, out)
+			}
+			if strings.ContainsAny(path, " \t?#") || strings.ContainsFunc(path, unicode.IsControl) {
+				t.Errorf("request path %q keeps a space, '?', '#' or a control character: want it percent-encoded", path)
+			}
+			want := strings.ReplaceAll(c.key, "{id}", "1")
+			if decoded, err := neturl.PathUnescape(path); err != nil || decoded != want {
+				t.Errorf("request path %q decodes to %q (%v), want %q", path, decoded, err, want)
+			}
+			parsed, ok := parseHurl(t, out)
+			if !ok {
+				return
+			}
+			if len(parsed.Entries) != 1 {
+				t.Fatalf("got %d Hurl entries, want 1\n--- output ---\n%s", len(parsed.Entries), out)
+			}
+			req := parsed.Entries[0].Request
+			if q := req.QueryStringParams; len(q) != 1 || q[0].Name != "q" || q[0].Value != "v" {
+				t.Errorf("Hurl reads query params %v, want [q=v]", q)
+			}
+			if strings.ContainsAny(req.URL, "?#") {
+				t.Errorf("Hurl reads URL %q with a query or fragment from the path key", req.URL)
+			}
+		})
+	}
+}
+
+// headerBreaks are values that make a header name a non-token or a
+// header value carry CR, LF or NUL; absent is a text no non-comment line
+// may hold once the header is left out.
+func hostileHeaderSteps() []struct {
+	name, absent, named string
+	wf                  model.Workflow
+	spec                string
+} {
+	param := func(name, value string) model.Workflow {
+		return model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "postItem",
+			Parameters: []model.Parameter{{Name: name, In: "header", Value: value}}}}}
+	}
+	body := func(ct string) model.Workflow {
+		return model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "postItem",
+			RequestBody: &model.RequestBody{ContentType: ct, Payload: "x"}}}}
+	}
+	apiKey := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "getItems"}}}
+	return []struct {
+		name, absent, named string
+		wf                  model.Workflow
+		spec                string
+	}{
+		{"parameter name with CRLF", "X-Injected", "X-Key", param("X-Key\r\nX-Injected: yes", "v"), itemSpec},
+		{"parameter name with space", "X Key", "X Key", param("X Key", "v"), itemSpec},
+		{"parameter name with colon", "X-Key:evil", "X-Key:evil", param("X-Key:evil", "v"), itemSpec},
+		{"parameter value with CRLF", "X-Val", "X-Val", param("X-Val", "a\r\nX-Injected: yes"), itemSpec},
+		{"parameter value with LF", "X-Val", "X-Val", param("X-Val", "a\nb"), itemSpec},
+		{"parameter value with NUL", "X-Val", "X-Val", param("X-Val", "a\x00b"), itemSpec},
+		{"apiKey name with CRLF", "X-Injected", "X-Key", apiKey, apiKeySpec("header", "X-Key\r\nX-Injected: yes")},
+		{"apiKey name with space", "X Key", "X Key", apiKey, apiKeySpec("header", "X Key")},
+		{"contentType with CRLF", "Content-Type", "Content-Type", body("text/plain\r\nX-Injected: yes"), itemSpec},
+		{"contentType with NUL", "Content-Type", "Content-Type", body("text/plain\x00"), itemSpec},
+	}
+}
+
+func TestGenerateLeavesOutHeadersThatAreNotValidHTTP(t *testing.T) {
+	for _, c := range hostileHeaderSteps() {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := Generate(c.wf, map[string]*oasresolver.Source{"src": loadSource(t, c.spec)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			notSent := false
+			for _, line := range strings.Split(out, "\n") {
+				if strings.HasPrefix(line, "#") {
+					notSent = notSent || (strings.Contains(line, "not sent:") && strings.Contains(line, c.named))
+					continue
+				}
+				if strings.Contains(line, c.absent) {
+					t.Errorf("header written to the request: line %q", line)
+				}
+			}
+			if !notSent {
+				t.Errorf("no `not sent:` comment names the header %q left out", c.named)
+			}
+			if parsed, ok := parseHurl(t, out); ok && len(parsed.Entries) == 1 {
+				for _, h := range parsed.Entries[0].Request.Headers {
+					if strings.Contains(h.Name, c.absent) || strings.ContainsAny(h.Name+h.Value, "\r\n\x00") {
+						t.Errorf("Hurl reads header %q: %q", h.Name, h.Value)
+					}
+				}
+			}
+			if t.Failed() {
+				t.Logf("--- output ---\n%q", out)
+			}
+		})
+	}
+}
+
+func builtinSchemeSpec(scheme string) string {
+	return `
+openapi: "3.1.0"
+info: { title: Secured, version: "1.0.0" }
+security: [ { ` + scheme + `: [] } ]
+paths:
+  /items:
+    get: { operationId: getItems, responses: { "200": { description: ok } } }
+components:
+  securitySchemes:
+    ` + scheme + `: { type: http, scheme: bearer }
+`
+}
+
+func TestGenerateRenamesVariablesNamedAfterHurlFunctions(t *testing.T) {
+	for _, fn := range []string{"newUuid", "newDate", "getEnv"} {
+		t.Run("input "+fn, func(t *testing.T) {
+			out := mustGenerate(t, model.Workflow{WorkflowID: "wf",
+				Inputs: []model.InputProperty{{Name: fn, Type: "string"}},
+				Steps: []model.Step{{StepID: "s", OperationID: "getItems",
+					Parameters: []model.Parameter{{Name: "X-Id", In: "header", Value: "$inputs." + fn}}}},
+			}, map[string]*oasresolver.Source{"src": loadSource(t, builtinSchemeSpec("bearerAuth"))})
+			assertNotContains(t, out, "{{"+fn+"}}")
+			m := regexp.MustCompile(`(?m)^X-Id: \{\{([A-Za-z_][A-Za-z0-9_]*)\}\}$`).FindStringSubmatch(out)
+			if m == nil {
+				t.Fatalf("input %s is not sent through a Hurl variable\n--- output ---\n%s", fn, out)
+			}
+			assertContains(t, out, "#   - "+m[1])
+		})
+		t.Run("security scheme "+fn, func(t *testing.T) {
+			out := mustGenerate(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "getItems"}}},
+				map[string]*oasresolver.Source{"src": loadSource(t, builtinSchemeSpec(fn))})
+			assertNotContains(t, out, "{{"+fn+"}}")
+			m := regexp.MustCompile(`(?m)^Authorization: Bearer \{\{([A-Za-z_][A-Za-z0-9_]*)\}\}$`).FindStringSubmatch(out)
+			if m == nil {
+				t.Fatalf("security scheme %s credential is not sent through a Hurl variable\n--- output ---\n%s", fn, out)
+			}
+			assertContains(t, out, "#   - "+m[1])
+		})
+	}
+}
+
+// Non-string values are sent as the JSON text k6gen sends for them.
+func TestGenerateWritesNonStringValuesAsJSON(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "getItem", Parameters: []model.Parameter{
+		{Name: "id", In: "path", Value: []any{1, 2}},
+		{Name: "sub", In: "path", Value: nil},
+		{Name: "X-Map", In: "header", Value: map[string]any{"a": 1, "b": []any{"x"}}},
+		{Name: "X-List", In: "header", Value: []any{1, "b"}},
+		{Name: "X-Null", In: "header", Value: nil},
+		{Name: "X-Small", In: "header", Value: 1e-06},
+		{Name: "q", In: "query", Value: map[string]any{"k": "v"}},
+		{Name: "c", In: "cookie", Value: 1e-06},
+	}}}})
+	for _, want := range []string{
+		`X-Map: {"a":1,"b":["x"]}` + "\n",
+		`X-List: [1,"b"]` + "\n",
+		"X-Null: null\n",
+		"X-Small: 0.000001\n",
+		`q: {"k":"v"}` + "\n",
+		"c: 0.000001\n",
+	} {
+		assertContains(t, out, want)
+	}
+	for _, goForm := range []string{"map[", "<nil>", "1e-06", "%5B1%202%5D"} {
+		assertNotContains(t, out, goForm)
+	}
+	path, _ := strings.CutPrefix(requestLineOf(out, "GET"), "GET {{baseUrl}}")
+	if decoded, err := neturl.PathUnescape(path); err != nil || decoded != "/items/[1,2]/null" {
+		t.Errorf("request path %q decodes to %q (%v), want /items/[1,2]/null", path, decoded, err)
+	}
+}
+
+func TestGenerateKeepsEdgeWhitespaceInValues(t *testing.T) {
+	const value = " \tsecret \t"
+	for _, c := range []struct {
+		location, key string
+		step          model.Step
+	}{
+		{"header", "X-Pad", model.Step{StepID: "s", OperationID: "postItem", Parameters: []model.Parameter{{Name: "X-Pad", In: "header", Value: value}}}},
+		{"query", "q", model.Step{StepID: "s", OperationID: "postItem", Parameters: []model.Parameter{{Name: "q", In: "query", Value: value}}}},
+		{"cookie", "c", model.Step{StepID: "s", OperationID: "postItem", Parameters: []model.Parameter{{Name: "c", In: "cookie", Value: value}}}},
+		{"form", "f", model.Step{StepID: "s", OperationID: "postItem", RequestBody: &model.RequestBody{Payload: map[string]any{"f": value}}}},
+	} {
+		t.Run(c.location, func(t *testing.T) {
+			out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{c.step}})
+			var line string
+			for _, l := range strings.Split(out, "\n") {
+				if strings.HasPrefix(l, c.key+": ") {
+					line = l
+				}
+			}
+			v, _ := strings.CutPrefix(line, c.key+": ")
+			if v == "" || strings.ContainsAny(v[:1], " \t") || strings.ContainsAny(v[len(v)-1:], " \t") {
+				t.Errorf("%s line %q: Hurl trims the edge spaces and tabs of %q, want them escaped", c.location, line, value)
+			}
+			parsed, ok := parseHurl(t, out)
+			if !ok {
+				return
+			}
+			req := parsed.Entries[0].Request
+			for _, kv := range map[string][]hurlKeyValue{"header": req.Headers, "query": req.QueryStringParams, "cookie": req.Cookies, "form": req.FormParams}[c.location] {
+				if kv.Name == c.key && kv.Value != value {
+					t.Errorf("Hurl reads %s value %q, want %q", c.location, kv.Value, value)
+				}
+			}
+		})
+	}
+}
+
+func TestGenerateEscapesBackspaceAndFormFeedInOnelineBodies(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+		{StepID: "s", OperationID: "getItem", RequestBody: &model.RequestBody{ContentType: "text/plain", Payload: "a ``` b\bc\fd"}},
+	}})
+	if strings.ContainsAny(out, "\b\f") {
+		t.Errorf("raw backspace or form feed written to the oneline body, hurlfmt fails on it\n--- output ---\n%q", out)
+	}
+}
+
+func TestGenerateAppliesReplacementsToJSONTextPayloads(t *testing.T) {
+	src := map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)}
+	step := func(payload string) model.Workflow {
+		return model.Workflow{WorkflowID: "wf",
+			Inputs: []model.InputProperty{{Name: "n", Type: "integer"}},
+			Steps: []model.Step{{StepID: "c", OperationID: "createThing", RequestBody: &model.RequestBody{
+				ContentType:  "application/json",
+				Payload:      payload,
+				Replacements: []model.Replacement{{Target: "/a", Value: "$inputs.n"}},
+			}}}}
+	}
+	t.Run("valid JSON text", func(t *testing.T) {
+		out := mustGenerate(t, step(`{"a": 1}`), src)
+		assertHurlParses(t, out)
+		assertContains(t, out, "{{n}}")
+		for _, line := range strings.Split(out, "\n") {
+			if !strings.HasPrefix(line, "#") && strings.Contains(line, "$inputs.n") {
+				t.Errorf("replacement shipped as the literal expression: line %q", line)
+			}
+		}
+	})
+	t.Run("invalid JSON text", func(t *testing.T) {
+		out := mustGenerate(t, step(`{"a": 1`), src)
+		assertContains(t, out, "# warning:")
+	})
+}
+
+func TestGenerateKeepsUnfilledPathPlaceholdersAsWritten(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "getItem"}}})
+	assertContains(t, out, "\nGET {{baseUrl}}/items/{id}/{sub}\n")
+}
+
+func TestGenerateSendsDerivedContentTypeWhenTheDeclaredOneIsLeftOut(t *testing.T) {
+	out := generateHostile(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "postItem",
+		Parameters:  []model.Parameter{{Name: "Content-Type", In: "header", Value: "text/plain\r\nX-Injected: yes"}},
+		RequestBody: &model.RequestBody{ContentType: "application/json", Payload: map[string]any{"a": 1}},
+	}}})
+	assertContains(t, out, "\nContent-Type: application/json\n")
+	assertNotContains(t, out, "\nContent-Type: text/plain")
+}
+
+func TestGenerateTreatsCompactAndSpacedJSONTextPayloadsAlike(t *testing.T) {
+	src := map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)}
+	gen := func(payload string) string {
+		return mustGenerate(t, model.Workflow{WorkflowID: "wf",
+			Inputs: []model.InputProperty{{Name: "x", Type: "string"}},
+			Steps: []model.Step{{StepID: "c", OperationID: "createThing", RequestBody: &model.RequestBody{
+				ContentType:  "application/json",
+				Payload:      payload,
+				Replacements: []model.Replacement{{Target: "/a", Value: "$inputs.x"}},
+			}}}}, src)
+	}
+	compact, spaced := gen(`{"a":"$inputs.x"}`), gen(`{ "a": "$inputs.x" }`)
+	assertContains(t, spaced, "{{x}}")
+	if compact != spaced {
+		t.Errorf("compact and spaced JSON text payloads differ\n--- compact ---\n%s\n--- spaced ---\n%s", compact, spaced)
+	}
+}
+
+// A literal '{' before the path placeholder must not merge with the
+// {{x}} template into a "{{{" Hurl cannot parse. A trailing "}}}" parses
+// (hurl 8.0.1 sends "1}b"), so that case only guards the parse.
+func TestGenerateKeepsLiteralBracesBesidePathTemplates(t *testing.T) {
+	for _, key := range []string{"/a{{id}", "/{id}}b"} {
+		t.Run(key, func(t *testing.T) {
+			out := mustGenerate(t, model.Workflow{WorkflowID: "wf",
+				Inputs: []model.InputProperty{{Name: "x", Type: "string"}},
+				Steps: []model.Step{{StepID: "s", OperationID: "getOdd", Parameters: []model.Parameter{
+					{Name: "id", In: "path", Value: "$inputs.x"},
+				}}}}, map[string]*oasresolver.Source{"keys": loadSource(t, pathKeySpec(key))})
+			line := requestLineOf(out, "GET")
+			if !strings.Contains(line, "{{x}}") || strings.Contains(line, "{{{") {
+				t.Errorf("request line %q: want the input x as {{x}} and the literal '{' escaped", line)
+			}
+			parsed, ok := parseHurl(t, out)
+			if !ok {
+				return
+			}
+			if len(parsed.Entries) != 1 {
+				t.Fatalf("got %d Hurl entries, want 1\n--- output ---\n%s", len(parsed.Entries), out)
+			}
+			if u := parsed.Entries[0].Request.URL; !strings.Contains(u, "{{x}}") {
+				t.Errorf("Hurl reads URL %q, want the input x to fill the path", u)
+			}
+		})
+	}
 }
