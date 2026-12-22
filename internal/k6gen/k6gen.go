@@ -237,10 +237,12 @@ func newIdentTable() *identTable {
 }
 
 // scriptIdents are the names a generated script declares or reads
-// itself: imports, helpers, the options export, the polling loop counter.
+// itself: imports, helpers, the options export, the polling loop counter,
+// the JS globals the helpers and requests call.
 var scriptIdents = []string{
 	"http", "check", "sleep", "options", "__ENV", "BASE_URL", "attempt",
 	"asJson", "bodyAt", "headerOf", "sameText", "asNumber", "matchesRe",
+	"JSON", "Number", "Object", "String", "RegExp", "encodeURIComponent",
 }
 
 // jsReserved are the ECMAScript reserved words and literals no binding
@@ -339,7 +341,7 @@ func subAccessedInputs(wf model.Workflow, ids *identTable) bool {
 		step.Parameters = model.ResolvedParameters(step.Parameters)
 		var effective any
 		if step.RequestBody != nil {
-			effective, _ = payload.Apply(step.RequestBody.Payload, step.RequestBody.Replacements)
+			effective, _ = payload.ApplyDecoded(step.RequestBody.Payload, step.RequestBody.Replacements)
 		}
 		for _, value := range model.InlineValues(step, effective) {
 			for _, ref := range expr.CollectRefs(value) {
@@ -434,7 +436,7 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 	var effective any
 	var unresolved []string
 	if s.RequestBody != nil {
-		effective, unresolved = payload.Apply(s.RequestBody.Payload, s.RequestBody.Replacements)
+		effective, unresolved = payload.ApplyDecoded(s.RequestBody.Payload, s.RequestBody.Replacements)
 	}
 	translate := func(r string) string { return translateInlineExpr(r, ids) }
 	for _, e := range expr.UnsupportedInline(model.InlineValues(s, effective), translate) {
@@ -475,7 +477,7 @@ func writeStep(b *strings.Builder, s model.Step, sources map[string]*oasresolver
 
 	resVar := ids.declare("$step-res."+s.StepID, jsIdent(s.StepID)+"Res")
 	bodyArg := writeBody(b, s.StepID, s.RequestBody, effective, unresolved, ct, ctKnown, ids)
-	reqParams := "{ headers: " + headersObject(s.Parameters, ct, ctKnown, ids)
+	reqParams := "{ headers: " + headersObject(b, s.Parameters, ct, ctKnown, ids)
 	if c := cookiesObject(s.Parameters, ids); c != "" {
 		reqParams += ", cookies: " + c
 	}
@@ -684,7 +686,8 @@ func jsTemplateLiteral(s string, ids *identTable) (string, bool) {
 
 // jsTemplateEscaper protects the characters that JS template literals
 // treat as syntax.
-var jsTemplateEscaper = strings.NewReplacer("\\", "\\\\", "`", "\\`", "${", "\\${")
+// A raw CR would be read as LF (template literals normalise line ends).
+var jsTemplateEscaper = strings.NewReplacer("\\", "\\\\", "`", "\\`", "${", "\\${", "\r", "\\r")
 
 // bodyExprSentinel is plain ASCII so its JSON encoding is the quoted
 // sentinel itself.
@@ -781,7 +784,8 @@ var pathPlaceholderRe = regexp.MustCompile(`\{([^{}/]+)\}`)
 
 // substitutePathParams fills every {name} placeholder in one pass, so a
 // value containing another placeholder is never substituted again. The
-// path's own text lands in the backtick URL literal, hence the escaping.
+// path's own text lands in the backtick URL literal, hence the escaping,
+// and must stay one path, hence EscapePath.
 func substitutePathParams(path string, params []model.Parameter, ids *identTable) string {
 	values := map[string]string{}
 	for _, p := range params {
@@ -796,11 +800,11 @@ func substitutePathParams(path string, params []model.Parameter, ids *identTable
 		if !ok {
 			continue
 		}
-		b.WriteString(jsTemplateEscaper.Replace(path[text:loc[0]]))
+		b.WriteString(jsTemplateEscaper.Replace(oasresolver.EscapePath(path[text:loc[0]])))
 		b.WriteString(value)
 		text = loc[1]
 	}
-	b.WriteString(jsTemplateEscaper.Replace(path[text:]))
+	b.WriteString(jsTemplateEscaper.Replace(oasresolver.EscapePath(path[text:])))
 	return b.String()
 }
 
@@ -823,27 +827,39 @@ func queryString(params []model.Parameter, ids *identTable) string {
 // headersObject renders the step's header parameters as a JS object
 // literal for the request params. When the effective content type is
 // known and the step declares no explicit Content-Type header, it is
-// added so k6 does not fall back to text/plain for a string body. An
-// empty set yields "{}".
-func headersObject(params []model.Parameter, contentType string, ctKnown bool, ids *identTable) string {
+// added so k6 does not fall back to text/plain for a string body. A
+// header HTTP cannot carry is left out with a comment. An empty set
+// yields "{}".
+func headersObject(b *strings.Builder, params []model.Parameter, contentType string, ctKnown bool, ids *identTable) string {
 	var entries []string
 	hasCT := false
 	for _, p := range params {
 		if p.In != "header" {
 			continue
 		}
-		if strings.EqualFold(p.Name, "content-type") {
-			hasCT = true
+		if headerNotSent(b, p.Name, paramText(p.Value)) {
+			continue
 		}
+		hasCT = hasCT || strings.EqualFold(p.Name, "content-type")
 		entries = append(entries, fmt.Sprintf("%s: %s", jsString(p.Name), headerValue(p.Value, ids)))
 	}
-	if ctKnown && !hasCT {
+	if ctKnown && !hasCT && !headerNotSent(b, "Content-Type", contentType) {
 		entries = append([]string{fmt.Sprintf("%s: %s", jsString("Content-Type"), jsString(contentType))}, entries...)
 	}
 	if len(entries) == 0 {
 		return "{}"
 	}
 	return "{ " + strings.Join(entries, ", ") + " }"
+}
+
+// headerNotSent writes a comment and reports true when the header is not
+// valid HTTP.
+func headerNotSent(b *strings.Builder, name, value string) bool {
+	problem := oasresolver.HeaderProblem(name, value)
+	if problem != "" {
+		fmt.Fprintf(b, "  // not sent: header %s = %s: %s\n", commentText("  ", strconv.Quote(name)), commentText("  ", strconv.Quote(value)), problem)
+	}
+	return problem != ""
 }
 
 // cookiesObject renders the step's cookie parameters as a JS object

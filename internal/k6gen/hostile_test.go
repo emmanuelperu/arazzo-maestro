@@ -3,12 +3,16 @@ package k6gen
 import (
 	"encoding/json"
 	"fmt"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
@@ -431,5 +435,279 @@ func TestGenerateMissingOutputChecksSurviveHostileNames(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Logf("--- output ---\n%s", out)
+	}
+}
+
+// pathKeySpec declares one operation whose OpenAPI path key is key, with
+// a path parameter id and a query parameter q.
+func pathKeySpec(key string) string {
+	return `
+openapi: "3.1.0"
+info: { title: Keys, version: "1.0.0" }
+paths:
+  ` + strconv.Quote(key) + `:
+    get:
+      operationId: getOdd
+      responses: { "200": { description: ok } }
+`
+}
+
+var requestURLRe = regexp.MustCompile("http\\.request\\('[A-Z]+', `([^`]*)`")
+
+func TestGeneratePercentEncodesOpenAPIPathKeys(t *testing.T) {
+	for _, c := range []struct{ name, key string }{
+		{"space", "/a b/{id}"},
+		{"hash", "/a#c/{id}"},
+		{"query and fragment", "/a b/{id}?admin=1#frag"},
+		{"newline request", "/a b#c\nGET https://evil.test/{id}"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := gen(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "getOdd", Parameters: []model.Parameter{
+				{Name: "id", In: "path", Value: "1"},
+				{Name: "q", In: "query", Value: "v"},
+			}}}}, map[string]*oasresolver.Source{"keys": loadSource(t, pathKeySpec(c.key))}, defaultOpts())
+			assertValidJS(t, out)
+			urls := requestURLRe.FindAllStringSubmatch(out, -1)
+			if len(urls) != 1 {
+				t.Fatalf("got %d requests, want 1\n--- output ---\n%s", len(urls), out)
+			}
+			rest, ok := strings.CutPrefix(urls[0][1], "${BASE_URL}")
+			if !ok {
+				t.Fatalf("URL %q does not start with ${BASE_URL}", urls[0][1])
+			}
+			path, query, _ := strings.Cut(rest, "?")
+			if query != "q=v" {
+				t.Errorf("URL %q: query %q, want q=v (the path key must not inject a query or push the real one into a fragment)", rest, query)
+			}
+			if strings.ContainsAny(path, " \t#") || strings.ContainsFunc(path, unicode.IsControl) {
+				t.Errorf("URL path %q keeps a space, '#' or a control character: want it percent-encoded", path)
+			}
+			want := strings.ReplaceAll(c.key, "{id}", "1")
+			if decoded, err := neturl.PathUnescape(path); err != nil || decoded != want {
+				t.Errorf("URL path %q decodes to %q (%v), want %q", path, decoded, err, want)
+			}
+		})
+	}
+}
+
+const headerSpec = `
+openapi: "3.1.0"
+info: { title: Headers, version: "1.0.0" }
+paths:
+  /items:
+    post:
+      operationId: postItem
+      responses: { "200": { description: ok } }
+`
+
+func apiKeyHeaderSpec(name string) string {
+	return `
+openapi: "3.1.0"
+info: { title: Keyed, version: "1.0.0" }
+paths:
+  /items:
+    get:
+      operationId: getItems
+      security: [ { key: [] } ]
+      responses: { "200": { description: ok } }
+components:
+  securitySchemes:
+    key: { type: apiKey, in: header, name: ` + strconv.Quote(name) + ` }
+`
+}
+
+// isJSComment reports whether line is a // comment line.
+func isJSComment(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "//")
+}
+
+func TestGenerateLeavesOutHeadersThatAreNotValidHTTP(t *testing.T) {
+	param := func(name, value string) model.Workflow {
+		return model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "postItem",
+			Parameters: []model.Parameter{{Name: name, In: "header", Value: value}}}}}
+	}
+	body := func(ct string) model.Workflow {
+		return model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "postItem",
+			RequestBody: &model.RequestBody{ContentType: ct, Payload: "x"}}}}
+	}
+	apiKey := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "getItems"}}}
+	// absent is a text no code line may hold once the header is left out;
+	// named is the text the `not sent:` comment must carry.
+	for _, c := range []struct {
+		name, absent, named string
+		wf                  model.Workflow
+		spec                string
+	}{
+		{"parameter name with CRLF", "X-Injected", "X-Key", param("X-Key\r\nX-Injected: yes", "v"), headerSpec},
+		{"parameter name with space", `"X Key"`, "X Key", param("X Key", "v"), headerSpec},
+		{"parameter name with colon", `"X-Key:evil"`, "X-Key:evil", param("X-Key:evil", "v"), headerSpec},
+		{"parameter value with CRLF", `"X-Val"`, "X-Val", param("X-Val", "a\r\nX-Injected: yes"), headerSpec},
+		{"parameter value with LF", `"X-Val"`, "X-Val", param("X-Val", "a\nb"), headerSpec},
+		{"parameter value with NUL", `"X-Val"`, "X-Val", param("X-Val", "a\x00b"), headerSpec},
+		{"apiKey name with CRLF", "X-Injected", "X-Key", apiKey, apiKeyHeaderSpec("X-Key\r\nX-Injected: yes")},
+		{"apiKey name with space", `"X Key"`, "X Key", apiKey, apiKeyHeaderSpec("X Key")},
+		{"contentType with CRLF", `"Content-Type"`, "Content-Type", body("text/plain\r\nX-Injected: yes"), headerSpec},
+		{"contentType with NUL", `"Content-Type"`, "Content-Type", body("text/plain\x00"), headerSpec},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := gen(t, c.wf, map[string]*oasresolver.Source{"src": loadSource(t, c.spec)}, defaultOpts())
+			assertValidJS(t, out)
+			notSent := false
+			for _, line := range strings.Split(out, "\n") {
+				if isJSComment(line) {
+					notSent = notSent || (strings.Contains(line, "not sent:") && strings.Contains(line, c.named))
+					continue
+				}
+				if strings.Contains(line, c.absent) {
+					t.Errorf("header written to the request: line %q", line)
+				}
+			}
+			if !notSent {
+				t.Errorf("no `not sent:` comment names the header %q left out", c.named)
+			}
+			if t.Failed() {
+				t.Logf("--- output ---\n%s", out)
+			}
+		})
+	}
+}
+
+// jsGlobals are the globals a generated script reads; a const of the same
+// name would shadow them.
+var jsGlobals = []string{"JSON", "Number", "Object", "String", "RegExp", "encodeURIComponent"}
+
+func TestGenerateDoesNotShadowJSGlobals(t *testing.T) {
+	for _, name := range jsGlobals {
+		t.Run("input "+name, func(t *testing.T) {
+			wf := model.Workflow{WorkflowID: "wf",
+				Inputs: []model.InputProperty{{Name: name, Type: "string"}, {Name: "qty", Type: "integer", Default: 1}},
+				Steps: []model.Step{
+					{StepID: "get", OperationID: "getProduct", Parameters: []model.Parameter{
+						{Name: "id", In: "path", Value: "$inputs." + name},
+						{Name: "X-V", In: "header", Value: "$inputs." + name},
+					}},
+					{StepID: "post", OperationID: "createOrder", RequestBody: &model.RequestBody{
+						ContentType: "application/json", Payload: map[string]any{"v": "$inputs." + name, "qty": "$inputs.qty"}}},
+				}}
+			out := gen(t, wf, shopSources(t), defaultOpts())
+			assertNotContains(t, out, "const "+name+" =")
+			assertContains(t, out, `__ENV["`+name+`"]`)
+			assertValidJS(t, out)
+			if got := runAgainst(t, out, okJSON("{}")); len(got.Requests) != 2 {
+				t.Errorf("sent %v, want both requests", got.Requests)
+			}
+		})
+	}
+	t.Run("security scheme JSON", func(t *testing.T) {
+		spec := `
+openapi: "3.1.0"
+info: { title: Secured, version: "1.0.0" }
+servers: [ { url: "https://api.secured.test" } ]
+security: [ { JSON: [] } ]
+paths:
+  /orders:
+    post: { operationId: createOrder, responses: { "201": { description: created } } }
+components:
+  securitySchemes:
+    JSON: { type: http, scheme: bearer }
+`
+		wf := model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "post", OperationID: "createOrder",
+			RequestBody: &model.RequestBody{ContentType: "application/json", Payload: map[string]any{"a": 1}}}}}
+		out := gen(t, wf, map[string]*oasresolver.Source{"s": loadSource(t, spec)}, defaultOpts())
+		assertNotContains(t, out, "const JSON =")
+		assertNotContains(t, out, "${JSON}")
+		assertContains(t, out, `"Authorization": `+"`Bearer ${")
+		assertValidJS(t, out)
+		if got := runAgainst(t, out, fakeResponse{Status: 201, Body: "{}"}); len(got.Requests) != 1 {
+			t.Errorf("sent %v, want one request", got.Requests)
+		}
+	})
+}
+
+func TestGenerateKeepsCarriageReturnsInTemplateLiterals(t *testing.T) {
+	inputs := []model.InputProperty{{Name: "x", Type: "string"}}
+	for _, c := range []struct {
+		name, want string
+		body       *model.RequestBody
+	}{
+		{"text body", `body1\r`, &model.RequestBody{ContentType: "text/plain", Payload: "body1\r\nbody2 {$inputs.x}"}},
+		{"JSON body field", `field1\r`, &model.RequestBody{ContentType: "application/json", Payload: map[string]any{"t": "field1\r\nfield2 {$inputs.x}"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := gen(t, model.Workflow{WorkflowID: "wf", Inputs: inputs,
+				Steps: []model.Step{{StepID: "post", OperationID: "createOrder", RequestBody: c.body}}}, shopSources(t), defaultOpts())
+			assertValidJS(t, out)
+			if strings.Contains(out, "\r") {
+				t.Errorf("raw CR written inside a template literal, JS reads it as LF\n--- output ---\n%q", out)
+			}
+			assertContains(t, out, c.want)
+		})
+	}
+}
+
+func TestGenerateAppliesReplacementsToJSONTextPayloads(t *testing.T) {
+	src := map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)}
+	step := func(payload string) model.Workflow {
+		return model.Workflow{WorkflowID: "wf",
+			Inputs: []model.InputProperty{{Name: "n", Type: "integer"}},
+			Steps: []model.Step{{StepID: "c", OperationID: "createThing", RequestBody: &model.RequestBody{
+				ContentType:  "application/json",
+				Payload:      payload,
+				Replacements: []model.Replacement{{Target: "/a", Value: "$inputs.n"}},
+			}}}}
+	}
+	t.Run("valid JSON text", func(t *testing.T) {
+		out := gen(t, step(`{"a": 1}`), src, defaultOpts())
+		assertValidJS(t, out)
+		for _, line := range strings.Split(out, "\n") {
+			if !isJSComment(line) && strings.Contains(line, "$inputs.n") {
+				t.Errorf("replacement shipped as the literal expression: line %q", line)
+			}
+		}
+		decl, _, _ := strings.Cut(out[strings.Index(out, "const cBody =")+1:], "http.request(")
+		if !regexp.MustCompile(`\bn\b`).MatchString(decl) {
+			t.Errorf("body declaration %q does not read the input n", decl)
+		}
+	})
+	t.Run("invalid JSON text", func(t *testing.T) {
+		out := gen(t, step(`{"a": 1`), src, defaultOpts())
+		assertContains(t, out, "// warning:")
+	})
+}
+
+func TestGenerateKeepsUnfilledPathPlaceholdersAsWritten(t *testing.T) {
+	out := gen(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "getItem"}}}, hostileSources(t), defaultOpts())
+	assertContains(t, out, "`${BASE_URL}/items/{a}/{b}`")
+}
+
+func TestGenerateSendsDerivedContentTypeWhenTheDeclaredOneIsLeftOut(t *testing.T) {
+	out := gen(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "postItem",
+		Parameters:  []model.Parameter{{Name: "Content-Type", In: "header", Value: "text/plain\r\nX-Injected: yes"}},
+		RequestBody: &model.RequestBody{ContentType: "application/json", Payload: map[string]any{"a": 1}},
+	}}}, map[string]*oasresolver.Source{"src": loadSource(t, headerSpec)}, defaultOpts())
+	assertValidJS(t, out)
+	assertContains(t, out, `"Content-Type": "application/json"`)
+	assertNotContains(t, out, `"Content-Type": "text/plain`)
+}
+
+func TestGenerateTreatsCompactAndSpacedJSONTextPayloadsAlike(t *testing.T) {
+	src := map[string]*oasresolver.Source{"b": loadSource(t, bodySpec)}
+	generate := func(payload string) string {
+		return gen(t, model.Workflow{WorkflowID: "wf",
+			Inputs: []model.InputProperty{{Name: "x", Type: "string"}},
+			Steps: []model.Step{{StepID: "c", OperationID: "createThing", RequestBody: &model.RequestBody{
+				ContentType:  "application/json",
+				Payload:      payload,
+				Replacements: []model.Replacement{{Target: "/a", Value: "$inputs.x"}},
+			}}}}, src, defaultOpts())
+	}
+	compact, spaced := generate(`{"a":"$inputs.x"}`), generate(`{ "a": "$inputs.x" }`)
+	for _, line := range strings.Split(spaced, "\n") {
+		if !isJSComment(line) && strings.Contains(line, "$inputs.x") {
+			t.Errorf("spaced form ships the literal expression: line %q", line)
+		}
+	}
+	if compact != spaced {
+		t.Errorf("compact and spaced JSON text payloads differ\n--- compact ---\n%s\n--- spaced ---\n%s", compact, spaced)
 	}
 }
