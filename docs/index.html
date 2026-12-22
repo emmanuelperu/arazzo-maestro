@@ -6,7 +6,8 @@
   tapestries hang in it, like the banner: the "How it works" diagram and
   the closing banner, each on a wooden rod with yarn loops and a fringe.
   Arazzo is Italian for tapestry: steps are the threads. CSS only, no
-  JavaScript, system fonts, local assets only; every animation can be
+  JavaScript, system fonts, local assets only (plus the GoatCounter
+  audience pixel); every animation can be
   paused (WCAG 2.2.2) and stops under prefers-reduced-motion.
 -->
 <html lang="en">
@@ -644,6 +645,7 @@
       .closing .mark { flex-direction: column; }
       .closing .mark span + span::before { display: none; }
     }
+    .pixel { position: absolute; top: 0; left: 0; opacity: 0; }
   </style>
 </head>
 <body>
@@ -1138,8 +1140,9 @@ Failed files:      0 (0.0%)</pre>
           </ul>
         </nav>
       </div>
-      <p class="legal">Apache 2.0. No JavaScript, system fonts, WCAG 2.2 AA. Animations can be paused, and stop when your system asks for reduced motion. <a href="/legal/">Legal notice</a></p>
+      <p class="legal">Apache 2.0. No JavaScript, system fonts, WCAG 2.2 AA. Animations can be paused, and stop when your system asks for reduced motion. <a href="/legal/">Legal notice and privacy</a></p>
     </div>
   </footer>
+  <img class="pixel" src="https://arazzo-maestro.goatcounter.com/count?p=/" alt="" width="1" height="1">
 </body>
 </html>
