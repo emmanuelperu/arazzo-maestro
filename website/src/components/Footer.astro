@@ -3,11 +3,18 @@ import Default from '@astrojs/starlight/components/Footer.astro';
 ---
 
 <Default />
-<p class="legal-link"><a href="/legal/">Legal notice</a></p>
+<p class="legal-link"><a href="/legal/">Legal notice and privacy</a></p>
+<img class="pixel" src={`https://arazzo-maestro.goatcounter.com/count?p=${Astro.url.pathname}`} alt="" width="1" height="1" />
 
 <style>
 	.legal-link {
 		margin-top: 1.5rem;
 		font-size: var(--sl-text-sm);
+	}
+	.pixel {
+		position: absolute;
+		top: 0;
+		left: 0;
+		opacity: 0;
 	}
 </style>
