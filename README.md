@@ -13,7 +13,11 @@
 <h1 align="center">arazzo-maestro</h1>
 
 <p align="center">
-  <strong>Lint &amp; render Arazzo workflows. Single Go binary. Eco-designed. Accessible by default.</strong>
+  <strong>Lint, view and test Arazzo workflows. Single Go binary. Eco-designed. Accessible by default.</strong>
+</p>
+
+<p align="center">
+  <a href="https://arazzo-maestro.dev/">arazzo-maestro.dev</a> · <a href="https://arazzo-maestro.dev/docs/">Documentation</a>
 </p>
 
 <p align="center">
@@ -44,6 +48,43 @@
 
 ---
 
+## Quick start
+
+```bash
+# Install (Go 1.26+)
+go install github.com/emmanuelperu/arazzo-maestro/cmd/arazzo-maestro@latest
+
+# Clone the repo for the sample workflows in examples/
+git clone https://github.com/emmanuelperu/arazzo-maestro.git && cd arazzo-maestro
+```
+
+```console
+$ arazzo-maestro lint examples/shop.arazzo.yaml
+OK: examples/shop.arazzo.yaml, no issues found
+
+$ arazzo-maestro view examples/shop.arazzo.yaml
+wrote dist/happy-path-checkout.html
+wrote dist/payment-refused-path.html
+wrote dist/index.html
+
+$ arazzo-maestro test gen e2e examples/shop.arazzo.yaml
+wrote dist/e2e/hurl/shop/happy-path-checkout.hurl
+wrote dist/e2e/hurl/shop/payment-refused-path.hurl
+```
+
+Open `dist/index.html` in a browser; run the `.hurl` files with [Hurl](https://hurl.dev) against your API (see [Test generation](https://arazzo-maestro.dev/docs/test-generation/)).
+
+Or with Docker, from the repo root:
+
+```bash
+# Build the image locally (~20 MB FROM scratch)
+docker build --build-arg VERSION=0.8.0 -t arazzo-maestro:0.8.0 .
+# Mount cwd into /work AND set it as workdir, so relative paths
+# (e.g. examples/shop.arazzo.yaml, dist/) resolve against your host cwd.
+docker run --rm -v "$PWD":/work -w /work arazzo-maestro:0.8.0 \
+  view examples/shop.arazzo.yaml
+```
+
 ## What it does
 
 `arazzo-maestro` is a CLI that turns [Arazzo](https://spec.openapis.org/arazzo/latest.html) workflow specifications into something useful for the rest of your team:
@@ -71,27 +112,6 @@ themes.yml (opt.)        ──┘                       └─►  test perf �
 | Accessibility-first | ✅ WCAG 2.2 AA contrasts, semantic HTML, `aria-hidden` on decoratives | An a11y testing tool |
 
 See ["What makes us different"](#what-makes-us-different) below for the longer take.
-
-## Quick start
-
-```bash
-# Install (Go 1.26+)
-go install github.com/emmanuelperu/arazzo-maestro/cmd/arazzo-maestro@latest
-
-# Or build the Docker image locally (~20 MB FROM scratch)
-docker build --build-arg VERSION=0.8.0 -t arazzo-maestro:0.8.0 .
-# Mount cwd into /work AND set it as workdir, so relative paths
-# (e.g. examples/shop.arazzo.yaml, dist/) resolve against your host cwd.
-docker run --rm -v "$PWD":/work -w /work arazzo-maestro:0.8.0 \
-  view examples/shop.arazzo.yaml
-
-# Lint
-arazzo-maestro lint examples/shop.arazzo.yaml
-
-# Render every examples/*.arazzo.yaml in every built-in theme
-make dist
-open dist/shop/light/index.html
-```
 
 ## Visual preview
 
