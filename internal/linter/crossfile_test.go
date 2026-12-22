@@ -455,3 +455,43 @@ func TestCrossFileAsyncAPISourceChecks(t *testing.T) {
 		})
 	}
 }
+
+// Spec 1.1.0, Step operationId: "If multiple (non arazzo type)
+// sourceDescriptions are defined, then the operationId MUST be specified
+// using a Runtime Expression": arazzo sources do not count.
+func TestCrossFileShortOperationIDIgnoresArazzoSources(t *testing.T) {
+	const (
+		openapi        = "  - name: api\n    url: ./openapi.yaml\n    type: openapi\n"
+		openapiNoType  = "  - name: api\n    url: ./openapi.yaml\n"
+		otherOpenAPI   = "  - name: other\n    url: ./openapi.yaml\n    type: openapi\n"
+		arazzoSource   = "  - name: flows\n    url: ./flows.arazzo.yaml\n    type: arazzo\n"
+		asyncapiSource = "  - name: events\n    url: ./events.asyncapi.yaml\n    type: asyncapi\n"
+	)
+	tests := []struct {
+		name, sources, operationID, want string // want "" means no finding
+	}{
+		{"openapi then arazzo", openapi + arazzoSource, "ping", ""},
+		{"arazzo then openapi", arazzoSource + openapi, "ping", ""},
+		{"untyped openapi and arazzo", openapiNoType + arazzoSource, "ping", ""},
+		{"unknown operation resolved against the openapi source", arazzoSource + openapi, "nope", `operation "nope" not found in source "api"`},
+		{"two openapi sources and arazzo", openapi + arazzoSource + otherOpenAPI, "ping", "unqualified operationId"},
+		{"openapi and asyncapi", openapi + asyncapiSource, "ping", "unqualified operationId"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "arazzo: \"1.1.0\"\ninfo: { title: t, version: \"1.0.0\" }\nsourceDescriptions:\n" + tt.sources +
+				"workflows:\n  - workflowId: wf\n    steps:\n      - stepId: a\n        operationId: " + tt.operationID + "\n"
+			_, base := setupArazzoProject(t, src, tinyOpenAPI)
+			issues := lintCrossFile(t.Context(), mustParse(t, src), base, oasresolver.DefaultRemoteOptions())
+			if tt.want == "" {
+				for _, issue := range issues {
+					t.Errorf("unexpected finding: %s", issue)
+				}
+				return
+			}
+			if !containsMessage(issues, tt.want) {
+				t.Errorf("want a finding containing %q, got %v", tt.want, issues)
+			}
+		})
+	}
+}
