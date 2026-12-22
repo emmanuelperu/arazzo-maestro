@@ -36,13 +36,7 @@ func lintCrossFile(ctx context.Context, doc *model.ArazzoDocument, basePath stri
 	if basePath != "" {
 		index, async, issues = buildOperationIndex(ctx, doc, basePath, remote)
 	}
-	// When a single source is declared and a step uses the short
-	// `operationId: foo` form, we resolve `foo` against this source.
-	var implicitSource string
-	if len(doc.SourceDescriptions) == 1 {
-		implicitSource = doc.SourceDescriptions[0].Name
-	}
-	multipleSources := len(doc.SourceDescriptions) > 1
+	implicitSource, multipleSources := shortOperationSource(doc.SourceDescriptions)
 	// Declared type per source: operation references must land on an
 	// openapi source, and LoadAll skips the other types without a
 	// SourceResult, so absence from the index is only benign (already
@@ -60,6 +54,28 @@ func lintCrossFile(ctx context.Context, doc *model.ArazzoDocument, basePath stri
 		}
 	}
 	return issues
+}
+
+// shortOperationSource returns the source a short `operationId: foo`
+// resolves to, or ambiguous when several compete. Per the spec only non
+// arazzo sources compete; with none, every source does, so a short
+// operationId still lands on a type error rather than passing.
+func shortOperationSource(sources []model.SourceDescription) (name string, ambiguous bool) {
+	var candidates []string
+	for _, s := range sources {
+		if s.Type != "arazzo" {
+			candidates = append(candidates, s.Name)
+		}
+	}
+	if len(candidates) == 0 {
+		for _, s := range sources {
+			candidates = append(candidates, s.Name)
+		}
+	}
+	if len(candidates) == 1 {
+		return candidates[0], false
+	}
+	return "", len(candidates) > 1
 }
 
 // nonOpenAPISource returns the declared type when it prevents operation

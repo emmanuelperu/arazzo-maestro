@@ -26,13 +26,15 @@ type InputProperty struct {
 // hold the resolved component (inlined at parse time), or stay zero
 // when the reference does not resolve (the linter reports it).
 // Inherited marks a copy merged in from the workflow-level `parameters`
-// defaults, which apply to every step unless overridden.
+// defaults, which apply to every step unless overridden. Component
+// names the components.parameters entry a resolved reference inlined.
 type Parameter struct {
 	Name      string
 	In        string
 	Value     any
 	Reference string
 	Inherited bool
+	Component string
 }
 
 // RequestBody mirrors the optional `requestBody` block of a step.
