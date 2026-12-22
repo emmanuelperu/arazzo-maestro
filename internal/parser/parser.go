@@ -298,7 +298,9 @@ func resolveParameterRefs(params []model.Parameter, components model.Components)
 			// An explicit `value: null` is indistinguishable from an
 			// omitted value here and keeps the component's value.
 			override := p.Value
+			name, _ := ComponentRefName(p.Reference, "parameters")
 			*p = comp
+			p.Component = name
 			if override != nil {
 				p.Value = override
 			}
