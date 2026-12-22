@@ -14,7 +14,7 @@
 # digest, and a literal tag (no ARG) lets Dependabot bump both.
 
 # ---- builder ------------------------------------------------------------
-FROM golang:1.26.12-alpine@sha256:426fae1bef2c468880e78a07e6d4ebf66488d516850a135b8fa2e8abdf45f3dd AS builder
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS builder
 
 WORKDIR /src
 
