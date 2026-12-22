@@ -43,6 +43,7 @@
 - [x] Generated tests: OpenAPI path keys are percent-encoded, headers that HTTP cannot carry are left out with a `not sent:` comment, inputs named after a JS global or a Hurl function are renamed, non-string values are sent as JSON and Hurl keeps edge spaces ([#208](https://github.com/emmanuelperu/arazzo-maestro/issues/208))
 - [x] Generated tests: a literal `{{` in a parameter value is sent as text, Hurl regex criteria that Hurl's regex engine would reject stay `not checked:` comments, and k6 percent-encodes control characters in a querystring ([#200](https://github.com/emmanuelperu/arazzo-maestro/issues/200))
 - [x] AsyncAPI: `lint` resolves local AsyncAPI 3.x documents (root operations and channels, `action` matching) ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)); 2.x documents and HTTPS AsyncAPI sources keep a "not checked" warning
+- [x] Lint closer to the spec: action parameters (missing `reference`, duplicates, `in` used), duplicate step and workflow parameters, `$inputs` names missing from the workflow `inputs` (warning), short `operationId` next to an `arazzo` source ([#211](https://github.com/emmanuelperu/arazzo-maestro/issues/211))
 
 ## Planned
 

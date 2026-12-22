@@ -62,16 +62,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    # Branch protection requires "test (macos-latest)", so a docs-only pull
-    # request still reports that check, from an Ubuntu runner that skips
-    # every step: a skipped matrix job would never report its expanded name.
-    runs-on: ${{ (matrix.os == 'macos-latest' && needs.changes.outputs.code != 'true') && 'ubuntu-latest' || matrix.os }}
+    # Branch protection requires both "test (...)" checks, so a docs-only pull
+    # request still reports them, from an Ubuntu runner that skips every
+    # step: a skipped matrix job would never report its expanded name.
+    runs-on: ${{ needs.changes.outputs.code == 'true' && matrix.os || 'ubuntu-latest' }}
     env:
-      RUN: ${{ matrix.os != 'macos-latest' || needs.changes.outputs.code == 'true' }}
+      RUN: ${{ needs.changes.outputs.code }}
     steps:
-      - name: Skip the macOS build for a docs-only change
+      - name: Skip the build for a docs-only change
         if: env.RUN != 'true'
-        run: echo "::notice::Only docs/ or Markdown changed, macOS build skipped"
+        run: echo "::notice::Only docs/ or Markdown changed, build skipped"
 
       - name: Checkout
         if: env.RUN == 'true'
@@ -114,20 +114,31 @@ jobs:
 
   golangci-lint:
     name: golangci-lint
+    # Required check: always reported, every step skipped on a docs-only change.
+    needs: changes
     runs-on: ubuntu-latest
+    env:
+      RUN: ${{ needs.changes.outputs.code }}
     steps:
+      - name: Skip golangci-lint for a docs-only change
+        if: env.RUN != 'true'
+        run: echo "::notice::Only docs/ or Markdown changed, golangci-lint skipped"
+
       - name: Checkout
+        if: env.RUN == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go
+        if: env.RUN == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: golangci-lint
+        if: env.RUN == 'true'
         # The action major is kept in sync with the binary major:
         # action @v9 supports golangci-lint v2.x (which our
         # .golangci.yml requires — `version: "2"` header). Earlier
@@ -141,23 +152,35 @@ jobs:
 
   govulncheck:
     name: govulncheck
+    # Required check: always reported, every step skipped on a docs-only change.
+    needs: changes
     runs-on: ubuntu-latest
+    env:
+      RUN: ${{ needs.changes.outputs.code }}
     steps:
+      - name: Skip govulncheck for a docs-only change
+        if: env.RUN != 'true'
+        run: echo "::notice::Only docs/ or Markdown changed, govulncheck skipped"
+
       - name: Checkout
+        if: env.RUN == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Go
+        if: env.RUN == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Install govulncheck
+        if: env.RUN == 'true'
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
       - name: govulncheck ./...
+        if: env.RUN == 'true'
         run: govulncheck ./...
 
   # Fails when the release-bound facts of the landing page, README, recipes
