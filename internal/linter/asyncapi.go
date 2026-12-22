@@ -155,7 +155,10 @@ func checkAsyncOperation(step model.Step, path, opID, sourceName string, async a
 		return []Issue{{
 			Severity: SeverityWarning,
 			Path:     path,
-			Message:  fmt.Sprintf("step action %q differs from action %q of operation %q in source %q", step.Action, action, opID, sourceName),
+			Message: fmt.Sprintf(
+				"step action %q differs from action %q of operation %q in source %q: possibly a perspective difference (the workflow may describe the client, the AsyncAPI document the server), see OAI/Arazzo-Specification#692",
+				step.Action, action, opID, sourceName,
+			),
 		}}
 	}
 	return nil
