@@ -102,7 +102,7 @@ Lints the document first, like [`test gen e2e`](#test-gen-e2e): a lint error exi
 | `--workflow` | all | Only run this workflow |
 | `--format` | `hurl` | Test format (only `hurl` today) |
 
-The header of each generated file lists the inputs the workflow expects, including the credential of any OpenAPI `securitySchemes` entry the operations require (an input named after the scheme, e.g. `--variable bearerAuth=<token>`). A workflow that calls two APIs takes one base URL per source:
+The header of each generated file lists the inputs the workflow expects, including the credential of any OpenAPI `securitySchemes` entry the operations require (an input named after the scheme, e.g. `--variable bearerAuth=<token>`, prefixed with the source name when two sources share a scheme name, e.g. `hotels_bearerAuth`). A workflow that calls two APIs takes one base URL per source:
 
 ```bash
 arazzo-maestro test run e2e examples/travel.arazzo.yaml \
