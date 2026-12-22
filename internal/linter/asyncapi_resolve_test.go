@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
+	"github.com/emmanuelperu/arazzo-maestro/internal/parser"
 )
 
 const (
@@ -413,5 +414,159 @@ workflows:
 			}
 			t.Errorf("want an error at %s on the arazzo source, got %v", field, issues)
 		})
+	}
+}
+
+// Until OAI/Arazzo-Specification#692 settles whose side a step's action
+// describes, a mismatch is a possible perspective difference: the spec's
+// own 1.1.0 example sends on an operation its AsyncAPI document receives.
+func TestLintPresentsActionMismatchAsPerspectiveDifference(t *testing.T) {
+	tests := []struct {
+		name, old, replacement, path, stepAction, opAction, opID string
+	}{
+		{"send on a receive operation", confirmChannelRef + "\n        action: receive\n        correlationId: $inputs.correlationId",
+			"operationId: $sourceDescriptions.events.confirmOrder\n        action: send", confirmOrderPath, "send", "receive", "confirmOrder"},
+		{"receive on a send operation", "action: send", "action: receive", placeOrderPath, "receive", "send", "placeOrder"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := lintAsync(t, replaceOnce(t, asyncDoc, tt.old, tt.replacement), eventsAsyncAPI)
+			var mismatches []Issue
+			for _, issue := range issues {
+				if namesBothActions(issue, tt.path) {
+					mismatches = append(mismatches, issue)
+				}
+			}
+			if len(mismatches) != 1 {
+				t.Fatalf("want exactly one action finding at %s, got %v", tt.path, issues)
+			}
+			got := mismatches[0]
+			if got.Severity != SeverityWarning {
+				t.Errorf("an action difference stays a warning, got %s", got)
+			}
+			for _, part := range []string{
+				fmt.Sprintf("%q", tt.stepAction), fmt.Sprintf("%q", tt.opAction),
+				tt.opID, `"events"`, "perspective", "Arazzo-Specification#692",
+			} {
+				if !strings.Contains(got.Message, part) {
+					t.Errorf("the action finding must contain %q, got %q", part, got.Message)
+				}
+			}
+		})
+	}
+}
+
+// actionFindings returns the findings lint reports on the action field
+// of the step at stepPath.
+func actionFindings(issues []Issue, stepPath string) []Issue {
+	var out []Issue
+	for _, issue := range issues {
+		if issue.Path == stepPath+".action" {
+			out = append(out, issue)
+		}
+	}
+	return out
+}
+
+// The 1.1 schema's asyncapi-step-object requires action, but a step on
+// an asyncapi source also matches the openapi branch; the source type
+// is known from sourceDescriptions, so lint warns (action is OPTIONAL
+// per the 5.8 preamble, hence not an error).
+func TestLintWarnsWhenAsyncAPIOperationStepHasNoAction(t *testing.T) {
+	tests := []struct {
+		name, src string
+	}{
+		{"short operationId, single asyncapi source", replaceOnce(t, singleAsyncSourceDoc, "        action: send\n", "")},
+		{"qualified operationId", replaceOnce(t, asyncDoc, placeOrderRef+"\n        action: send\n", placeOrderRef+"\n")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertMissingActionWarning(t, lintAsync(t, tt.src, eventsAsyncAPI), placeOrderPath)
+		})
+	}
+}
+
+// Only the declared source type matters: the warning does not wait for
+// the AsyncAPI document to load.
+func TestLintWarnsOnMissingActionWithoutLoadingTheAsyncAPIDocument(t *testing.T) {
+	noAction := replaceOnce(t, asyncDoc, placeOrderRef+"\n        action: send\n", placeOrderRef+"\n")
+	tests := []struct {
+		name, src string
+	}{
+		{"asyncapi file missing", noAction},
+		{"remote asyncapi source not fetched", replaceOnce(t, noAction, "url: ./events.asyncapi.yaml", "url: https://events.example.invalid/asyncapi.yaml")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues, err := LintFile(t.Context(), writeAsyncProject(t, tt.src, false), oasresolver.DefaultRemoteOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertMissingActionWarning(t, issues, placeOrderPath)
+		})
+	}
+}
+
+func assertMissingActionWarning(t *testing.T, issues []Issue, stepPath string) {
+	t.Helper()
+	found := actionFindings(issues, stepPath)
+	if len(found) != 1 {
+		t.Fatalf("want exactly one finding at %s.action, got %v", stepPath, issues)
+	}
+	if found[0].Severity != SeverityWarning {
+		t.Errorf("a missing action is a warning, not an error: %s", found[0])
+	}
+	for _, part := range []string{"action", "missing", "asyncapi"} {
+		if !strings.Contains(found[0].Message, part) {
+			t.Errorf("the missing-action warning must contain %q, got %q", part, found[0].Message)
+		}
+	}
+}
+
+// action only applies to asyncapi steps, and a channelPath step without
+// action is already refused by the 1.1 schema: neither gets a new finding.
+func TestLintDoesNotRequireActionOutsideAsyncAPIOperationSteps(t *testing.T) {
+	openapiOmittedType := `
+arazzo: "1.1.0"
+info: { title: t, version: "1.0.0" }
+sourceDescriptions:
+  - name: api
+    url: ./openapi.yaml
+workflows:
+  - workflowId: wf
+    steps:
+      - stepId: ping
+        operationId: ping
+        successCriteria:
+          - condition: $statusCode == 200
+`
+	tests := []struct {
+		name, src, stepPath string
+	}{
+		{"openapi step", asyncDoc, "workflows[wf].steps[ping]"},
+		{"openapi step, type omitted", openapiOmittedType, "workflows[wf].steps[ping]"},
+		{"channelPath step", replaceOnce(t, asyncDoc, confirmChannelRef+"\n        action: receive\n        correlationId: $inputs.correlationId\n", confirmChannelRef+"\n"), confirmOrderPath},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc, err := parser.ParseBytes([]byte(tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if found := actionFindings(lintSemantic(doc), tt.stepPath); len(found) != 0 {
+				t.Errorf("want no semantic finding at %s.action, got %v", tt.stepPath, found)
+			}
+		})
+	}
+}
+
+// The published 1.1 schema rejects action next to operationPath (OAI#657,
+// see docs/SPEC_COMPLIANCE.md): asking for one would trade a warning for
+// a schema error, so an operationPath step without action gets nothing.
+func TestLintDoesNotRequireActionOnAsyncAPIOperationPathStep(t *testing.T) {
+	operationPathRef := "operationPath: '{$sourceDescriptions.events.url}#/operations/placeOrder'"
+	src := replaceOnce(t, asyncDoc, placeOrderRef+"\n        action: send\n", operationPathRef+"\n")
+	if found := actionFindings(lintAsync(t, src, eventsAsyncAPI), placeOrderPath); len(found) != 0 {
+		t.Errorf("want no finding at %s.action on an operationPath step, got %v", placeOrderPath, found)
 	}
 }

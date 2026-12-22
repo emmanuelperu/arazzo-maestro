@@ -50,6 +50,7 @@ Arazzo step features translated:
 | `step.outputs`             | `[Captures]` with `jsonpath` / `status` / `header`; a 1.1 Selector Object on `$response.body` too (`jsonpointer`, or RFC 9535 `jsonpath` as written) |
 | `step.successCriteria`     | status line + `[Asserts]` (see below)         |
 | `requestBody.contentType`  | `Content-Type:` header (falls back to the operation's declared type when omitted) |
+| `requestBody.payload`      | a string as is; a structured payload as JSON whatever the content type, or `[FormParams]` under `application/x-www-form-urlencoded`; a literal `{{` is escaped as `\u007b` under a JSON type only, elsewhere a warning comment flags it |
 | `requestBody.replacements` | applied to the payload (RFC 6901 target) before substitution, echoed as comments; `jsonpath` / `xpath` targets (1.1 `targetSelectorType`) are flagged as not applied |
 | `$inputs.foo`              | `{{foo}}` (Hurl variable)                     |
 | `{$inputs.foo}` embedded in text | `{{foo}}` inside the string             |

@@ -23,8 +23,8 @@ arazzo-maestro lint <file>... [flags]
 Runs three passes on each file:
 
 1. **JSON Schema**: the official Arazzo schema (1.0 or 1.1, picked by the document's `arazzo` version): types, required fields, enums, patterns.
-2. **Semantic rules**: unique `workflowId` and `stepId` (a control character in one is an error, any other id outside the spec's recommended `[A-Za-z0-9_-]+` a warning), `$steps.<id>.outputs.<name>` references that resolve, no reference to a later step.
-3. **Cross-file**: loads every OpenAPI document listed under `sourceDescriptions` and checks that each `operationId` (short or `$sourceDescriptions.<name>.<op>`) and `operationPath` points at an operation that exists. Local AsyncAPI 3.x sources are read too: their `operationId`, `operationPath` (`#/operations/<id>`) and `channelPath` references must exist, and a step `action` that differs from the operation's is a warning; an AsyncAPI 2.x document or an HTTPS AsyncAPI source keeps a "not checked" warning.
+2. **Semantic rules**: unique `workflowId` and `stepId` (a control character in one is an error, any other id outside the spec's recommended `[A-Za-z0-9_-]+` a warning), `$steps.<id>.outputs.<name>` references that resolve, no reference to a later step, and a warning for an `operationId` step on an `asyncapi` source without `action` (`operationPath` steps are exempt: the published 1.1 schema refuses `action` there, [OAI#657](https://github.com/OAI/Arazzo-Specification/issues/657)).
+3. **Cross-file**: loads every OpenAPI document listed under `sourceDescriptions` and checks that each `operationId` (short or `$sourceDescriptions.<name>.<op>`) and `operationPath` points at an operation that exists. Local AsyncAPI 3.x sources are read too: their `operationId`, `operationPath` (`#/operations/<id>`) and `channelPath` references must exist, and a step `action` that differs from the operation's is a warning (a possible client/server perspective difference, [OAI#692](https://github.com/OAI/Arazzo-Specification/issues/692)); an AsyncAPI 2.x document or an HTTPS AsyncAPI source keeps a "not checked" warning.
 
 Output is one finding per line, prefixed `[error]` or `[warning]`; details such as a source's load errors follow on tab-indented continuation lines, and control characters from the document are printed escaped. With several files, each line is prefixed with its file, so a pre-commit hook can pass every staged file at once.
 
@@ -102,7 +102,7 @@ Lints the document first, like [`test gen e2e`](#test-gen-e2e): a lint error exi
 | `--workflow` | all | Only run this workflow |
 | `--format` | `hurl` | Test format (only `hurl` today) |
 
-The header of each generated file lists the inputs the workflow expects, including the credential of any OpenAPI `securitySchemes` entry the operations require (an input named after the scheme, e.g. `--variable bearerAuth=<token>`). A workflow that calls two APIs takes one base URL per source:
+The header of each generated file lists the inputs the workflow expects, including the credential of any OpenAPI `securitySchemes` entry the operations require (an input named after the scheme, e.g. `--variable bearerAuth=<token>`, prefixed with the source name when two sources share a scheme name, e.g. `hotels_bearerAuth`). A workflow that calls two APIs takes one base URL per source:
 
 ```bash
 arazzo-maestro test run e2e examples/travel.arazzo.yaml \

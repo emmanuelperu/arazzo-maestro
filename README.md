@@ -142,7 +142,7 @@ The Makefile iterates over `examples/*.arazzo.yaml`: adding a new file requires 
 ### 🔍 Three-pass linter
 
 1. **JSON Schema**: embedded official OAI Arazzo schemas (1.0 and 1.1, picked by the document's `arazzo` version). Catches types, required fields, enums, formats, regex.
-2. **Semantic rules**: uniqueness of `workflowId` / `stepId` (a control character in one is rejected, an id outside the recommended `[A-Za-z0-9_-]+` warned), resolution of `$steps.X.outputs.Y` references, no forward references between steps.
+2. **Semantic rules**: uniqueness of `workflowId` / `stepId` (a control character in one is rejected, an id outside the recommended `[A-Za-z0-9_-]+` warned), resolution of `$steps.X.outputs.Y` references, no forward references between steps, a warning for an `operationId` step on an `asyncapi` source without `action`.
 3. **Cross-file**: loads each `sourceDescriptions[].url` from local disk (or over HTTPS with the opt-in `--allow-remote`), indexes operations, validates that every step reference (`operationId`, short form or qualified `$sourceDescriptions.<name>.<op>`, and `operationPath` JSON pointers) points at an operation that exists in an `openapi`-typed source; references into a local AsyncAPI 3.x source (`operationId`, `operationPath`, `channelPath`) are checked against its root `operations` and `channels`, with a warning when the step `action` differs from the operation's. Offline by default; plain HTTP is always refused.
 
 ```text
@@ -371,7 +371,7 @@ Published at [arazzo-maestro.dev/docs](https://arazzo-maestro.dev/docs/).
 | Binary size (`-s -w -trimpath`) | ~20 MB |
 | Docker image (`FROM scratch`) | ~20 MB |
 | Direct dependencies | 4 (`cobra`, `yaml.v3`, `jsonschema`, `libopenapi`) |
-| Lines of Go (excl. tests) | ~10,200 |
+| Lines of Go (excl. tests) | ~10,400 |
 | Test coverage | parser 91 %, linter 92 %, oasresolver 93 %, hurlgen 97 %, k6gen 98 %, expr 99 %, payload 92 %, mermaidgen 96 %, mdgen 84 %, mcpgen 93 %, theme 87 %, renderer 84 %, model 90 %, cmd 88 % |
 | Built-in themes WCAG AA conformance | 100 % of the pairs `theme.Audit()` checks (text 4.5:1, borders 3:1) |
 
