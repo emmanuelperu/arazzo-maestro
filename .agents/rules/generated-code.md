@@ -29,7 +29,8 @@ get distinct names.
 
 A `workflowId` or any other document value used as a file name goes
 through `model.Workflow.FileName` (or an equivalent check): no path
-separator, no dot-only name, `filepath.IsLocal` must hold.
+separator, no dot-only name, no control character, `filepath.IsLocal`
+must hold.
 
 ### G4, Parsing survives hostile YAML
 
