@@ -68,6 +68,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/expr"
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
@@ -934,7 +935,8 @@ func paramText(v any) string {
 
 // templateValue renders the whole-query-string parameter for the backtick
 // URL literal, unencoded since it is already a query string: declared
-// runtime expressions become ${identifier}, literal text is escaped.
+// runtime expressions become ${identifier}, literal text is escaped and
+// its control characters percent-encoded, as hurlgen sends them.
 func templateValue(v any, ids *identTable) string {
 	if s, ok := v.(string); ok {
 		if jsExpr, isExpr := exprIdent(s, ids); isExpr {
@@ -943,14 +945,28 @@ func templateValue(v any, ids *identTable) string {
 		// The value lands inside the request's backtick URL literal, so
 		// literal text must be escaped; the {$expr} pattern survives the
 		// escaper untouched.
-		return expr.EmbeddedRe.ReplaceAllStringFunc(jsTemplateEscaper.Replace(s), func(m string) string {
+		return expr.EmbeddedRe.ReplaceAllStringFunc(jsTemplateEscaper.Replace(percentEncodeControls(s)), func(m string) string {
 			if jsExpr, isExpr := exprIdent(m[1:len(m)-1], ids); isExpr {
 				return "${" + jsExpr + "}"
 			}
 			return m
 		})
 	}
-	return jsTemplateEscaper.Replace(paramText(v))
+	return jsTemplateEscaper.Replace(percentEncodeControls(paramText(v)))
+}
+
+func percentEncodeControls(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if !unicode.IsControl(r) {
+			b.WriteRune(r)
+			continue
+		}
+		for _, c := range []byte(string(r)) {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
 }
 
 // headerValue renders a header parameter as a JS expression: declared

@@ -2,6 +2,9 @@ package hurlgen
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	neturl "net/url"
 	"os"
 	"os/exec"
@@ -9,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"unicode"
 
@@ -1478,6 +1482,223 @@ func TestGenerateKeepsLiteralBracesBesidePathTemplates(t *testing.T) {
 			}
 			if u := parsed.Entries[0].Request.URL; !strings.Contains(u, "{{x}}") {
 				t.Errorf("Hurl reads URL %q, want the input x to fill the path", u)
+			}
+		})
+	}
+}
+
+// runHurlAgainst runs the generated file with hurl against a local
+// server, y bound to "Y", and returns what fn read from each request.
+// ok=false when hurl is missing.
+func runHurlAgainst(t *testing.T, out string, fn func(r *http.Request) string) ([]string, bool) {
+	t.Helper()
+	bin, err := exec.LookPath("hurl")
+	if err != nil {
+		t.Log("hurl not on PATH, run check skipped")
+		return nil, false
+	}
+	var mu sync.Mutex
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, fn(r))
+		mu.Unlock()
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "run.hurl")
+	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if msg, err := exec.Command(bin, "--no-output", "--variable", "baseUrl="+srv.URL, "--variable", "y=Y", path).CombinedOutput(); err != nil {
+		t.Errorf("hurl run: %v\n%s", err, msg)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return got, true
+}
+
+func TestGenerateKeepsLiteralTemplatesInParameterValuesLiteral(t *testing.T) {
+	const value = "lit {{z}} {$inputs.y}"
+	const sent = "lit {{z}} Y"
+	inputs := []model.InputProperty{{Name: "y", Type: "string"}}
+	cookieValue := func(r *http.Request) string {
+		v, _ := strings.CutPrefix(r.Header.Get("Cookie"), "c=")
+		return v
+	}
+	for _, c := range []struct {
+		location string
+		step     model.Step
+		read     func(r *http.Request) string
+	}{
+		{"header", model.Step{StepID: "s", OperationID: "postItem", Parameters: []model.Parameter{{Name: "X-H", In: "header", Value: value}}},
+			func(r *http.Request) string { return r.Header.Get("X-H") }},
+		{"query", model.Step{StepID: "s", OperationID: "postItem", Parameters: []model.Parameter{{Name: "q", In: "query", Value: value}}},
+			func(r *http.Request) string { return r.URL.Query().Get("q") }},
+		{"cookie", model.Step{StepID: "s", OperationID: "postItem", Parameters: []model.Parameter{{Name: "c", In: "cookie", Value: value}}},
+			cookieValue},
+		{"form", model.Step{StepID: "s", OperationID: "postItem", RequestBody: &model.RequestBody{Payload: map[string]any{"f": value}}},
+			func(r *http.Request) string { return r.PostFormValue("f") }},
+		{"querystring", model.Step{StepID: "s", OperationID: "postItem", Parameters: []model.Parameter{{Name: "raw", In: "querystring", Value: "q=" + value}}},
+			func(r *http.Request) string { return r.URL.Query().Get("q") }},
+		{"path", model.Step{StepID: "s", OperationID: "getItem", Parameters: []model.Parameter{
+			{Name: "id", In: "path", Value: value}, {Name: "sub", In: "path", Value: "s"}}},
+			func(r *http.Request) string {
+				return strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/items/"), "/s")
+			}},
+	} {
+		t.Run(c.location, func(t *testing.T) {
+			out := mustGenerate(t, model.Workflow{WorkflowID: "wf", Inputs: inputs, Steps: []model.Step{c.step}},
+				map[string]*oasresolver.Source{"items": loadSource(t, itemSpec)})
+			live := false
+			for _, line := range strings.Split(out, "\n") {
+				if strings.HasPrefix(line, "#") {
+					continue
+				}
+				if strings.Contains(line, "{{z}}") {
+					t.Errorf("literal {{z}} written as a live Hurl template: line %q", line)
+				}
+				live = live || strings.Contains(line, "{{y}}")
+			}
+			if !live {
+				t.Errorf("the $inputs.y expression is not the {{y}} template")
+			}
+			assertHurlParses(t, out)
+			got, ok := runHurlAgainst(t, out, c.read)
+			if !ok {
+				return
+			}
+			if len(got) != 1 || got[0] != sent {
+				t.Errorf("server received %s values %q, want [%q]", c.location, got, sent)
+			}
+			if t.Failed() {
+				t.Logf("--- output ---\n%s", out)
+			}
+		})
+	}
+}
+
+// matchesAgainstSample runs the generated file with hurl against a local
+// server whose X-Id header and body are both sample; it reports whether
+// every assert passed. ok=false when hurl is missing.
+func matchesAgainstSample(t *testing.T, out, sample string) (passed, ok bool) {
+	t.Helper()
+	bin, err := exec.LookPath("hurl")
+	if err != nil {
+		t.Log("hurl not on PATH, run check skipped")
+		return false, false
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Id", sample)
+		_, _ = w.Write([]byte(sample))
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "run.hurl")
+	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := exec.Command(bin, "--no-output", "--variable", "baseUrl="+srv.URL, path).CombinedOutput()
+	if err != nil {
+		t.Logf("hurl run: %v\n%s", err, msg)
+	}
+	return err == nil, true
+}
+
+// bodyMatches is the expected assert line for a body pattern written as is.
+func bodyMatches(pattern string) string {
+	return "^" + regexp.QuoteMeta("body matches /"+pattern+"/") + "$"
+}
+
+// Patterns are only asserted when Hurl's Rust regex reads them as Go's
+// RE2 does; control characters are written as \x{..} escapes.
+func TestGenerateDegradesRegexCriteriaHurlCannotReadToComments(t *testing.T) {
+	for _, c := range []struct {
+		name, context, pattern string
+		// assertRe matches the expected `matches` line; "" means the
+		// criterion must stay a `# not checked:` comment.
+		assertRe string
+		// sample is a header and body value the assert must match at run time.
+		sample string
+	}{
+		{"plain header pattern", "$response.header.X-Id", "^[a-z]+-[0-9]+$", `^header "X-Id" matches /\^\[a-z\]\+-\[0-9\]\+\$/$`, "ab-12"},
+		{"plain body pattern", "$response.body", "^ok", `^body matches /\^ok/$`, "ok"},
+		{"header control character", "$response.header.X-Id", "a\x01b", `^header "X-Id" matches /a\\x\{0*1\}b/$`, "a\x01b"},
+		{"body tab", "$response.body", "a\tb", `^body matches /a\\x\{0*9\}b/$`, "a\tb"},
+		{"body newline", "$response.body", "a\nb", `(?i)^body matches /a\\x\{0*a\}b/$`, "a\nb"},
+		{"escaped brace", "$response.body", `\{`, `^body matches /\\\{/$`, "{"},
+		{"brace in class", "$response.body", "[{]", `^body matches /\[\{\]/$`, "{"},
+		{"exact repetition", "$response.body", "a{2}", `^body matches /a\{2\}/$`, "aa"},
+		{"open repetition", "$response.body", "a{2,}", `^body matches /a\{2,\}/$`, "aaa"},
+		{"bounded repetition", "$response.body", "a{2,3}", `^body matches /a\{2,3\}/$`, "aaa"},
+		{"POSIX class", "$response.body", "[[:alpha:]]", bodyMatches("[[:alpha:]]"), "a"},
+		{"escaped bracket in class", "$response.body", `[\[]`, bodyMatches(`[\[]`), "["},
+		{"Unicode letter class", "$response.body", `^\p{L}+$`, bodyMatches(`^\p{L}+$`), "été"},
+		{"hex escape with braces", "$response.body", `\x{e9}`, bodyMatches(`\x{e9}`), "é"},
+		{"negated Unicode script", "$response.body", `\P{Greek}`, bodyMatches(`\P{Greek}`), "a"},
+		{"bracket in class", "$response.body", "[[]", "", ""},
+		{"bracket in class between letters", "$response.body", "a[[]b", "", ""},
+		{"quoted literal", "$response.body", `\Qa.b\E`, "", ""},
+		{"leading bracket in class with brace", "$response.body", "[]{]", bodyMatches("[]{]"), "]"},
+		{"negated leading bracket in class", "$response.body", "[^]x]", bodyMatches("[^]x]"), "a"},
+		{"leading bracket class then open bracket", "$response.body", "[][]", "", ""},
+		{"leading bracket class with nested open bracket", "$response.body", "[]a[]", "", ""},
+		{"negated leading bracket class then open bracket", "$response.body", "[^][]", "", ""},
+		{"header baseUrl template", "$response.header.X-Id", "{{baseUrl}}", "", ""},
+		{"body unknown template", "$response.body", "a{{x}}b", "", ""},
+		{"status template", "$statusCode", "{{2}}", "", ""},
+		{"body pointer template", "$response.body#/a", "^{{x}}$", "", ""},
+		{"literal brace word", "$response.body", "a{x}", "", ""},
+		{"lone open brace", "$response.body", "{", "", ""},
+		{"trailing open brace", "$response.body", "a{", "", ""},
+		{"unclosed repetition", "$response.body", "a{1", "", ""},
+		{"braced word", "$response.body", "{a}", "", ""},
+		{"repetition without minimum", "$response.body", "x{,2}", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := regexp.Compile(c.pattern); err != nil {
+				t.Fatalf("fixture %q is not a valid RE2 pattern: %v", c.pattern, err)
+			}
+			out := mustGenerate(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{
+				{StepID: "s", OperationID: "postItem", SuccessCriteria: []model.SuccessCriterion{
+					{Context: c.context, Type: "regex", Condition: c.pattern},
+				}},
+			}}, map[string]*oasresolver.Source{"items": loadSource(t, itemSpec)})
+			var matchLines []string
+			for _, line := range strings.Split(out, "\n") {
+				if !strings.HasPrefix(line, "#") && strings.Contains(line, " matches ") {
+					matchLines = append(matchLines, line)
+				}
+			}
+			if c.assertRe != "" {
+				if len(matchLines) != 1 || !regexp.MustCompile(c.assertRe).MatchString(matchLines[0]) {
+					t.Errorf("pattern %q: matches lines %q, want one matching %s", c.pattern, matchLines, c.assertRe)
+				}
+			} else {
+				if len(matchLines) != 0 {
+					t.Errorf("pattern %q emitted as matches assert(s) %q, want a comment", c.pattern, matchLines)
+				}
+				if !strings.Contains(out, "# not checked: ") {
+					t.Errorf("no `# not checked:` comment for pattern %q", c.pattern)
+				}
+			}
+			if bin, err := exec.LookPath("hurlfmt"); err == nil {
+				path := filepath.Join(t.TempDir(), "gen.hurl")
+				if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				// --check exits 3 on mere reformatting, 2 on a parse error.
+				msg, err := exec.Command(bin, "--check", path).CombinedOutput()
+				var exit *exec.ExitError
+				if errors.As(err, &exit) && exit.ExitCode() == 2 {
+					t.Errorf("hurlfmt --check rejects the file:\n%s", msg)
+				}
+			}
+			if c.assertRe != "" && c.sample != "" && !t.Failed() {
+				if passed, ok := matchesAgainstSample(t, out, c.sample); ok && !passed {
+					t.Errorf("assert does not match the sample %q at run time", c.sample)
+				}
+			}
+			if t.Failed() {
+				t.Logf("--- output ---\n%q", out)
 			}
 		})
 	}
