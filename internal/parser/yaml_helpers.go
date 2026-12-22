@@ -100,16 +100,25 @@ func scalarToAny(n *yaml.Node) any {
 // are followed, which stops "billion laughs" alias bombs.
 const maxExpandedNodes = 1_000_000
 
-// checkAliases rejects alias cycles and alias bombs before the tree is
-// walked: yaml.v3 guards both when decoding into Go values, not when
-// decoding into a yaml.Node.
+// maxNestingDepth bounds how deep collections nest once aliases are
+// followed, the node under the document being depth 1: rendered output grows with
+// depth times size.
+const maxNestingDepth = 128
+
+// checkAliases rejects alias cycles, alias bombs and nesting deeper than
+// maxNestingDepth before the tree is walked (root is the document
+// node): yaml.v3 guards the first two
+// when decoding into Go values, not when decoding into a yaml.Node.
 func checkAliases(root *yaml.Node) error {
 	expanded := 0
 	active := map[*yaml.Node]bool{}
-	var walk func(n *yaml.Node) error
-	walk = func(n *yaml.Node) error {
+	var walk func(n *yaml.Node, depth int) error
+	walk = func(n *yaml.Node, depth int) error {
 		if n == nil {
 			return nil
+		}
+		if depth > maxNestingDepth {
+			return errf("invalid YAML: line %d: nesting depth exceeds %d", n.Line, maxNestingDepth)
 		}
 		if active[n] {
 			return errf("invalid YAML: line %d: alias refers to the node that contains it", n.Line)
@@ -120,16 +129,16 @@ func checkAliases(root *yaml.Node) error {
 		active[n] = true
 		defer delete(active, n)
 		if n.Kind == yaml.AliasNode {
-			return walk(n.Alias)
+			return walk(n.Alias, depth)
 		}
 		for _, c := range n.Content {
-			if err := walk(c); err != nil {
+			if err := walk(c, depth+1); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	return walk(root)
+	return walk(root, 0)
 }
 
 // expandAliases replaces every alias with the node it names and applies

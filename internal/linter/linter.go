@@ -210,52 +210,142 @@ func checkDependsOnCycles(doc *model.ArazzoDocument) []Issue {
 	for _, c := range dependsOnCycles(wfOrder, wfEdges) {
 		issues = append(issues, Issue{
 			Severity: SeverityError,
-			Path:     "workflows[" + c[0] + "].dependsOn",
-			Message:  "dependsOn cycle: " + EscapeControl(strings.Join(c, " -> ")),
+			Path:     "workflows[" + shortID(c[0]) + "].dependsOn",
+			Message:  "dependsOn cycle: " + describeCycle(c, wfEdges),
 		})
 	}
 	for _, c := range dependsOnCycles(stepOrder, stepEdges) {
 		wfID, stepID, _ := strings.Cut(strings.TrimPrefix(c[0], "$workflows."), ".steps.")
 		issues = append(issues, Issue{
 			Severity: SeverityError,
-			Path:     "workflows[" + wfID + "].steps[" + stepID + "].dependsOn",
-			Message:  "dependsOn cycle: " + EscapeControl(strings.Join(c, " -> ")),
+			Path:     "workflows[" + shortID(wfID) + "].steps[" + shortID(stepID) + "].dependsOn",
+			Message:  "dependsOn cycle: " + describeCycle(c, stepEdges),
 		})
 	}
 	return issues
 }
 
-// dependsOnCycles returns each cycle a depth-first walk of the graph
-// meets, as the chain from the repeated node back to itself. Self edges
-// are skipped: they are reported where they are declared.
+// maxCycleText bounds the id list of one cycle finding and maxCycleID
+// each id in it: a long ring, a dense graph or a huge id would otherwise
+// print megabytes.
+const (
+	maxCycleText = 512
+	maxCycleID   = 64
+)
+
+// shortID escapes an id and cuts it to maxCycleID bytes.
+func shortID(id string) string {
+	id = EscapeControl(id)
+	if len(id) <= maxCycleID {
+		return id
+	}
+	return strings.ToValidUTF8(id[:maxCycleID], "") + "..."
+}
+
+// dependsOnCycles returns the strongly connected components of the
+// graph that hold a cycle (Tarjan), one per cycle group, each listed in
+// declaration order. Self edges are skipped: they are reported where
+// they are declared.
 func dependsOnCycles(order []string, edges map[string][]string) [][]string {
-	const visiting, done = 1, 2
-	state := map[string]int{}
+	rank := make(map[string]int, len(order))
+	for i, n := range order {
+		rank[n] = i
+	}
+	index := map[string]int{}
+	low := map[string]int{}
+	onStack := map[string]bool{}
 	var stack []string
-	var cycles [][]string
+	var components [][]string
 	var visit func(n string)
 	visit = func(n string) {
-		state[n] = visiting
+		index[n] = len(index)
+		low[n] = index[n]
 		stack = append(stack, n)
+		onStack[n] = true
 		for _, m := range edges[n] {
-			switch {
-			case m == n:
-			case state[m] == visiting:
-				cycle := slices.Clone(stack[slices.Index(stack, m):])
-				cycles = append(cycles, append(cycle, m))
-			case state[m] == 0:
+			if _, seen := index[m]; !seen {
 				visit(m)
+				low[n] = min(low[n], low[m])
+			} else if onStack[m] {
+				low[n] = min(low[n], index[m])
 			}
 		}
-		stack = stack[:len(stack)-1]
-		state[n] = done
+		if low[n] != index[n] {
+			return
+		}
+		i := slices.Index(stack, n)
+		component := slices.Clone(stack[i:])
+		for _, m := range component {
+			onStack[m] = false
+		}
+		stack = stack[:i]
+		if len(component) > 1 {
+			slices.SortFunc(component, func(a, b string) int { return rank[a] - rank[b] })
+			components = append(components, component)
+		}
 	}
 	for _, n := range order {
-		if state[n] == 0 {
+		if _, seen := index[n]; !seen {
 			visit(n)
 		}
 	}
-	return cycles
+	slices.SortFunc(components, func(a, b []string) int { return rank[a[0]] - rank[b[0]] })
+	return components
+}
+
+// describeCycle writes a simple cycle as its chain back to the first
+// node; a larger group, or one past maxCycleText, as a bounded list of
+// its members plus their count.
+func describeCycle(component []string, edges map[string][]string) string {
+	if chain := simpleCycle(component, edges); chain != nil {
+		for i, n := range chain {
+			chain[i] = shortID(n)
+		}
+		if text := strings.Join(chain, " -> "); len(text) <= maxCycleText {
+			return text
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d members, ", len(component))
+	for i, n := range component {
+		n = shortID(n)
+		if i > 0 && b.Len()+len(n) > maxCycleText {
+			fmt.Fprintf(&b, "and %d more", len(component)-i)
+			return b.String()
+		}
+		b.WriteString(n)
+		if i < len(component)-1 {
+			b.WriteString(", ")
+		}
+	}
+	return b.String()
+}
+
+// simpleCycle returns the component as a chain from its first member
+// back to itself when each member depends on exactly one other member,
+// nil otherwise.
+func simpleCycle(component []string, edges map[string][]string) []string {
+	members := make(map[string]bool, len(component))
+	for _, n := range component {
+		members[n] = true
+	}
+	next := make(map[string]string, len(component))
+	for _, n := range component {
+		for _, m := range edges[n] {
+			if m == n || !members[m] {
+				continue
+			}
+			if prev, ok := next[n]; ok && prev != m {
+				return nil
+			}
+			next[n] = m
+		}
+	}
+	chain := []string{component[0]}
+	for n := next[component[0]]; n != component[0]; n = next[n] {
+		chain = append(chain, n)
+	}
+	return append(chain, component[0])
 }
 
 // checkComponentRef reports why a Reusable Object reference stayed

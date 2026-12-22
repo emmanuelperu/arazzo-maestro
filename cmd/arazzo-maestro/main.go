@@ -19,6 +19,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -54,12 +55,42 @@ func versionString() string {
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithCancel(context.Background())
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	interrupted := make(chan int, 1)
+	go func() {
+		code := signalExitCode(<-signals)
+		interrupted <- code
+		// Cancelling lets the command kill hurl and remove its temp dir.
+		// The parser and renderers never read ctx and a read can block
+		// forever (a FIFO): exit anyway after a grace period or a second
+		// signal.
+		cancel()
+		select {
+		case <-signals:
+		case <-time.After(time.Second):
+		}
+		os.Exit(code)
+	}()
 	err := newRootCmd().ExecuteContext(ctx)
-	stop()
+	cancel()
+	select {
+	case code := <-interrupted:
+		os.Exit(code)
+	default:
+	}
 	if err != nil {
 		os.Exit(1)
 	}
+}
+
+// signalExitCode is the shell's 128+signal status.
+func signalExitCode(sig os.Signal) int {
+	if s, ok := sig.(syscall.Signal); ok {
+		return 128 + int(s)
+	}
+	return 130
 }
 
 func newRootCmd() *cobra.Command {
@@ -381,8 +412,12 @@ func writeTextFiles(cmd *cobra.Command, workflows []model.Workflow, outputDir, e
 		if err != nil {
 			return err
 		}
+		content := generate(wf)
+		if len(content) > renderer.MaxOutputBytes {
+			return fmt.Errorf("failed to write workflow %q: output is %d bytes, over the %d-byte limit", wf.WorkflowID, len(content), renderer.MaxOutputBytes)
+		}
 		out := filepath.Join(outputDir, name)
-		if err := os.WriteFile(out, []byte(generate(wf)), 0o644); err != nil {
+		if err := os.WriteFile(out, []byte(content), 0o644); err != nil {
 			return fmt.Errorf("failed to write workflow %q: %w", wf.WorkflowID, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", linter.EscapeControl(out))

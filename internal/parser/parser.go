@@ -121,7 +121,9 @@ func parseDocument(n *yaml.Node) (*model.ArazzoDocument, error) {
 		}
 	}
 	resolveComponentRefs(doc)
-	mergeWorkflowDefaults(doc)
+	if err := mergeWorkflowDefaults(doc); err != nil {
+		return nil, err
+	}
 	return doc, nil
 }
 
@@ -142,7 +144,10 @@ func parseStringSequence(n *yaml.Node) []string {
 // Inherited actions come after the step's own, which take precedence.
 // Unresolved reusable entries are not propagated (reported where
 // declared). Copies share inner backing; the model is read-only.
-func mergeWorkflowDefaults(doc *model.ArazzoDocument) {
+// Past maxInheritedParameters copies it fails: parameters x steps grows
+// quadratically after the alias check.
+func mergeWorkflowDefaults(doc *model.ArazzoDocument) error {
+	copies := 0
 	for wi := range doc.Workflows {
 		wf := &doc.Workflows[wi]
 		if len(wf.Parameters) == 0 && len(wf.SuccessActions) == 0 && len(wf.FailureActions) == 0 {
@@ -150,12 +155,21 @@ func mergeWorkflowDefaults(doc *model.ArazzoDocument) {
 		}
 		for si := range wf.Steps {
 			step := &wf.Steps[si]
+			own := len(step.Parameters)
 			step.Parameters = mergeParameters(wf.Parameters, step.Parameters)
+			if copies += len(step.Parameters) - own; copies > maxInheritedParameters {
+				return errf("workflow-level parameters inherited by steps exceed %d copies", maxInheritedParameters)
+			}
 			step.OnSuccess = mergeSuccessActions(wf.SuccessActions, step.OnSuccess)
 			step.OnFailure = mergeFailureActions(wf.FailureActions, step.OnFailure)
 		}
 	}
+	return nil
 }
+
+// maxInheritedParameters bounds the workflow-level parameter copies
+// mergeWorkflowDefaults makes across the document.
+const maxInheritedParameters = 100_000
 
 func mergeParameters(defaults, own []model.Parameter) []model.Parameter {
 	if len(defaults) == 0 {
