@@ -711,3 +711,49 @@ func TestGenerateTreatsCompactAndSpacedJSONTextPayloadsAlike(t *testing.T) {
 		t.Errorf("compact and spaced JSON text payloads differ\n--- compact ---\n%s\n--- spaced ---\n%s", compact, spaced)
 	}
 }
+
+// requestURLAtRunTime evaluates the URL template literal of the one
+// request in a generated script with node, BASE_URL set to http://h.
+func requestURLAtRunTime(t *testing.T, out string) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	urls := requestURLRe.FindAllStringSubmatch(out, -1)
+	if len(urls) != 1 {
+		t.Fatalf("got %d requests, want 1\n--- output ---\n%s", len(urls), out)
+	}
+	script := "const BASE_URL = \"http://h\";\nprocess.stdout.write(JSON.stringify(`" + urls[0][1] + "`));\n"
+	path := filepath.Join(t.TempDir(), "url.js")
+	if err := os.WriteFile(path, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := exec.Command(node, path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s\n--- script ---\n%q", err, raw, script)
+	}
+	var url string
+	if err := json.Unmarshal(raw, &url); err != nil {
+		t.Fatalf("decode URL %q: %v", raw, err)
+	}
+	return url
+}
+
+func TestGeneratePercentEncodesControlCharactersInQuerystring(t *testing.T) {
+	for _, qs := range []struct{ name, value, want string }{
+		{"LF", "a=1\nb=2", "http://h/forms?a=1%0Ab=2"},
+		{"CRLF", "a=1\r\nb=2", "http://h/forms?a=1%0D%0Ab=2"},
+		{"CR", "a=1\rb=2", "http://h/forms?a=1%0Db=2"},
+		{"tab", "a=1\tb=2", "http://h/forms?a=1%09b=2"},
+	} {
+		t.Run(qs.name, func(t *testing.T) {
+			out := gen(t, model.Workflow{WorkflowID: "wf", Steps: []model.Step{{StepID: "s", OperationID: "postForm",
+				Parameters: []model.Parameter{{Name: "raw", In: "querystring", Value: qs.value}}}}}, hostileSources(t), defaultOpts())
+			assertValidJS(t, out)
+			if got := requestURLAtRunTime(t, out); !strings.EqualFold(got, qs.want) {
+				t.Errorf("URL sent at run time %q, want %q", got, qs.want)
+			}
+		})
+	}
+}

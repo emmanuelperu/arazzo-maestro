@@ -454,7 +454,7 @@ func (tr *translator) writeStep(b *strings.Builder, s model.Step) {
 			url = tr.baseFor(s) + "/__unresolved__/" + neturl.PathEscape(s.OperationID)
 		}
 	}
-	if qs := escapeOutsideTemplates(tr.querystringValue(s.Parameters), queryLineEscape); qs != "" {
+	if qs := tr.querystringValue(s.Parameters); qs != "" {
 		sep := "?"
 		if strings.Contains(url, "?") {
 			sep = "&"
@@ -494,7 +494,7 @@ func (tr *translator) writeHeaders(b *strings.Builder, params []model.Parameter)
 		if headerNotSent(b, p.Name, paramText(p.Value)) {
 			continue
 		}
-		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), lineValue(tr.renderValue(p.Value)))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), tr.renderEscaped(p.Value, lineValue, `\u{7b}`))
 	}
 }
 
@@ -512,7 +512,7 @@ func (tr *translator) writeQuery(b *strings.Builder, params []model.Parameter) {
 			b.WriteString("[QueryStringParams]\n")
 			first = false
 		}
-		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), lineValue(tr.renderValue(p.Value)))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), tr.renderEscaped(p.Value, lineValue, `\u{7b}`))
 	}
 }
 
@@ -530,16 +530,17 @@ func (tr *translator) writeCookies(b *strings.Builder, params []model.Parameter)
 			b.WriteString("[Cookies]\n")
 			first = false
 		}
-		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), lineValue(tr.renderValue(p.Value)))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(p.Name), tr.renderEscaped(p.Value, lineValue, `\u{7b}`))
 	}
 }
 
 // querystringValue returns the rendered value of the querystring
-// parameter, the spec's whole-query-string location, or "".
+// parameter, the spec's whole-query-string location, escaped as one
+// request-line token, or "".
 func (tr *translator) querystringValue(params []model.Parameter) string {
 	for _, p := range params {
 		if p.In == "querystring" {
-			return tr.renderValue(p.Value)
+			return tr.renderEscaped(p.Value, func(s string) string { return escapeOutsideTemplates(s, queryLineEscape) }, "%7B")
 		}
 	}
 	return ""
@@ -587,9 +588,6 @@ func (tr *translator) writeBody(b *strings.Builder, body *model.RequestBody, eff
 // writeFormParams emits a mapping payload as [FormParams], which Hurl
 // form-encodes; keys are sorted for a stable output.
 func (tr *translator) writeFormParams(b *strings.Builder, form map[string]any) {
-	if payloadHasLiteralBraces(form) {
-		b.WriteString("# warning: literal '{{' in the body is interpreted by Hurl templating at run time\n")
-	}
 	first := true
 	for _, k := range slices.Sorted(maps.Keys(form)) {
 		if k == "" {
@@ -600,13 +598,7 @@ func (tr *translator) writeFormParams(b *strings.Builder, form map[string]any) {
 			b.WriteString("[FormParams]\n")
 			first = false
 		}
-		v, ok := form[k].(string)
-		if ok {
-			v = tr.renderValue(v)
-		} else {
-			v = compactValue(form[k])
-		}
-		fmt.Fprintf(b, "%s: %s\n", hurlKey(k), lineValue(v))
+		fmt.Fprintf(b, "%s: %s\n", hurlKey(k), tr.renderEscaped(form[k], lineValue, `\u{7b}`))
 	}
 }
 
@@ -1058,7 +1050,7 @@ func translatable(cond expr.Condition) bool {
 // of failing the run with a parse error. Embedded {$...} expressions are
 // left untranslated: Hurl does not template inside a regex literal.
 func regexAsserts(c model.SuccessCriterion) ([]string, bool) {
-	if strings.Contains(c.Condition, "{$") {
+	if strings.Contains(c.Condition, "{$") || !rustRegexBracesOK(c.Condition) {
 		return nil, false
 	}
 	if _, err := regexp.Compile(c.Condition); err != nil {
@@ -1108,6 +1100,55 @@ func jsonpathAssert(c model.SuccessCriterion) ([]string, bool) {
 		return nil, false
 	}
 	return []string{fmt.Sprintf("jsonpath %q exists", query)}, true
+}
+
+// repetitionRe matches the counted repetitions Rust's regex accepts.
+var repetitionRe = regexp.MustCompile(`^\{[0-9]+(,[0-9]*)?\}`)
+
+// rustRegexBracesOK reports whether Rust's regex, which Hurl uses, reads
+// the pattern Go's RE2 already compiled. Rust rejects what RE2 takes
+// literally: an unescaped '{' outside a character class that does not
+// open {n}, {n,} or {n,m}, an unescaped '[' inside a class other than a
+// POSIX [:name:], and \Q. Braced escapes (\x{..}, \p{..}, \P{..}) are
+// skipped whole, as is a ']' opening a class (after an optional '^'),
+// which both engines read as a literal.
+func rustRegexBracesOK(p string) bool {
+	inClass := false
+	for i := 0; i < len(p); i++ {
+		switch c := p[i]; {
+		case c == '\\' && i+1 < len(p):
+			i++
+			switch {
+			case p[i] == 'Q':
+				return false
+			case strings.IndexByte("xpP", p[i]) >= 0 && i+1 < len(p) && p[i+1] == '{':
+				end := strings.IndexByte(p[i:], '}')
+				if end < 0 {
+					return false
+				}
+				i += end
+			}
+		case inClass && c == '[':
+			end := strings.Index(p[i:], ":]")
+			if !strings.HasPrefix(p[i:], "[:") || end < 0 {
+				return false
+			}
+			i += end + 1
+		case inClass:
+			inClass = c != ']'
+		case c == '[':
+			inClass = true
+			if i+1 < len(p) && p[i+1] == '^' {
+				i++
+			}
+			if i+1 < len(p) && p[i+1] == ']' {
+				i++
+			}
+		case c == '{' && !repetitionRe.MatchString(p[i:]):
+			return false
+		}
+	}
+	return true
 }
 
 // escapeRegexSlashes escapes the unescaped slashes of a pattern so it
@@ -1246,7 +1287,7 @@ func (tr *translator) substitutePathParams(path string, params []model.Parameter
 	values := make(map[string]string)
 	for _, p := range params {
 		if _, dup := values[p.Name]; p.In == "path" && !dup {
-			values[p.Name] = escapeOutsideTemplates(tr.renderValue(p.Value), neturl.PathEscape)
+			values[p.Name] = tr.renderEscaped(p.Value, func(s string) string { return escapeOutsideTemplates(s, neturl.PathEscape) }, "%7B")
 		}
 	}
 	var b strings.Builder
@@ -1273,6 +1314,33 @@ func (tr *translator) substitutePathParams(path string, params []model.Parameter
 // Hurl reads as written: a '\' would start an escape and '{{' a template.
 func pathTextEscape(s string) string {
 	return markLiteralBraces(strings.ReplaceAll(oasresolver.EscapePath(s), `\`, "%5C"), "%7B")
+}
+
+// renderEscaped renders a parameter value through escape, with each
+// literal '{' opening '{{' written as lbrace: the value's own '{{' is then
+// never a live Hurl template, only the translated expressions are. A
+// non-string value is sent as JSON, with no expression translated.
+func (tr *translator) renderEscaped(v any, escape func(string) string, lbrace string) string {
+	s, ok := v.(string)
+	if !ok {
+		s = compactValue(v)
+	} else if tpl := tr.translateInlineExpr(s); tpl != s {
+		return escape(tpl)
+	}
+	// The sentinel is letters only, so every escape keeps it, and its one
+	// 'A' leads it, so two occurrences never overlap; the count check
+	// rejects a sentinel the value, a template or an escape spelled out.
+	for sentinel := "ArazzoLbrace"; ; sentinel += "x" {
+		marked := markLiteralBraces(s, sentinel)
+		out := marked
+		if ok {
+			out, _ = tr.translateEmbedded(marked)
+		}
+		out = escape(out)
+		if !strings.Contains(s, sentinel) && strings.Count(out, sentinel) == strings.Count(marked, sentinel) {
+			return strings.ReplaceAll(out, sentinel, lbrace)
+		}
+	}
 }
 
 func (tr *translator) renderValue(v any) string {
