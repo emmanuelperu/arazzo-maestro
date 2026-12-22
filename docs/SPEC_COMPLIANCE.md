@@ -51,7 +51,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 
 | Element | Parse | Lint | Render | TestGen | Verdict | Notes |
 |---|---|---|---|---|---|---|
-| `workflowId` | ✅ | ✅ uniqueness + pattern | ✅ | ✅ | ✅ | A control character is an error (it would break a line of a generated file); any other id outside the recommended `[A-Za-z0-9_\-]+` (a SHOULD) is a warning (#175) |
+| `workflowId` | ✅ | ✅ uniqueness + pattern | ✅ | ✅ | ✅ | A control character is an error (it would break a line of a generated file), and `view` refuses such an id as a file name (#210); any other id outside the recommended `[A-Za-z0-9_\-]+` (a SHOULD) is a warning (#175) |
 | `summary` / `description` | ✅ | ✅ | ✅ | ✅ | ✅ | CommonMark rendered as plain text |
 | `inputs` (JSON Schema 2020-12) | 🟡 | ✅ schema | ✅ | ✅ | 🟡 | `required` carried through (render marker + generator doc-comment) and nested object properties flattened to dotted names for declaration (#57); arrays/items, enums and `$ref` remain schema-only (`view --format markdown` says the inputs come from a schema it does not expand and shows a `$ref` raw; `view --format mcp` writes the whole schema as authored as the tool `inputSchema`, `#/components/inputs/` refs inlined, other refs kept with a warning) |
 | `dependsOn` | ✅ | ✅ targets + cycles | ✅ Start block | n/a | ✅ | Each entry checked as a local workflowId or $sourceDescriptions form (a source declared with a type other than `arazzo` is rejected); cycles between local workflows reported; rendered with links to local workflows (#50) |

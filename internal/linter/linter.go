@@ -46,12 +46,12 @@ type Issue struct {
 }
 
 func (i Issue) String() string {
-	return fmt.Sprintf("[%s] %s: %s", i.Severity, escapeControl(i.Path), i.Message)
+	return fmt.Sprintf("[%s] %s: %s", i.Severity, EscapeControl(i.Path), i.Message)
 }
 
-// escapeControl writes each control character as its Go escape: a path
+// EscapeControl writes each control character as its Go escape: a path
 // built from a document id must not break or recolour the output line.
-func escapeControl(s string) string {
+func EscapeControl(s string) string {
 	if !strings.ContainsFunc(s, unicode.IsControl) {
 		return s
 	}
@@ -211,7 +211,7 @@ func checkDependsOnCycles(doc *model.ArazzoDocument) []Issue {
 		issues = append(issues, Issue{
 			Severity: SeverityError,
 			Path:     "workflows[" + c[0] + "].dependsOn",
-			Message:  "dependsOn cycle: " + escapeControl(strings.Join(c, " -> ")),
+			Message:  "dependsOn cycle: " + EscapeControl(strings.Join(c, " -> ")),
 		})
 	}
 	for _, c := range dependsOnCycles(stepOrder, stepEdges) {
@@ -219,7 +219,7 @@ func checkDependsOnCycles(doc *model.ArazzoDocument) []Issue {
 		issues = append(issues, Issue{
 			Severity: SeverityError,
 			Path:     "workflows[" + wfID + "].steps[" + stepID + "].dependsOn",
-			Message:  "dependsOn cycle: " + escapeControl(strings.Join(c, " -> ")),
+			Message:  "dependsOn cycle: " + EscapeControl(strings.Join(c, " -> ")),
 		})
 	}
 	return issues
@@ -554,7 +554,7 @@ func stepTargetType(step model.Step, sources []model.SourceDescription) string {
 	}
 	for _, s := range sources {
 		if s.Name == name && name != "" {
-			return "an " + escapeControl(typeOrDefault(s.Type)) + " source"
+			return "an " + EscapeControl(typeOrDefault(s.Type)) + " source"
 		}
 	}
 	return ""

@@ -9,12 +9,14 @@ package oasresolver
 
 import (
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/pb33f/libopenapi"
+	"github.com/pb33f/libopenapi/datamodel"
 	v3 "github.com/pb33f/libopenapi/datamodel/high/v3"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
@@ -107,7 +109,10 @@ func Load(path string) (*Source, error) {
 // URL in error messages. docURL is the URL a remote document was fetched
 // from, nil for a local file.
 func parse(raw []byte, origin string, docURL *url.URL) (*Source, error) {
-	doc, err := libopenapi.NewDocument(raw)
+	config := datamodel.NewDocumentConfiguration()
+	// libopenapi logs resolution errors to stdout by default; they reach the caller as BuildV3Model errors anyway.
+	config.Logger = slog.New(slog.DiscardHandler)
+	doc, err := libopenapi.NewDocumentWithConfiguration(raw, config)
 	if err != nil {
 		return nil, fmt.Errorf("oasresolver: parse %s: %w", origin, err)
 	}

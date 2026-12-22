@@ -208,7 +208,7 @@ func loadThemes(cmd *cobra.Command, opts *viewOptions) (*theme.Registry, error) 
 		}
 	}
 	for _, w := range r.Audit() {
-		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", w.String())
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", linter.EscapeControl(w.String()))
 	}
 	return r, nil
 }
@@ -223,7 +223,7 @@ func runListThemes(cmd *cobra.Command, opts *viewOptions) error {
 		if name == r.Default {
 			marker = " (default)"
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "%s%s\n", name, marker)
+		fmt.Fprintf(cmd.OutOrStdout(), "%s%s\n", linter.EscapeControl(name), marker)
 	}
 	return nil
 }
@@ -278,7 +278,7 @@ func viewSources(cmd *cobra.Command, doc *model.ArazzoDocument, basePath string)
 	sources := make(map[string]*oasresolver.Source, len(doc.SourceDescriptions))
 	for _, r := range oasresolver.LoadAll(cmd.Context(), doc.SourceDescriptions, basePath, oasresolver.RemoteOptions{}) {
 		if r.Err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: source %q not loaded, its steps render without their HTTP method and path: %v\n", r.Name, r.Err)
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: source %q not loaded, its steps render without their HTTP method and path: %s\n", r.Name, linter.EscapeControl(r.Err.Error()))
 			continue
 		}
 		sources[r.Name] = r.Source
@@ -298,7 +298,7 @@ func writeHTML(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.
 	}
 	selected, err := registry.Resolve(opts.themeName)
 	if err != nil {
-		return err
+		return errors.New(linter.EscapeControl(err.Error()))
 	}
 
 	for _, wf := range workflows {
@@ -306,7 +306,7 @@ func writeHTML(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.
 		if err != nil {
 			return fmt.Errorf("failed to write workflow %q: %w", wf.WorkflowID, err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
+		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", linter.EscapeControl(out))
 	}
 
 	if !opts.noIndex && opts.workflowID == "" {
@@ -314,7 +314,7 @@ func writeHTML(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []model.
 		if err != nil {
 			return fmt.Errorf("failed to write index: %w", err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
+		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", linter.EscapeControl(out))
 	}
 	return nil
 }
@@ -344,7 +344,7 @@ func writeMarkdown(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []mo
 	if err := os.WriteFile(out, []byte(index), 0o644); err != nil {
 		return fmt.Errorf("failed to write llms.txt: %w", err)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", linter.EscapeControl(out))
 	return nil
 }
 
@@ -365,7 +365,7 @@ func writeMCPTools(cmd *cobra.Command, doc *model.ArazzoDocument, workflows []mo
 	if err := os.WriteFile(out, content, 0o644); err != nil {
 		return fmt.Errorf("failed to write MCP tools: %w", err)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
+	fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", linter.EscapeControl(out))
 	return nil
 }
 
@@ -385,7 +385,7 @@ func writeTextFiles(cmd *cobra.Command, workflows []model.Workflow, outputDir, e
 		if err := os.WriteFile(out, []byte(generate(wf)), 0o644); err != nil {
 			return fmt.Errorf("failed to write workflow %q: %w", wf.WorkflowID, err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", out)
+		fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", linter.EscapeControl(out))
 	}
 	return nil
 }
@@ -418,7 +418,7 @@ func availableWorkflows(doc *model.ArazzoDocument) string {
 	}
 	names := make([]string, 0, len(doc.Workflows))
 	for _, w := range doc.Workflows {
-		names = append(names, w.WorkflowID)
+		names = append(names, linter.EscapeControl(w.WorkflowID))
 	}
 	return strings.Join(names, ", ")
 }

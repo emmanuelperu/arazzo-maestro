@@ -199,3 +199,14 @@ func TestSuccessPathDegradesOnActionsItCannotFollow(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowFileNameRejectsControlCharacters(t *testing.T) {
+	for _, id := range []string{"wf\x1b[2J", "wf\nOK: all good", "wf\r", "wf\tx", "wf\x00", "wf\x7f", "wf\u0085"} {
+		if name, err := (Workflow{WorkflowID: id}).FileName(".html"); err == nil {
+			t.Errorf("FileName(%q) = %q, want an error", id, name)
+		}
+	}
+	if name, err := (Workflow{WorkflowID: "café-commande"}).FileName(".md"); err != nil || name != "café-commande.md" {
+		t.Errorf("a non-ASCII id without control characters should stay valid, FileName = %q, %v", name, err)
+	}
+}

@@ -44,6 +44,7 @@
 - [x] Generated tests: a literal `{{` in a parameter value is sent as text, Hurl regex criteria that Hurl's regex engine would reject stay `not checked:` comments, and k6 percent-encodes control characters in a querystring ([#200](https://github.com/emmanuelperu/arazzo-maestro/issues/200))
 - [x] AsyncAPI: `lint` resolves local AsyncAPI 3.x documents (root operations and channels, `action` matching) ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)); 2.x documents and HTTPS AsyncAPI sources keep a "not checked" warning
 - [x] Lint closer to the spec: action parameters (missing `reference`, duplicates, `in` used), duplicate step and workflow parameters, `$inputs` names missing from the workflow `inputs` (warning), short `operationId` next to an `arazzo` source ([#211](https://github.com/emmanuelperu/arazzo-maestro/issues/211))
+- [x] Quiet CLI output, escaped `view` output: libopenapi no longer logs to the terminal (a source that does not load is still reported), `view` prints control characters in its source warnings, `wrote` lines, workflow ids and theme names escaped as in `lint`, and refuses a `workflowId` holding one as a file name (`--format mcp`, which names its file after the document, only warns) ([#210](https://github.com/emmanuelperu/arazzo-maestro/issues/210))
 
 ## Planned
 
