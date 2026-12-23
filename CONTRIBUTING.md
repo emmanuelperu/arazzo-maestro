@@ -139,14 +139,11 @@ Before sending a PR, please confirm:
 
 ## Code of conduct
 
-This project follows the
-[Contributor Covenant](https://www.contributor-covenant.org/) v2.1.
-By participating, you agree to uphold this code.
+This project follows the [Contributor Covenant](./CODE_OF_CONDUCT.md)
+v2.1. By participating, you agree to uphold this code.
 
-To report unacceptable behaviour privately, please
-[open a GitHub Security Advisory](https://github.com/emmanuelperu/arazzo-maestro/security/advisories/new)
-on this repository: the advisory mechanism handles confidential
-reports without requiring an email exchange.
+To report unacceptable behaviour privately, write to
+[contact@arazzo-maestro.dev](mailto:contact@arazzo-maestro.dev).
 
 ## License
 
