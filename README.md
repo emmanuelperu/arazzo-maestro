@@ -391,8 +391,8 @@ Published at [arazzo-maestro.dev/docs](https://arazzo-maestro.dev/docs/).
 | Binary size (`-s -w -trimpath`) | ~20 MB |
 | Docker image (`FROM scratch`) | ~20 MB |
 | Direct dependencies | 4 (`cobra`, `yaml.v3`, `jsonschema`, `libopenapi`) |
-| Lines of Go (excl. tests) | ~10,400 |
-| Test coverage | parser 91 %, linter 92 %, oasresolver 93 %, hurlgen 97 %, k6gen 98 %, expr 99 %, payload 92 %, mermaidgen 96 %, mdgen 84 %, mcpgen 93 %, theme 87 %, renderer 84 %, model 90 %, cmd 88 % |
+| Lines of Go (excl. tests) | ~11,000 |
+| Test coverage | parser 92 %, linter 94 %, oasresolver 90 %, hurlgen 97 %, k6gen 98 %, expr 99 %, payload 86 %, mermaidgen 96 %, mdgen 84 %, mcpgen 93 %, theme 87 %, renderer 83 %, model 90 %, cmd 86 % |
 | Built-in themes WCAG AA conformance | 100 % of the pairs `theme.Audit()` checks (text 4.5:1, borders 3:1) |
 
 ## Feedback

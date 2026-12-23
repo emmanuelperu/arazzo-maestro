@@ -190,7 +190,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 `mdgen` → `model` + `oasresolver`, `mcpgen` → `model`,
 `cmd` → all.
 
-### State as of 2026-12-07
+### State as of 2026-12-23
 
 | Area | Status | Where |
 |---|---|---|
@@ -213,6 +213,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | Official Arazzo 1.1 schema for 1.1 documents | ✅ done (#150) | `internal/linter/schema.go` |
 | Credentials from OpenAPI `securitySchemes` in generated tests | ✅ done (#152) | `internal/oasresolver/security.go` |
 | AsyncAPI steps (Arazzo 1.1): lint + render | ✅ done (#127); lint resolves local AsyncAPI 3.x documents (#75); message tests not yet | `internal/linter/`, `internal/renderer/` |
+| Hostile-input hardening (generated tests escaped, stricter lint of parameters and inputs, escaped CLI output, resource caps, clean Ctrl-C) | ✅ done (#197, #200, #208, #209, #210, #211) | `internal/hurlgen/`, `internal/k6gen/`, `internal/linter/`, `internal/parser/`, `cmd/arazzo-maestro/` |
 | Test coverage | ✅ ≥80 % on every package | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
 | CI (GitHub Actions) | ✅ done | `.github/workflows/ci.yml` |
