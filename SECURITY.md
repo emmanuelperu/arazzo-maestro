@@ -22,8 +22,8 @@ Use the private channel instead:
 
 → **[Open a private GitHub Security Advisory](https://github.com/emmanuelperu/arazzo-maestro/security/advisories/new)** on this repository.
 
-This creates a private discussion thread visible only to the
-maintainers and the reporter. No email exchange is required, and
+This creates a private discussion thread visible only to the lead
+maintainer, the reporter and anyone they add to it. No email exchange is required, and
 GitHub handles the workflow (acknowledgement, fix, CVE assignment,
 public advisory) end-to-end.
 
@@ -35,12 +35,20 @@ When you report, please include:
   arbitrary file read, etc.).
 - Any suggested fix or mitigation.
 
+### If you get no answer
+
+If your report is not acknowledged within 7 days, open a public issue
+titled "Security contact request" that mentions the backup maintainer
+named in [`GOVERNANCE.md`](./GOVERNANCE.md#roles). **Do not include any
+detail about the vulnerability**: the backup maintainer will reply with
+a private way to share it.
+
 ## What to expect
 
 | Step | Target |
 |---|---|
-| Acknowledgement of receipt | within **3 business days** |
-| Initial assessment and severity rating | within **10 business days** |
+| Acknowledgement of receipt | within **7 days** |
+| Initial assessment and severity rating | within **30 days** |
 | Coordinated disclosure timeline agreed | before any fix is published |
 | Public advisory (CVE, if applicable) | after the fix lands |
 
