@@ -39,6 +39,9 @@ Requirements:
   ```sh
   go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
   ```
+- *(Optional)* [Hurl](https://hurl.dev) and [k6](https://k6.io) for
+  `make integration`, in the versions listed in
+  [Test generation](./docs/TEST_GENERATION.md#tool-versions).
 
 Clone, build, run the demos:
 
@@ -80,6 +83,8 @@ Before sending a PR, please confirm:
   `examples/*.arazzo.yaml`.
 - [ ] **Render works**: `make dist` regenerates every example without
   errors.
+- [ ] **Generated tests run**: if you touched `internal/hurlgen` or
+  `internal/k6gen`, `make integration` passes.
 - [ ] **A11y unchanged**: if you touched a theme palette or a
   template, the WCAG audit
   (`TestBuiltinThemesPassWCAG` and the related theme tests) still

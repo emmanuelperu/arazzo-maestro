@@ -12,7 +12,7 @@ the test generators consume; **Lint** distinguishes the embedded
 official JSON Schema pass (1.0 or 1.1, picked by the `arazzo` version) from the hand-rolled
 semantic passes; **Render** is the `view` output, primarily the HTML
 pages (the `--format mermaid` flowchart and the `--format markdown`
-description, its `llms.txt` index and the `--format mcp` tool definitions are theme-agnostic secondary targets); **TestGen** covers both the Hurl and k6 generators, tested with Hurl 8.1.0 and k6 2.4.0. Verdicts:
+description, its `llms.txt` index and the `--format mcp` tool definitions are theme-agnostic secondary targets); **TestGen** covers both the Hurl and k6 generators, tested with [these versions](TEST_GENERATION.md#tool-versions). Verdicts:
 
 - ✅ full: behaves as the spec requires
 - 🟡 partial: the common cases work, documented limits remain
@@ -96,7 +96,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 | Form | Linter | Renderer | TestGen | Verdict |
 |---|---|---|---|---|
 | `$inputs.name`, `$steps.id.outputs.name` | ✅ `$steps`: existence + ordering; `$inputs`: a name missing from the top-level `properties` of the workflow `inputs` (inline or `#/components/inputs/<name>`) is a warning, none when that schema cannot be resolved, has no `properties`, or combines them with `allOf`, `oneOf`, `anyOf`, `$ref`, `patternProperties`, `dependentSchemas` or `if`, which may admit more names (#211) | ✅ | ✅ | ✅ |
-| `$inputs.name#/ptr`, `$steps...outputs.name#/ptr` | ✅ as above, pointer ignored | ✅ highlighted | Step outputs: ✅ derived capture folding the pointer into the source jsonpath (Hurl) / JS navigation of the parsed value (k6). Inputs: ✅ per-reference parse in k6; flagged in Hurl, which has no render-time sub-access on a variable (verified against hurl 8.0.1) | 🟡 (#49) |
+| `$inputs.name#/ptr`, `$steps...outputs.name#/ptr` | ✅ as above, pointer ignored | ✅ highlighted | Step outputs: ✅ derived capture folding the pointer into the source jsonpath (Hurl) / JS navigation of the parsed value (k6). Inputs: ✅ per-reference parse in k6; flagged in Hurl, which has no render-time sub-access on a variable (verified against hurl 8.1.0) | 🟡 (#49) |
 | `$response.body#/ptr` (captures) | n/a | ✅ | ✅ | ✅ |
 | `$response.body` (whole body) | n/a | ✅ | ✅ `jsonpath "$"` / `res.json()` | ✅ |
 | `$statusCode` | n/a | ✅ | ✅ captures + checks (Hurl and k6) | ✅ |

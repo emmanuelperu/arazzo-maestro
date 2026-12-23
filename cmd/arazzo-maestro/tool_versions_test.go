@@ -18,9 +18,6 @@ func TestCIRunsTheRequiredToolVersions(t *testing.T) {
 		"../../docs/TEST_GENERATION.md": {
 			"**Hurl " + hurlgen.MinVersion + "** and **k6 " + k6gen.MinVersion + "**",
 		},
-		"../../docs/SPEC_COMPLIANCE.md": {
-			"Hurl " + hurlgen.MinVersion + " and k6 " + k6gen.MinVersion,
-		},
 	}
 	for file, lines := range want {
 		content, err := os.ReadFile(file)

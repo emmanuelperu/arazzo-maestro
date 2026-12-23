@@ -320,7 +320,7 @@ immediately against a live endpoint.
 The document is linted first, as by 'test gen e2e': an error refuses
 the run before any test is generated or hurl is started. The tests are
 then generated to a temporary directory and executed with the
-'hurl' binary (which must be on PATH). The target environment is chosen
+'hurl' binary (` + hurlgen.MinVersion + ` or later, on PATH). The target environment is chosen
 at run time with --base-url, so the same workflow runs unchanged against
 staging, pre-production or a local mock:
 

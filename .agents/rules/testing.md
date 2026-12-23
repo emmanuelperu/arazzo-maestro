@@ -21,7 +21,8 @@ golangci-lint run          # same version as .github/workflows/ci.yml
 The `lint`, `dist`, `hurl`, `perf` and `agents` targets glob every
 `examples/*.arazzo.yaml`, so a new example is covered without changing
 the command. CI also runs `govulncheck ./...` (it downloads the
-vulnerability database) and a `ZgotmplZ` check on the rendered pages.
+vulnerability database), a `ZgotmplZ` check on the rendered pages and
+`make integration` (V3).
 
 ### V2, The generated tree must not move by accident
 
@@ -48,8 +49,8 @@ integration tests and parse the regenerated files with the real tools
 make integration
 ```
 
-`hurlfmt --check` exits 3 on a file it would only reformat (the
-committed files do too) and 2 on a parse error: only 2 is a failure.
+`hurlfmt --check` exits 3 on a file it would only reformat, which the
+target accepts, and 2 on a parse error.
 
 ### V4, Exercise new behaviour the examples do not cover
 

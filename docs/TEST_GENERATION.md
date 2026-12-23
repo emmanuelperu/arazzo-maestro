@@ -12,7 +12,7 @@ The kind (`e2e` / `perf`) is a subcommand so each one declares its own flags: e2
 
 ## Tool versions
 
-The generated files require **Hurl 8.1.0** and **k6 2.4.0**, or later. Every file states it in its header, and CI runs the generated tests with exactly these versions. Older versions may work but are not tested, and nothing checks the installed version at run time.
+The generated files require **Hurl 8.1.0** and **k6 2.4.0**, or later. Every file states it in its header, and CI uses exactly these versions to run tests generated from small sample workflows and to parse every file under `examples/generated/`. Older versions may work but are not tested, and nothing checks the installed version at run time.
 
 ## Lint before generating
 

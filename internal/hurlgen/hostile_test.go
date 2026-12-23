@@ -550,7 +550,7 @@ func parseHurl(t *testing.T, out string) (hurlParsed, bool) {
 
 var requestLineRe = regexp.MustCompile(`^(GET|HEAD|POST|PUT|DELETE|CONNECT|OPTIONS|TRACE|PATCH) `)
 
-// assertSingleRequest checks, on the text alone (CI has no hurlfmt), that
+// assertSingleRequest checks, on the text alone (hurlfmt may be missing), that
 // the one-step output holds exactly one request line, no injected
 // request or [Options] section, no live {{x}} template, and at most
 // maxLines non-comment lines between the request line and the response.

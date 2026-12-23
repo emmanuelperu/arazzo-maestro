@@ -80,8 +80,9 @@ agents: $(BIN) ## Generate agent-facing Markdown and MCP tool definitions for ev
 		$(BIN) view $$f --format mcp -o examples/generated/agents/$$name; \
 	done
 
-integration: ## Run the generated tests with the real hurl and k6 binaries (versions in docs/TEST_GENERATION.md).
-	go test -count=1 -tags=integration ./cmd/arazzo-maestro/
+integration: ## Run the integration tests and parse examples/generated/ with the real hurl and k6 (versions in docs/TEST_GENERATION.md).
+	@for tool in hurl hurlfmt k6; do command -v $$tool >/dev/null || { echo "$$tool not found in PATH"; exit 1; }; done
+	go test -count=1 -tags=integration ./cmd/arazzo-maestro/ ./internal/hurlgen/
 	@set -e; for f in examples/generated/e2e/hurl/*/*.hurl; do \
 		code=0; hurlfmt --check $$f >/dev/null 2>&1 || code=$$?; \
 		case $$code in 0|3) ;; *) echo "$$f: hurlfmt exit $$code"; exit 1 ;; esac; \

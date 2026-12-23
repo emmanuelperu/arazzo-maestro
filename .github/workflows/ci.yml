@@ -1,6 +1,6 @@
 # Run on every push to main and on every pull request.
 #
-# Mirrors what `make test vet lint dist` does locally — anything green
+# Mirrors what `make test vet lint dist integration` does locally: anything green
 # in CI must also be green when a contributor runs `make` on their
 # machine, and vice-versa.
 #
@@ -52,7 +52,9 @@ jobs:
           if ! files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename'); then
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if printf '%s\n' "$files" | grep -qvE '^docs/|^website/|\.md$'; then code=true; else code=false; fi
+          # A Go test reads docs/TEST_GENERATION.md.
+          if printf '%s\n' "$files" | grep -qxF docs/TEST_GENERATION.md ||
+            printf '%s\n' "$files" | grep -qvE '^docs/|^website/|\.md$'; then code=true; else code=false; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
   test:
@@ -108,7 +110,8 @@ jobs:
           make dist
           if grep -rl "ZgotmplZ" dist; then echo "::error::ZgotmplZ leaked"; exit 1; fi
 
-  # Runs the generated Hurl and k6 tests with the real tools. The versions
+  # Runs the integration tests and parses examples/generated/ with the real
+  # Hurl and k6. The versions
   # must match hurlgen.MinVersion and k6gen.MinVersion (checked by
   # TestCIRunsTheRequiredToolVersions).
   generated-tests:
@@ -143,16 +146,17 @@ jobs:
       - name: Install Hurl and k6
         if: env.RUN == 'true'
         run: |
-          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          mkdir -p "$RUNNER_TEMP/tools"
+          cd "$RUNNER_TEMP/tools"
           curl -fsSL -o hurl.tar.gz "https://github.com/Orange-OpenSource/hurl/releases/download/$HURL_VERSION/hurl-$HURL_VERSION-x86_64-unknown-linux-gnu.tar.gz"
           curl -fsSL -o k6.tar.gz "https://github.com/grafana/k6/releases/download/v$K6_VERSION/k6-v$K6_VERSION-linux-amd64.tar.gz"
           printf '%s  %s\n' "$HURL_SHA256" hurl.tar.gz "$K6_SHA256" k6.tar.gz | sha256sum -c -
-          tar xzf hurl.tar.gz && tar xzf k6.tar.gz
-          for tool in hurl hurlfmt k6; do
-            dirname "$(find "$PWD" -type f -name "$tool" -perm -u+x)" >> "$GITHUB_PATH"
-          done
+          tar xzf hurl.tar.gz
+          tar xzf k6.tar.gz
+          echo "$PWD/hurl-$HURL_VERSION-x86_64-unknown-linux-gnu/bin" >> "$GITHUB_PATH"
+          echo "$PWD/k6-v$K6_VERSION-linux-amd64" >> "$GITHUB_PATH"
 
-      - name: Run the generated tests
+      - name: Run the integration tests
         if: env.RUN == 'true'
         run: |
           hurl --version
