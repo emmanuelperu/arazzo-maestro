@@ -94,6 +94,11 @@ func TestResolveURL(t *testing.T) {
 		{name: "file localhost", rawURL: "file://localhost/tmp/api.yaml", want: "/tmp/api.yaml"},
 		{name: "file remote host", rawURL: "file://remotehost/tmp/api.yaml", wantErr: "names a host"},
 		{name: "network-path reference", rawURL: "//remotehost/api.yaml", wantErr: "names a host"},
+		{name: "file network share", rawURL: "file:////remotehost/share/api.yaml", wantErr: "network path"},
+		{name: "backslash network share", rawURL: `\\remotehost\share\api.yaml`, wantErr: "network path"},
+		{name: "encoded network share", rawURL: "%5C%5Cremotehost%5Cshare%5Capi.yaml", wantErr: "network path"},
+		{name: "mixed separators", rawURL: `/\remotehost/share/api.yaml`, wantErr: "network path"},
+		{name: "windows device path", rawURL: "/%3F%3F/UNC/remotehost/share/api.yaml", wantErr: "network path"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

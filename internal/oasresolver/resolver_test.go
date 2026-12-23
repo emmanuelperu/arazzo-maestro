@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/emmanuelperu/arazzo-maestro/internal/model"
@@ -642,5 +643,28 @@ func TestNullEntriesDoNotPanic(t *testing.T) {
 	}
 	if _, ok := StepSource(step, map[string]*Source{"api": nil}); ok {
 		t.Error("a nil source must not count as known")
+	}
+}
+
+func TestLoadRejectsPathKeyWithoutLeadingSlash(t *testing.T) {
+	for _, key := range []string{"@other.example/x", ".other.example/x", ":8443/x", "users", "", `\\other.example\x`} {
+		t.Run(key, func(t *testing.T) {
+			_, err := Load(writeSpec(t, `
+openapi: "3.1.0"
+info: { title: T, version: "1" }
+paths:
+  /ok:
+    get:
+      operationId: ok
+      responses: { "200": { description: ok } }
+  '`+key+`':
+    get:
+      operationId: bad
+      responses: { "200": { description: ok } }
+`))
+			if err == nil || !strings.Contains(err.Error(), "must start with '/'") {
+				t.Fatalf("want a path key error, got %v", err)
+			}
+		})
 	}
 }

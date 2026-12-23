@@ -121,7 +121,9 @@ func parse(raw []byte, origin string, docURL *url.URL) (*Source, error) {
 		return nil, fmt.Errorf("oasresolver: build model from %s: %w", origin, err)
 	}
 	s := &Source{doc: &model.Model}
-	s.indexOperations(docURL)
+	if err := s.indexOperations(docURL); err != nil {
+		return nil, fmt.Errorf("oasresolver: %s: %w", origin, err)
+	}
 	return s, nil
 }
 
@@ -267,16 +269,21 @@ func (s *Source) OperationIDs() map[string]bool {
 	return out
 }
 
-func (s *Source) indexOperations(docURL *url.URL) {
+func (s *Source) indexOperations(docURL *url.URL) error {
 	s.byOpID = make(map[string]Operation)
 	s.byPathMethod = make(map[string]Operation)
 	docBase := firstServerURL(s.doc.Servers, docURL)
 
 	if s.doc.Paths == nil || s.doc.Paths.PathItems == nil {
-		return
+		return nil
 	}
 	for entry := s.doc.Paths.PathItems.First(); entry != nil; entry = entry.Next() {
 		path := entry.Key()
+		// Generators append the key to the base URL: without the slash
+		// OpenAPI requires, "@host/x" would send the request to another host.
+		if !strings.HasPrefix(path, "/") {
+			return fmt.Errorf("path key %q must start with '/'", path)
+		}
 		item := entry.Value()
 		if item == nil {
 			continue
@@ -310,6 +317,7 @@ func (s *Source) indexOperations(docURL *url.URL) {
 			s.byOpID[mo.op.OperationId] = op
 		}
 	}
+	return nil
 }
 
 // methodOp pairs an HTTP verb with its operation pointer. A slice keeps

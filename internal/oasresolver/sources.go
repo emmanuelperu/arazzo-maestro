@@ -85,6 +85,10 @@ func ResolveURL(rawURL, basePath string) (string, error) {
 		if u.User != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) {
 			return "", fmt.Errorf("url names a host, it has no local path: %s", u.Redacted())
 		}
+		// Windows opens such a path as a network share, whatever the slashes.
+		if p := strings.ReplaceAll(u.Path, `\`, "/"); strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/??/") {
+			return "", fmt.Errorf("url is a network path, not a local one: %s", u.Redacted())
+		}
 		if u.Scheme != "" || filepath.IsAbs(u.Path) {
 			return filepath.FromSlash(u.Path), nil
 		}
