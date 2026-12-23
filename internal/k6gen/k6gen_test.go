@@ -91,6 +91,7 @@ func TestGenerateEmitsHeaderImportsAndDefaultFunc(t *testing.T) {
 	wf := model.Workflow{WorkflowID: "empty", Summary: "Nothing here"}
 	out := gen(t, wf, nil, defaultOpts())
 	assertContains(t, out, "// Workflow: empty")
+	assertContains(t, out, "// Requires k6 "+MinVersion+" or later.")
 	assertContains(t, out, "// Nothing here")
 	assertContains(t, out, "import http from 'k6/http';")
 	assertContains(t, out, "import { check } from 'k6';")

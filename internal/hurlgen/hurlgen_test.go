@@ -77,6 +77,7 @@ func TestGenerateEmptyWorkflowProducesHeaderOnly(t *testing.T) {
 		t.Fatalf("Generate: %v", err)
 	}
 	assertContains(t, out, "# Workflow: empty")
+	assertContains(t, out, "# Requires Hurl "+MinVersion+" or later.")
 	assertNotContains(t, out, "# Step:")
 }
 
@@ -1320,7 +1321,7 @@ func TestGenerateDerivedCapturesForPointerRefs(t *testing.T) {
 func TestGenerateInputPointerStaysFlagged(t *testing.T) {
 	// Hurl has no render-time sub-access on a variable (member access is
 	// unrenderable and placeholder filters are silently ignored, both
-	// verified against hurl 8.0.1), so the reference must stay visible.
+	// verified against hurl 8.1.0), so the reference must stay visible.
 	wf := model.Workflow{
 		WorkflowID: "wf",
 		Inputs:     []model.InputProperty{{Name: "opts", Type: "object"}},

@@ -24,7 +24,7 @@ TAILWIND ?= tailwindcss
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build test vet lint dist hurl perf agents css site clean landing-sync landing-check adopters-check hooks
+.PHONY: help build test vet lint dist hurl perf agents integration css site clean landing-sync landing-check adopters-check hooks
 
 help: ## Show this help.
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -79,6 +79,15 @@ agents: $(BIN) ## Generate agent-facing Markdown and MCP tool definitions for ev
 		$(BIN) view $$f --format markdown -o examples/generated/agents/$$name; \
 		$(BIN) view $$f --format mcp -o examples/generated/agents/$$name; \
 	done
+
+integration: ## Run the integration tests and parse examples/generated/ with the real hurl and k6 (versions in docs/TEST_GENERATION.md).
+	@for tool in hurl hurlfmt k6; do command -v $$tool >/dev/null || { echo "$$tool not found in PATH"; exit 1; }; done
+	go test -count=1 -tags=integration ./cmd/arazzo-maestro/ ./internal/hurlgen/
+	@set -e; for f in examples/generated/e2e/hurl/*/*.hurl; do \
+		code=0; hurlfmt --check $$f >/dev/null 2>&1 || code=$$?; \
+		case $$code in 0|3) ;; *) echo "$$f: hurlfmt exit $$code"; exit 1 ;; esac; \
+	done
+	@set -e; for f in examples/generated/perf/k6/*/*.k6.js; do k6 inspect $$f >/dev/null; done
 
 css: ## Regenerate the embedded Tailwind CSS from the classes the renderer templates use.
 	$(TAILWIND) --content 'internal/renderer/templates/*.html,internal/renderer/renderer.go' --minify -o internal/renderer/templates/tailwind.css

@@ -550,7 +550,7 @@ func parseHurl(t *testing.T, out string) (hurlParsed, bool) {
 
 var requestLineRe = regexp.MustCompile(`^(GET|HEAD|POST|PUT|DELETE|CONNECT|OPTIONS|TRACE|PATCH) `)
 
-// assertSingleRequest checks, on the text alone (CI has no hurlfmt), that
+// assertSingleRequest checks, on the text alone (hurlfmt may be missing), that
 // the one-step output holds exactly one request line, no injected
 // request or [Options] section, no live {{x}} template, and at most
 // maxLines non-comment lines between the request line and the response.
@@ -1460,7 +1460,7 @@ func TestGenerateTreatsCompactAndSpacedJSONTextPayloadsAlike(t *testing.T) {
 
 // A literal '{' before the path placeholder must not merge with the
 // {{x}} template into a "{{{" Hurl cannot parse. A trailing "}}}" parses
-// (hurl 8.0.1 sends "1}b"), so that case only guards the parse.
+// (hurl 8.1.0 sends "1}b"), so that case only guards the parse.
 func TestGenerateKeepsLiteralBracesBesidePathTemplates(t *testing.T) {
 	for _, key := range []string{"/a{{id}", "/{id}}b"} {
 		t.Run(key, func(t *testing.T) {

@@ -10,6 +10,10 @@ arazzo-maestro test gen perf <file> [flags]      Load / performance tests (k6)
 
 The kind (`e2e` / `perf`) is a subcommand so each one declares its own flags: e2e doesn't pretend to know about virtual users, perf doesn't pretend to know about response assertions. The target technology is picked through `--format`, with a sensible default per kind. Each command checks the combination before generating anything, so `--format=drill` on `e2e` is rejected with `unsupported format`.
 
+## Tool versions
+
+The generated files require **Hurl 8.1.0** and **k6 2.4.0**, or later. Every file states it in its header, and CI uses exactly these versions to run tests generated from small sample workflows and to parse every file under `examples/generated/`. Older versions may work but are not tested, and nothing checks the installed version at run time.
+
 ## Lint before generating
 
 Generating tests requires a document that passes `lint`. Each of the three commands first runs the same three passes as `arazzo-maestro lint` (JSON Schema, semantic rules, cross-file checks against the OpenAPI sources) on the whole document, reading remote sources with the same `--allow-remote` flags as generation. Findings are printed to stderr, one finding per line, in the `lint` format:
@@ -92,7 +96,7 @@ A retry targeting another step is not generated. A step with no checked criterio
 `$inputs.foo#/x` stays flagged as untranslated in Hurl: a variable
 cannot be sub-accessed at render time (member access on a structured
 value is unrenderable and placeholder filters are silently ignored,
-verified against hurl 8.0.1). The k6 generator translates it through a
+verified against hurl 8.1.0). The k6 generator translates it through a
 per-reference `asJson()` parse instead.
 
 ### Branching: the success path

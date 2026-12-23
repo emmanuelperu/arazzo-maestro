@@ -320,7 +320,7 @@ immediately against a live endpoint.
 The document is linted first, as by 'test gen e2e': an error refuses
 the run before any test is generated or hurl is started. The tests are
 then generated to a temporary directory and executed with the
-'hurl' binary (which must be on PATH). The target environment is chosen
+'hurl' binary (` + hurlgen.MinVersion + ` or later, on PATH). The target environment is chosen
 at run time with --base-url, so the same workflow runs unchanged against
 staging, pre-production or a local mock:
 
@@ -378,7 +378,7 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 		return err
 	}
 	if _, err := exec.LookPath("hurl"); err != nil {
-		return fmt.Errorf("the 'hurl' binary is required to run tests but was not found in PATH; install it from https://hurl.dev (e.g. `brew install hurl`)")
+		return fmt.Errorf("the 'hurl' binary (%s or later) is required to run tests but was not found in PATH; install it from https://hurl.dev (e.g. `brew install hurl`)", hurlgen.MinVersion)
 	}
 
 	// The generated .hurl files are an execution detail here, not an

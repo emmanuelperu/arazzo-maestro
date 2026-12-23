@@ -1,6 +1,8 @@
 # Workflow: payment-refused-path
 # Add to cart then receive a refused card payment
 #
+# Requires Hurl 8.1.0 or later.
+#
 # Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`
 #   default (OpenAPI servers): https://shop.example.com/api/v1
 #

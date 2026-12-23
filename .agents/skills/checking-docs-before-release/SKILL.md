@@ -50,6 +50,7 @@ code review.
 |---|---|
 | Go version | `go.mod` line `go`, must match `Dockerfile` ARG and CI `go-version` |
 | Latest release | `gh release view --json tagName` |
+| Required Hurl and k6 versions | `hurlgen.MinVersion`, `k6gen.MinVersion` |
 | Version strings in examples | the latest tag, nothing older |
 | Action majors (`checkout@v7`) | `.github/workflows/*.yml` pinned versions |
 | CLI flags, defaults, arg counts | `--help` of each subcommand |

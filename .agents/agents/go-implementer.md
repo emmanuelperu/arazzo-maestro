@@ -41,7 +41,7 @@ golangci-lint run
 git status --short examples/generated
 ```
 
-When `internal/hurlgen` or `internal/k6gen` changed, also run check V3 of `.agents/rules/testing.md` (hurlfmt and k6 archive on every generated file). A diff under `examples/generated/` is acceptable only when it is the point of the change: explain each changed file.
+When `internal/hurlgen` or `internal/k6gen` changed, also run check V3 of `.agents/rules/testing.md` (`make integration`, needs `hurl`, `hurlfmt` and `k6`). A diff under `examples/generated/` is acceptable only when it is the point of the change: explain each changed file.
 
 ## When you receive review findings
 
