@@ -2,7 +2,6 @@
   Repo: https://github.com/emmanuelperu/arazzo-maestro
 
   Some badges may resolve only after one-time setup:
-  - Go Report Card: needs a one-time sign-in on that service.
   - Docker image: published at `ghcr.io/emmanuelperu/arazzo-maestro` (tagged per release, plus `:latest`); can also be built locally via `docker build --build-arg VERSION=<x.y.z> -t arazzo-maestro:<x.y.z> .` (see the Docker recipe in docs/RECIPES.md).
 -->
 
@@ -22,7 +21,6 @@
 
 <p align="center">
   <a href="https://github.com/emmanuelperu/arazzo-maestro/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/emmanuelperu/arazzo-maestro/ci.yml?label=ci&logo=github"></a>
-  <a href="https://goreportcard.com/report/github.com/emmanuelperu/arazzo-maestro"><img alt="Go Report Card" src="https://goreportcard.com/badge/github.com/emmanuelperu/arazzo-maestro"></a>
   <a href="https://pkg.go.dev/github.com/emmanuelperu/arazzo-maestro"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/emmanuelperu/arazzo-maestro.svg"></a>
   <a href="https://github.com/emmanuelperu/arazzo-maestro/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/emmanuelperu/arazzo-maestro?logo=github&sort=semver"></a>
   <a href="https://github.com/emmanuelperu/arazzo-maestro/pkgs/container/arazzo-maestro"><img alt="Docker image" src="https://img.shields.io/badge/docker-FROM%20scratch-2496ED?logo=docker&logoColor=white"></a>
