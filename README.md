@@ -78,10 +78,10 @@ Or with Docker, from the repo root:
 
 ```bash
 # Build the image locally (~20 MB FROM scratch)
-docker build --build-arg VERSION=0.8.0 -t arazzo-maestro:0.8.0 .
+docker build --build-arg VERSION=0.9.0 -t arazzo-maestro:0.9.0 .
 # Mount cwd into /work AND set it as workdir, so relative paths
 # (e.g. examples/shop.arazzo.yaml, dist/) resolve against your host cwd.
-docker run --rm -v "$PWD":/work -w /work arazzo-maestro:0.8.0 \
+docker run --rm -v "$PWD":/work -w /work arazzo-maestro:0.9.0 \
   view examples/shop.arazzo.yaml
 ```
 
@@ -361,7 +361,7 @@ Ready-to-copy recipes for **CI** (GitHub Actions + Pages), a **pre-commit hook**
 
 ## Roadmap
 
-Core (parse, lint, render, themes, e2e + perf test generation, landscape, Mermaid, Markdown and MCP `view` outputs) is shipped, as are opt-in HTTPS sources (`--allow-remote`) and the spec-compliance wave (components, workflow-level defaults and `dependsOn`, `operationPath`, criterion `context`/`type`, JSON-pointer sub-access). What's next: the OpenSSF `passing` badge, binary-size shrink, nested workflow execution, PNG/WebP export. Full checklist of done and planned items in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
+Core (parse, lint, render, themes, e2e + perf test generation, landscape, Mermaid, Markdown and MCP `view` outputs) is shipped, as are opt-in HTTPS sources (`--allow-remote`) and the spec-compliance wave (components, workflow-level defaults and `dependsOn`, `operationPath`, criterion `context`/`type`, JSON-pointer sub-access). What's next: binary-size shrink, nested workflow execution, PNG/WebP export. Full checklist of done and planned items in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
 
 ## Documentation
 
