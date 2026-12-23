@@ -138,7 +138,7 @@ func TestK6ChainsResponseHeaderOutputsAgainstMockServer(t *testing.T) {
 		t.Fatalf("test gen perf failed: %v\n%s", err, stdout)
 	}
 	k6File := filepath.Join(outDir, "perf", "k6", "wf", "chain.k6.js")
-	out, err := exec.Command("k6", "run", "--quiet", "--no-color",
+	out, err := exec.Command("k6", "run", "--no-usage-report", "--quiet", "--no-color",
 		"--vus", "1", "--iterations", "1",
 		"-e", "BASE_URL="+mock.URL, k6File).CombinedOutput()
 	if err != nil {

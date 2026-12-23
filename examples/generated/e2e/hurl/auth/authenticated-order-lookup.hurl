@@ -1,6 +1,8 @@
 # Workflow: authenticated-order-lookup
 # Log in, list orders, read the first one
 #
+# Requires Hurl 8.1.0 or later.
+#
 # Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`
 #   default (OpenAPI servers): https://orders.example.com/api/v1
 #

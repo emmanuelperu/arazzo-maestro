@@ -45,7 +45,7 @@
 // and flagged, because Hurl offers no render-time sub-access on a
 // variable (member access on a structured value is unrenderable and
 // placeholder filters are silently ignored, both verified against
-// hurl 8.0.1). Unknown forms pass through unchanged.
+// hurl 8.1.0). Unknown forms pass through unchanged.
 //
 // The request host is never hard-coded: every request line is prefixed
 // with the {{baseUrl}} Hurl variable, so the same .hurl file can run
@@ -74,6 +74,9 @@ import (
 	"github.com/emmanuelperu/arazzo-maestro/internal/oasresolver"
 	"github.com/emmanuelperu/arazzo-maestro/internal/payload"
 )
+
+// MinVersion is the oldest Hurl release the generated files are tested with.
+const MinVersion = "8.1.0"
 
 // Generate renders the workflow as a Hurl test file.
 //
@@ -152,7 +155,7 @@ func (tr *translator) baseFor(s model.Step) string {
 // reference sub-accesses with a #/<json-pointer> suffix: the pointer is
 // folded into the source jsonpath, because Hurl placeholders cannot
 // navigate a structured capture at render time (member access and
-// filters on an Object value fail, verified against hurl 8.0.1).
+// filters on an Object value fail, verified against hurl 8.1.0).
 type capture struct {
 	name  string
 	query string
@@ -177,7 +180,7 @@ type translator struct {
 }
 
 // hurlFunctions are Hurl's built-in template functions: {{newUuid}}
-// calls the function, so no variable may take their names (hurl 8.0.1
+// calls the function, so no variable may take their names (hurl 8.1.0
 // refuses `--variable getEnv=1`).
 var hurlFunctions = []string{"newUuid", "newDate", "getEnv"}
 
@@ -340,6 +343,7 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []BaseURLVar, path
 	if wf.Summary != "" {
 		writeComment(b, "%s", wf.Summary)
 	}
+	b.WriteString("#\n# Requires Hurl " + MinVersion + " or later.\n")
 	if len(bases) == 1 {
 		b.WriteString("#\n# Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`\n")
 		if bases[0].Default != "" {
@@ -694,7 +698,7 @@ func writeEmptyKeyComment(b *strings.Builder, what string) {
 // else either fails to parse or carries meaning (':' ends the key, '#'
 // starts a comment, '{{' a template, a newline a new line, a leading '['
 // a section), so it becomes a \u{...} escape (accepted in keys by hurl
-// 8.0.1).
+// 8.1.0).
 func hurlKey(name string) string {
 	var b strings.Builder
 	for i, r := range name {
@@ -1379,7 +1383,7 @@ func (tr *translator) translateEmbedded(s string) (string, bool) {
 // resolves to the derived capture the pre-scan planned; on an input it
 // is declined: Hurl has no render-time sub-access on a variable (member
 // access on a structured value is unrenderable and placeholder filters
-// are silently ignored, both verified against hurl 8.0.1).
+// are silently ignored, both verified against hurl 8.1.0).
 func (tr *translator) translateInlineExpr(s string) string {
 	switch e := expr.Parse(s); e.Kind {
 	case expr.KindInput:
@@ -1413,7 +1417,7 @@ func (tr *translator) translateInlineExpr(s string) string {
 // hurlVarSafe reports whether an Arazzo name maps to a usable Hurl
 // variable. Hurl reads the '.' in {{a.b}} as member access on a variable
 // named "a", not as a variable literally named "a.b" (verified against
-// hurl 8.0.1), so a dotted name cannot become a Hurl variable. Declining
+// hurl 8.1.0), so a dotted name cannot become a Hurl variable. Declining
 // it leaves the expression for the inline scan to flag rather than
 // emitting a template Hurl would resolve to the wrong variable.
 func hurlVarSafe(name string) bool {

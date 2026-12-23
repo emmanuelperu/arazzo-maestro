@@ -94,7 +94,7 @@ Writes one Hurl file per workflow under `<output>/e2e/hurl/<arazzo-name>/<workfl
 arazzo-maestro test run e2e <file> --base-url <url> [flags]
 ```
 
-Lints the document first, like [`test gen e2e`](#test-gen-e2e): a lint error exits 1 before any test is generated or `hurl` is started. Then generates the Hurl tests to a temporary directory and runs them with `hurl`, which must be on your `PATH`. The exit status mirrors Hurl: non-zero when any test fails.
+Lints the document first, like [`test gen e2e`](#test-gen-e2e): a lint error exits 1 before any test is generated or `hurl` is started. Then generates the Hurl tests to a temporary directory and runs them with `hurl`, which must be on your `PATH` ([required version](TEST_GENERATION.md#tool-versions)). The exit status mirrors Hurl: non-zero when any test fails.
 
 | Flag | Default | Meaning |
 |---|---|---|

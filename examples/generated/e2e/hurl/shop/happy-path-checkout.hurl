@@ -1,6 +1,8 @@
 # Workflow: happy-path-checkout
 # Browse, add to cart and pay successfully
 #
+# Requires Hurl 8.1.0 or later.
+#
 # Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`
 #   default (OpenAPI servers): https://shop.example.com/api/v1
 #

@@ -86,6 +86,9 @@ type Options struct {
 	Thresholds map[string][]string
 }
 
+// MinVersion is the oldest k6 release the generated scripts are tested with.
+const MinVersion = "2.4.0"
+
 // Generate renders the workflow as a k6 script.
 //
 // sources is keyed by Arazzo sourceDescription name; the caller is
@@ -163,7 +166,7 @@ func writeHeader(b *strings.Builder, wf model.Workflow, bases []baseURLConst, pa
 	if wf.Summary != "" {
 		fmt.Fprintf(b, "// %s\n", commentText("", wf.Summary))
 	}
-	b.WriteString("//\n// k6 performance test generated from an Arazzo workflow.\n")
+	b.WriteString("//\n// k6 performance test generated from an Arazzo workflow.\n// Requires k6 " + MinVersion + " or later.\n")
 	if len(bases) == 1 {
 		b.WriteString("// Base URL: override with `k6 run -e BASE_URL=<endpoint> <file>`.\n")
 		if bases[0].def != "" {

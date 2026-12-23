@@ -98,7 +98,7 @@ wrote dist/e2e/hurl/shop/happy-path-checkout.hurl
 wrote dist/e2e/hurl/shop/payment-refused-path.hurl
 ```
 
-Or generate and run them in one go against an environment (needs `hurl` on your `PATH`). The workflow inputs, listed in the header of each generated file, are passed with `--variable`:
+Or generate and run them in one go against an environment (needs `hurl` on your `PATH`, see the [required version](TEST_GENERATION.md#tool-versions)). The workflow inputs, listed in the header of each generated file, are passed with `--variable`:
 
 ```bash
 arazzo-maestro test run e2e examples/shop.arazzo.yaml \

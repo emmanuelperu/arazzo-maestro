@@ -112,7 +112,7 @@ workflows:
 		t.Fatalf("expected generated file at %s: %v", k6File, err)
 	}
 
-	out, err := exec.Command("k6", "run", "--quiet", "--no-color",
+	out, err := exec.Command("k6", "run", "--no-usage-report", "--quiet", "--no-color",
 		"--vus", "1", "--iterations", "1",
 		"-e", "BASE_URL="+mock.URL, k6File).CombinedOutput()
 	if err != nil {
@@ -214,7 +214,7 @@ workflows:
 	}
 
 	run := func(baseURL string) ([]byte, error) {
-		return exec.Command("k6", "run", "--quiet", "--no-color",
+		return exec.Command("k6", "run", "--no-usage-report", "--quiet", "--no-color",
 			"--vus", "1", "--iterations", "1",
 			"-e", "BASE_URL="+baseURL, k6File).CombinedOutput()
 	}
@@ -332,7 +332,7 @@ workflows:
 	}
 
 	run := func(baseURL string) ([]byte, error) {
-		return exec.Command("k6", "run", "--quiet", "--no-color",
+		return exec.Command("k6", "run", "--no-usage-report", "--quiet", "--no-color",
 			"--vus", "1", "--iterations", "1",
 			"-e", "BASE_URL="+baseURL, k6File).CombinedOutput()
 	}

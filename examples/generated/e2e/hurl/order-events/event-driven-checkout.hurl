@@ -1,6 +1,8 @@
 # Workflow: event-driven-checkout
 # Place an order, pay by message, confirm over HTTP
 #
+# Requires Hurl 8.1.0 or later.
+#
 # Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`
 #   default (OpenAPI servers): https://orders.example.com/api/v1
 #
