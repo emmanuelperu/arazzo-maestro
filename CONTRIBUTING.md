@@ -24,6 +24,8 @@ For high-level project context, decisions, and roadmap:
   covers of the Arazzo spec, and the gaps kept on purpose.
 - [`AGENTS.md`](./AGENTS.md): entry point for any coding agent (and a
   good orientation for humans, too).
+- [`GOVERNANCE.md`](./GOVERNANCE.md): who decides, who does what, and how
+  the project continues without its lead maintainer.
 
 ## Setting up a development environment
 
