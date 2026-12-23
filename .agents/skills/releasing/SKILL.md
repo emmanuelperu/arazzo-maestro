@@ -67,6 +67,6 @@ The `.sig` assets are cosign bundles: verify with `--bundle`, not
   explicitly.
 - Editing the notes and forgetting step 7: the landing keeps the old
   banner.
-- A `test (macos-latest)` job queued without a runner fails after 15
+- A `test (macos-15)` job queued without a runner fails after 15
   minutes with no step started: `gh run rerun <id> --failed`, it is not
   a code failure.
