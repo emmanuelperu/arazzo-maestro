@@ -121,6 +121,7 @@ func parseDocument(n *yaml.Node) (*model.ArazzoDocument, error) {
 		}
 	}
 	resolveComponentRefs(doc)
+	markAsyncSourceSteps(doc)
 	if err := mergeWorkflowDefaults(doc); err != nil {
 		return nil, err
 	}
@@ -385,6 +386,50 @@ func parseSourceDescriptions(n *yaml.Node) []model.SourceDescription {
 		out = append(out, src)
 	}
 	return out
+}
+
+// markAsyncSourceSteps flags the steps whose operation lives in a source
+// of type asyncapi: the Arazzo 1.1 Step Object does not require `action`,
+// so the source type is what makes such a step an AsyncAPI step.
+func markAsyncSourceSteps(doc *model.ArazzoDocument) {
+	for wi := range doc.Workflows {
+		for si := range doc.Workflows[wi].Steps {
+			step := &doc.Workflows[wi].Steps[si]
+			step.AsyncSource = targetsAsyncSource(*step, doc.SourceDescriptions)
+		}
+	}
+}
+
+func targetsAsyncSource(step model.Step, sources []model.SourceDescription) bool {
+	if step.OperationID != "" && !strings.HasPrefix(step.OperationID, "$sourceDescriptions.") {
+		return onlyNonArazzoSourceIsAsync(sources)
+	}
+	for _, src := range sources {
+		if src.Type != "asyncapi" || src.Name == "" {
+			continue
+		}
+		if step.OperationID != "" && strings.HasPrefix(step.OperationID, "$sourceDescriptions."+src.Name+".") {
+			return true
+		}
+		if step.OperationPath != "" && strings.HasPrefix(step.OperationPath, "{$sourceDescriptions."+src.Name+".url}#") {
+			return true
+		}
+	}
+	return false
+}
+
+// onlyNonArazzoSourceIsAsync reports whether a short operationId resolves
+// to a source of type asyncapi: the single source that is not arazzo.
+func onlyNonArazzoSourceIsAsync(sources []model.SourceDescription) bool {
+	var typ string
+	count := 0
+	for _, s := range sources {
+		if s.Type != "arazzo" {
+			typ = s.Type
+			count++
+		}
+	}
+	return count == 1 && typ == "asyncapi"
 }
 
 func parseWorkflows(n *yaml.Node) ([]model.Workflow, error) {

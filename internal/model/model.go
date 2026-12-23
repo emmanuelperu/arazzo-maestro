@@ -111,6 +111,7 @@ type Step struct {
 	WorkflowID      string
 	ChannelPath     string   // AsyncAPI channel reference (Arazzo 1.1)
 	Action          string   // "send" or "receive", AsyncAPI steps only
+	AsyncSource     bool     // operationId or operationPath targets a source of type asyncapi
 	CorrelationID   string   // matches a received message to its request
 	Timeout         int      // milliseconds to wait before the step fails, 0 when unset
 	DependsOn       []string // steps that must complete first
@@ -126,7 +127,7 @@ type Step struct {
 // IsAsync reports whether the step sends or receives a message on an
 // AsyncAPI channel instead of calling an HTTP operation.
 func (s Step) IsAsync() bool {
-	return s.ChannelPath != "" || s.Action != ""
+	return s.ChannelPath != "" || s.Action != "" || s.AsyncSource
 }
 
 // AsyncKind names an AsyncAPI step for generated comments, e.g.

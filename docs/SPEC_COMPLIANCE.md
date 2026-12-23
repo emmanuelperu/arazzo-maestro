@@ -69,7 +69,7 @@ flagged with a named comment instead of shipping verbatim (#56).
 | `operationPath` | ✅ | ✅ cross-file | ✅ decoded method+path | ✅ | ✅ | JSON pointer resolved against the named source, the target operation needs no operationId (#53) |
 | `workflowId` (nested workflow) | ✅ | ✅ ref checked | ✅ workflow tag + link | 🟡 explicit skip | 🟡 | Generators emit a named not-supported comment and no request; nested execution stays roadmap (#54) |
 | `channelPath` (1.1, AsyncAPI) | ✅ | ✅ cross-file | ✅ channel name | 🟡 explicit skip | 🟡 | `{$sourceDescriptions.<name>.url}#/channels/<channel>` on a declared `asyncapi` source; the channel must be a key of the root `channels` of a local AsyncAPI 3.x document, otherwise an error; a 2.x document or an HTTPS source gets a "not checked" warning stating why ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)) |
-| Operations on an `asyncapi` source (`operationId` / `operationPath`) | ✅ | ✅ cross-file | ✅ | 🟡 explicit skip | 🟡 | The `operationId` (short or qualified) must be a key of the root `operations` of a local AsyncAPI 3.x document, and an `operationPath` pointer must be `#/operations/<operationId>`; otherwise an error. An operation given as a `$ref` is found but its `action` is not compared. A 2.x document or an HTTPS source gets a "not checked" warning stating why ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)) |
+| Operations on an `asyncapi` source (`operationId` / `operationPath`) | ✅ | ✅ cross-file | ✅ | 🟡 explicit skip | 🟡 | The `operationId` (short or qualified) must be a key of the root `operations` of a local AsyncAPI 3.x document, and an `operationPath` pointer must be `#/operations/<operationId>`; otherwise an error. An operation given as a `$ref` is found but its `action` is not compared. A 2.x document or an HTTPS source gets a "not checked" warning stating why ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75)). The step is an AsyncAPI step even without `action`: `view` presents it as one and the generators emit a named not-supported comment and no request ([#217](https://github.com/emmanuelperu/arazzo-maestro/issues/217)) |
 | `action` (1.1, `send` / `receive`) | ✅ | ✅ enum + applicability | ✅ step tag | 🟡 explicit skip | 🟡 | Warned when the step does not target an `asyncapi` source; when an `operationId` step (qualified, or short with a single non `arazzo` source) on an `asyncapi` source has none (the spec does not mark it REQUIRED, hence a warning; `operationPath` steps are exempt because the published 1.1 schema refuses `action` there, [OAI#657](https://github.com/OAI/Arazzo-Specification/issues/657)); and when it differs from the `action` of the AsyncAPI operation its `operationId` or `operationPath` names, worded as a possible perspective difference (workflow as client, AsyncAPI document as server) until [OAI#692](https://github.com/OAI/Arazzo-Specification/issues/692) settles it ([#75](https://github.com/emmanuelperu/arazzo-maestro/issues/75), [#216](https://github.com/emmanuelperu/arazzo-maestro/issues/216)); generators emit a named not-supported comment and no request (Hurl and k6 scripts speak HTTP only) |
 | `correlationId` (1.1) | ✅ | ✅ | ✅ | ❌ | 🟡 | Warned unless `action: receive`, per the spec; `$steps` references checked |
 | `timeout` (1.1) | ✅ | ✅ schema | ✅ `N ms` | ❌ | 🟡 | Not translated to a Hurl or k6 timeout |
@@ -117,7 +117,9 @@ rest of the document (messages, `$ref`s, correlation ids) is not
 checked. AsyncAPI 2.x documents and HTTPS AsyncAPI sources are not
 read: their references keep a "not checked" warning. `view` and the
 test generators do not read the AsyncAPI document, and no message is
-generated.
+generated. A step is an AsyncAPI step when it declares `channelPath` or
+`action`, or when its `operationId` or `operationPath` targets a source
+of type `asyncapi`.
 
 ## Embedded 1.1 schema overrides
 
