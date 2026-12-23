@@ -263,6 +263,7 @@ func generatePerfFiles(ctx context.Context, findings io.Writer, opts *testGenPer
 		}
 		files = append(files, outPath)
 	}
+	warnUntestedSteps(findings, workflows)
 	return files, nil
 }
 
@@ -599,7 +600,24 @@ func generateE2EFiles(ctx context.Context, findings io.Writer, spec e2eGenSpec, 
 		}
 		files = append(files, outPath)
 	}
+	warnUntestedSteps(findings, workflows)
 	return files, bases, nil
+}
+
+// warnUntestedSteps says how many message steps the generated tests leave
+// out, so that a passing run is not read as covering them.
+func warnUntestedSteps(w io.Writer, workflows []model.Workflow) {
+	n := 0
+	for _, wf := range workflows {
+		for _, s := range wf.Steps {
+			if s.IsAsync() {
+				n++
+			}
+		}
+	}
+	if n > 0 {
+		fmt.Fprintf(w, "warning: %d AsyncAPI step(s) not tested: only HTTP steps are\n", n)
+	}
 }
 
 // lintBeforeGen runs the three linter passes on the whole document and

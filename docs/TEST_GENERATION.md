@@ -14,6 +14,8 @@ The kind (`e2e` / `perf`) is a subcommand so each one declares its own flags: e2
 
 The generated files require **Hurl 8.1.0** and **k6 2.4.0**, or later. Every file states it in its header, and CI uses exactly these versions to run tests generated from small sample workflows and to parse every file under `examples/generated/`. Older versions may work but are not tested, and nothing checks the installed version at run time.
 
+> **Only HTTP steps are tested.** AsyncAPI message steps are linted and rendered, but no message is sent or received: the generated file holds a `not supported:` comment instead, and the command prints how many steps it left out. A passing run says nothing about those steps.
+
 ## Lint before generating
 
 Generating tests requires a document that passes `lint`. Each of the three commands first runs the same three passes as `arazzo-maestro lint` (JSON Schema, semantic rules, cross-file checks against the OpenAPI sources) on the whole document, reading remote sources with the same `--allow-remote` flags as generation. Findings are printed to stderr, one finding per line, in the `lint` format:
@@ -21,7 +23,7 @@ Generating tests requires a document that passes `lint`. Each of the three comma
 - **warnings** do not block: the tests are generated (and run, for `test run e2e`) as usual;
 - **an error**, anywhere in the document, refuses generation: no file is written, `hurl` is not started, and the command exits 1. `--workflow` does not narrow the check: an error in another workflow still refuses.
 
-There is no flag to skip this check. A document with no finding prints nothing on stderr.
+There is no flag to skip this check. A document with no finding prints nothing on stderr, apart from the warning about untested AsyncAPI steps.
 
 ## e2e: `--format=hurl` (default)
 

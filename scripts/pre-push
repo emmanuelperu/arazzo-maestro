@@ -1,6 +1,7 @@
 #!/bin/sh
 # Git pre-push hook, installed by `make hooks`: offers to run the tests on this
-# machine when the push touches anything besides docs/, website/ and Markdown
+# machine when the push touches anything besides docs/, website/ and Markdown,
+# or docs/TEST_GENERATION.md, which a Go test reads
 # (same rule as the `changes` job in .github/workflows/ci.yml).
 # Without a terminal to ask on, the tests run. `git push --no-verify` skips it.
 
@@ -14,7 +15,8 @@ while read -r local_ref local_sha _ remote_sha; do
 	esac
 	# An unknown base counts as a code change.
 	files=$(git diff --name-only "$base" "$local_sha" 2>/dev/null) || code=true
-	if printf '%s' "$files" | grep -qvE '^docs/|^website/|\.md$'; then code=true; fi
+	if printf '%s' "$files" | grep -qxF docs/TEST_GENERATION.md ||
+		printf '%s' "$files" | grep -qvE '^docs/|^website/|\.md$'; then code=true; fi
 	if [ "$(git rev-parse "$local_sha^{commit}")" != "$(git rev-parse HEAD)" ]; then other=true; fi
 done
 [ "$code" = true ] || exit 0
