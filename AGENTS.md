@@ -217,7 +217,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | Test coverage | ✅ ≥80 % on every package | `*_test.go` |
 | README | ✅ done, with a visual preview section | `README.md` |
 | CI (GitHub Actions) | ✅ done | `.github/workflows/ci.yml` |
-| Releases (goreleaser, cosign-signed, SBOM) | ✅ shipped (latest v0.9.0) | `.github/workflows/release.yml` |
+| Releases (goreleaser, cosign-signed, SBOM) | ✅ shipped (latest v0.9.1) | `.github/workflows/release.yml` |
 | OpenSSF Best Practices badge | ✅ `passing` since 2026-12-23 (project 12929) | `docs/ROADMAP.md` |
 | Banner / screenshots / landing page | ✅ `docs/banner-full.webp`, `docs/screenshots/`, landing page `docs/index.html` published by `pages.yml` | `docs/` |
 

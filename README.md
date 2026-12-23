@@ -76,10 +76,10 @@ Or with Docker, from the repo root:
 
 ```bash
 # Build the image locally (~20 MB FROM scratch)
-docker build --build-arg VERSION=0.9.0 -t arazzo-maestro:0.9.0 .
+docker build --build-arg VERSION=0.9.1 -t arazzo-maestro:0.9.1 .
 # Mount cwd into /work AND set it as workdir, so relative paths
 # (e.g. examples/shop.arazzo.yaml, dist/) resolve against your host cwd.
-docker run --rm -v "$PWD":/work -w /work arazzo-maestro:0.9.0 \
+docker run --rm -v "$PWD":/work -w /work arazzo-maestro:0.9.1 \
   view examples/shop.arazzo.yaml
 ```
 
