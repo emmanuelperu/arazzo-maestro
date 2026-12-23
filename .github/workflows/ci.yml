@@ -56,16 +56,12 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
   test:
-    name: test (${{ matrix.os }})
+    # Required check: always reported, every step skipped on a docs-only change.
+    # macOS is tested by the maintainers before pushing (scripts/pre-push):
+    # hosted macOS runners were too often unavailable.
+    name: test (ubuntu-latest)
     needs: changes
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15]
-    # Branch protection requires both "test (...)" checks, so a docs-only pull
-    # request still reports them, from an Ubuntu runner that skips every
-    # step: a skipped matrix job would never report its expanded name.
-    runs-on: ${{ needs.changes.outputs.code == 'true' && matrix.os || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     env:
       RUN: ${{ needs.changes.outputs.code }}
     steps:
