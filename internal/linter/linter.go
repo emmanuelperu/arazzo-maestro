@@ -15,6 +15,7 @@ package linter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -102,8 +103,13 @@ func LintFile(ctx context.Context, path string, remote oasresolver.RemoteOptions
 	}
 	doc, parseErr := parser.ParseBytes(raw)
 	// We deliberately don't bail on parse errors: the JSON Schema pass
-	// can give a more precise diagnosis on a malformed document.
-	issues := Lint(ctx, raw, doc, filepath.Dir(path), remote)
+	// can give a more precise diagnosis on a malformed document. The
+	// expansion limits are the exception: schema messages could quote text
+	// that aliases repeat without bound.
+	var issues []Issue
+	if !errors.Is(parseErr, parser.ErrExpansionLimit) {
+		issues = Lint(ctx, raw, doc, filepath.Dir(path), remote)
+	}
 	if parseErr != nil && len(issues) == 0 {
 		issues = append(issues, Issue{
 			Severity: SeverityError,

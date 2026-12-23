@@ -88,3 +88,67 @@ func TestParseBytesBoundsInheritedParameterCopies(t *testing.T) {
 		}
 	})
 }
+
+// Every shape reaches exactly 8 MiB of text through aliases; the text at
+// the anchors comes on top, so each accepted document holds more than that.
+func TestDecodeYAMLBoundsTextRepeatedByAliases(t *testing.T) {
+	const mib = 1 << 20
+	text := strings.Repeat("a", mib)
+	for _, tt := range []struct{ name, src string }{
+		{"values", "- &s " + text + "\n" + strings.Repeat("- *s\n", 8)},
+		{"non-ASCII text counts bytes", "- &s " + strings.Repeat("é", mib/2) + "\n" + strings.Repeat("- *s\n", 8)},
+		{"keys of an aliased mapping", "- &m\n  ? " + text + "\n  : ''\n" + strings.Repeat("- *m\n", 8)},
+		{"aliased keys", "- &s " + text + "\n" + strings.Repeat("- {*s : ''}\n", 8)},
+		{"nested aliases", "- &s " + text + "\n- &pair [*s, *s]\n" + strings.Repeat("- *pair\n", 3)},
+		{"merge keys", "- &m {k: " + text[1:] + "}\n" + strings.Repeat("- <<: *m\n", 8)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := DecodeYAML([]byte(tt.src)); err != nil {
+				t.Errorf("8388608 repeated bytes: err = %.200q, want nil", err.Error())
+			}
+			_, err := DecodeYAML([]byte(tt.src + "- &one b\n- *one\n"))
+			if err == nil {
+				t.Fatal("8388609 repeated bytes: err = nil, want an alias text error")
+			}
+			if msg := err.Error(); !strings.Contains(msg, "aliases") || !strings.Contains(msg, "8388608") {
+				t.Errorf("8388609 repeated bytes: err = %.200q, want it to mention aliases and 8388608", msg)
+			}
+		})
+	}
+}
+
+func TestDecodeYAMLAcceptsLargeTextWithoutAliases(t *testing.T) {
+	text := strings.Repeat("a", 9<<20)
+	for name, src := range map[string]string{
+		"plain":           "- " + text + "\n",
+		"unused anchor":   "- &s " + text + "\n",
+		"unrelated alias": "- " + text + "\n- &small b\n- *small\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := DecodeYAML([]byte(src)); err != nil {
+				t.Errorf("err = %.200q, want nil", err.Error())
+			}
+		})
+	}
+}
+
+func TestParseBytesAcceptsOrdinaryPayloadReuse(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("arazzo: 1.0.1\ninfo: {title: t, version: '1'}\nx-order: &order\n")
+	for i := range 100 {
+		fmt.Fprintf(&b, "  field%d: %s\n", i, strings.Repeat("v", 100))
+	}
+	b.WriteString("workflows:\n  - workflowId: w\n    steps:\n")
+	for i := range 100 {
+		fmt.Fprintf(&b, "      - {stepId: s%d, operationId: op, requestBody: {payload: *order}}\n", i)
+	}
+	steps := mustParse(t, b.String()).Workflows[0].Steps
+	if len(steps) != 100 {
+		t.Fatalf("got %d steps, want 100", len(steps))
+	}
+	for _, s := range steps {
+		if payload, ok := s.RequestBody.Payload.(map[string]any); !ok || len(payload) != 100 {
+			t.Fatalf("step %s: payload is a %T, want the 100 aliased fields", s.StepID, s.RequestBody.Payload)
+		}
+	}
+}

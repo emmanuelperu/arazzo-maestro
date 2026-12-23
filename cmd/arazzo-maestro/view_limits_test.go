@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-// oversizedPayloadDoc reuses a 1 MiB string 65 times through an alias:
-// a 1 MiB file whose rendered payload alone is past 64 MiB.
+// oversizedPayloadDoc nests 400,000 nulls 110 levels deep: an 800 KB file
+// without aliases, so the parser accepts it, whose payload indentation
+// alone is past 64 MiB.
 func oversizedPayloadDoc() string {
-	return "arazzo: 1.0.1\ninfo: {title: t, version: '1'}\nx-blob: &blob " + strings.Repeat("a", 1<<20) +
-		"\nworkflows:\n  - workflowId: big\n    steps:\n      - stepId: a\n        operationId: op\n        requestBody:\n          payload: [" +
-		strings.TrimSuffix(strings.Repeat("*blob, ", 65), ", ") + "]\n"
+	return "arazzo: 1.0.1\ninfo: {title: t, version: '1'}\nworkflows:\n  - workflowId: big\n    steps:\n      - stepId: a\n        operationId: op\n        requestBody:\n          payload: " +
+		strings.Repeat("[", 110) + strings.Repeat("~,", 400_000) + strings.Repeat("]", 110) + "\n"
 }
 
 func TestViewRefusesOutputPast64MB(t *testing.T) {
@@ -27,8 +27,8 @@ func TestViewRefusesOutputPast64MB(t *testing.T) {
 		t.Run(tt.format, func(t *testing.T) {
 			out := t.TempDir()
 			_, _, err := runCmd(t, "view", src, "--format", tt.format, "--output", out, "--no-index")
-			if err == nil {
-				t.Error("err = nil, want an output size error")
+			if err == nil || !strings.Contains(err.Error(), "67108864-byte limit") {
+				t.Errorf("err = %v, want an output size error naming the 67108864-byte limit", err)
 			}
 			if info, statErr := os.Stat(filepath.Join(out, tt.file)); statErr == nil {
 				t.Errorf("%s written (%d bytes), want no file", tt.file, info.Size())

@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -100,45 +102,58 @@ func scalarToAny(n *yaml.Node) any {
 // are followed, which stops "billion laughs" alias bombs.
 const maxExpandedNodes = 1_000_000
 
+// maxAliasedBytes bounds the text a document may repeat through aliases:
+// a few nodes can repeat one long string into gigabytes of output.
+const maxAliasedBytes = 8 << 20
+
 // maxNestingDepth bounds how deep collections nest once aliases are
 // followed, the node under the document being depth 1: rendered output grows with
 // depth times size.
 const maxNestingDepth = 128
 
-// checkAliases rejects alias cycles, alias bombs and nesting deeper than
-// maxNestingDepth before the tree is walked (root is the document
-// node): yaml.v3 guards the first two
-// when decoding into Go values, not when decoding into a yaml.Node.
+// ErrExpansionLimit is wrapped by the error of a document past
+// maxExpandedNodes, maxAliasedBytes or maxNestingDepth.
+var ErrExpansionLimit = errors.New("YAML expansion limit exceeded")
+
+// checkAliases rejects alias cycles, alias bombs (too many nodes or too
+// much repeated text) and nesting deeper than maxNestingDepth before the
+// tree is walked (root is the document node): yaml.v3 guards cycles and
+// node counts when decoding into Go values, not into a yaml.Node.
 func checkAliases(root *yaml.Node) error {
-	expanded := 0
+	expanded, aliasedBytes := 0, 0
 	active := map[*yaml.Node]bool{}
-	var walk func(n *yaml.Node, depth int) error
-	walk = func(n *yaml.Node, depth int) error {
+	var walk func(n *yaml.Node, depth int, aliased bool) error
+	walk = func(n *yaml.Node, depth int, aliased bool) error {
 		if n == nil {
 			return nil
 		}
 		if depth > maxNestingDepth {
-			return errf("invalid YAML: line %d: nesting depth exceeds %d", n.Line, maxNestingDepth)
+			return &ArazzoParseError{Msg: fmt.Sprintf("invalid YAML: line %d: nesting depth exceeds %d", n.Line, maxNestingDepth), Err: ErrExpansionLimit}
 		}
 		if active[n] {
 			return errf("invalid YAML: line %d: alias refers to the node that contains it", n.Line)
 		}
 		if expanded++; expanded > maxExpandedNodes {
-			return errf("invalid YAML: aliases expand to more than %d nodes", maxExpandedNodes)
+			return &ArazzoParseError{Msg: fmt.Sprintf("invalid YAML: aliases expand to more than %d nodes", maxExpandedNodes), Err: ErrExpansionLimit}
 		}
 		active[n] = true
 		defer delete(active, n)
 		if n.Kind == yaml.AliasNode {
-			return walk(n.Alias, depth)
+			return walk(n.Alias, depth, true)
+		}
+		if aliased {
+			if aliasedBytes += len(n.Value); aliasedBytes > maxAliasedBytes {
+				return &ArazzoParseError{Msg: fmt.Sprintf("invalid YAML: aliases repeat more than %d bytes of text", maxAliasedBytes), Err: ErrExpansionLimit}
+			}
 		}
 		for _, c := range n.Content {
-			if err := walk(c, depth+1); err != nil {
+			if err := walk(c, depth+1, aliased); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	return walk(root, 0)
+	return walk(root, 0, false)
 }
 
 // expandAliases replaces every alias with the node it names and applies
