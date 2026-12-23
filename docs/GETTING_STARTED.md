@@ -110,6 +110,8 @@ arazzo-maestro test run e2e examples/shop.arazzo.yaml \
 
 When the OpenAPI contract declares `securitySchemes`, the credential is one more input named after the scheme (for example `--variable bearerAuth=<token>`, prefixed with the source name when two sources share a scheme name); see [Test generation](TEST_GENERATION.md).
 
+Only HTTP steps are tested. AsyncAPI steps are linted and rendered, not tested.
+
 ## Next steps
 
 - [CLI reference](CLI.md): every command and flag.
