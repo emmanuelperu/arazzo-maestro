@@ -1,0 +1,37 @@
+#!/bin/sh
+# Git pre-push hook, installed by `make hooks`: offers to run the tests on this
+# machine when the push touches anything besides docs/, website/ and Markdown
+# (same rule as the `changes` job in .github/workflows/ci.yml).
+# Without a terminal to ask on, the tests run. `git push --no-verify` skips it.
+
+code=false
+while read -r local_ref local_sha _ remote_sha; do
+	case $local_sha in *[!0]*) ;; *) continue ;; esac # branch deletion
+	case $local_ref in refs/tags/*) code=true ;; esac
+	case $remote_sha in
+	*[!0]*) base=$remote_sha ;;
+	*) base=$(git merge-base origin/main "$local_sha") ;;
+	esac
+	# An unknown base counts as a code change.
+	files=$(git diff --name-only "$base" "$local_sha" 2>/dev/null) || code=true
+	if printf '%s' "$files" | grep -qvE '^docs/|^website/|\.md$'; then code=true; fi
+	if [ "$(git rev-parse "$local_sha^{commit}")" != "$(git rev-parse HEAD)" ]; then other=true; fi
+done
+[ "$code" = true ] || exit 0
+
+if [ "$other" = true ] || [ -n "$(git status --porcelain)" ]; then
+	echo "pre-push: the tests cover the files on disk, which differ from the pushed commit." >&2
+fi
+
+if (: </dev/tty) 2>/dev/null; then
+	printf 'pre-push: run the tests on this machine? [Y/n] ' >/dev/tty
+	read -r answer </dev/tty
+	case $answer in [nN]*) exit 0 ;; esac
+fi
+
+# Git exports GIT_DIR and friends to hooks; the tests must not inherit them.
+unset $(git rev-parse --local-env-vars)
+go test -race ./... >&2 || {
+	echo "pre-push: tests failed, nothing was pushed." >&2
+	exit 1
+}

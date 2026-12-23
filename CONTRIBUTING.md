@@ -64,6 +64,10 @@ make dist          # render every examples/*.arazzo.yaml into dist/
 The Makefile's `dist` and `lint` targets glob `examples/*.arazzo.yaml`,
 so adding a new example file requires no change to the build command.
 
+`make hooks` installs a git hook that offers to run `go test -race ./...`
+before each push that touches more than docs, the website or Markdown. CI
+only tests on Linux, so please install it if you work on macOS.
+
 ## Pull request checklist
 
 Before sending a PR, please confirm:

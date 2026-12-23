@@ -24,7 +24,7 @@ TAILWIND ?= tailwindcss
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build test vet lint dist hurl perf agents css site clean landing-sync landing-check adopters-check
+.PHONY: help build test vet lint dist hurl perf agents css site clean landing-sync landing-check adopters-check hooks
 
 help: ## Show this help.
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -36,6 +36,9 @@ build: $(BIN) ## Build the arazzo-maestro binary.
 
 test: ## Run go test on every package.
 	go test ./...
+
+hooks: ## Install the git hook that offers to run the tests before a push.
+	install -b -m 755 scripts/pre-push "$$(git rev-parse --git-path hooks)/pre-push"
 
 vet: ## Run go vet on every package.
 	go vet ./...

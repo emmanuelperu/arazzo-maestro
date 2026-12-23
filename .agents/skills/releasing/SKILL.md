@@ -23,7 +23,8 @@ maintainer confirms the version number before the push.
 1. **Update main.** `git switch main && git pull --ff-only`.
 2. **Check docs and run the gate.** Run the
    `checking-docs-before-release` skill, then the full gate of
-   `.agents/rules/testing.md` (V1, V2). Fix what they find through
+   `.agents/rules/testing.md` (V1, V2) on a Mac: CI only tests on
+   Linux. Fix what they find through
    normal PRs first. The latest CI run on `main` must be green:
    `gh run list --branch main --limit 3`.
 3. **Pick the version.** Read the commits since the last tag
@@ -67,6 +68,4 @@ The `.sig` assets are cosign bundles: verify with `--bundle`, not
   explicitly.
 - Editing the notes and forgetting step 7: the landing keeps the old
   banner.
-- A `test (macos-15)` job queued without a runner fails after 15
-  minutes with no step started: `gh run rerun <id> --failed`, it is not
-  a code failure.
+- Running the gate of step 2 on Linux only: nothing else tests macOS.

@@ -235,6 +235,7 @@ make help                            # list available targets
 make build                           # build bin/arazzo-maestro
 make test                            # go test ./...
 make vet                             # go vet ./...
+make hooks                           # install the pre-push hook that offers to run the tests
 make lint                            # arazzo-maestro lint examples/*.arazzo.yaml
 make dist                            # render every example into dist/<example>/{maestro,maestro-linen,light,dark,pb33f}/
 make css TAILWIND=<path>             # regenerate the embedded Tailwind CSS after a template changes its classes
