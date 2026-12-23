@@ -298,6 +298,10 @@ func resolveTheme(t *theme.Theme) (*theme.Theme, error) {
 	return fallbackTheme()
 }
 
+// MaxOutputBytes bounds each workflow file `view` writes: aliases can make a
+// small document render to gigabytes.
+const MaxOutputBytes = 64 << 20
+
 // RenderWorkflow renders a single workflow to a standalone HTML string.
 // A nil theme falls back to the built-in default. The layout selects the
 // diagram orientation; an empty value renders portrait. sources, keyed by
@@ -319,6 +323,9 @@ func RenderWorkflow(wf model.Workflow, th *theme.Theme, layout Layout, sources m
 	}
 	if err := tpl.ExecuteTemplate(&buf, "workflow.html", view); err != nil {
 		return "", err
+	}
+	if buf.Len() > MaxOutputBytes {
+		return "", fmt.Errorf("page is %d bytes, over the %d-byte limit", buf.Len(), MaxOutputBytes)
 	}
 	return buf.String(), nil
 }
