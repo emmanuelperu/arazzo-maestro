@@ -378,7 +378,7 @@ func runTestRunE2E(cmd *cobra.Command, path string, opts *testRunE2EOptions) err
 		return err
 	}
 	if _, err := exec.LookPath("hurl"); err != nil {
-		return fmt.Errorf("the 'hurl' binary is required to run tests but was not found in PATH; install it from https://hurl.dev (e.g. `brew install hurl`)")
+		return fmt.Errorf("the 'hurl' binary (%s or later) is required to run tests but was not found in PATH; install it from https://hurl.dev (e.g. `brew install hurl`)", hurlgen.MinVersion)
 	}
 
 	// The generated .hurl files are an execution detail here, not an

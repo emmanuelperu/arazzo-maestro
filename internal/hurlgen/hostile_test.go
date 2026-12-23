@@ -1460,7 +1460,7 @@ func TestGenerateTreatsCompactAndSpacedJSONTextPayloadsAlike(t *testing.T) {
 
 // A literal '{' before the path placeholder must not merge with the
 // {{x}} template into a "{{{" Hurl cannot parse. A trailing "}}}" parses
-// (hurl 8.0.1 sends "1}b"), so that case only guards the parse.
+// (hurl 8.1.0 sends "1}b"), so that case only guards the parse.
 func TestGenerateKeepsLiteralBracesBesidePathTemplates(t *testing.T) {
 	for _, key := range []string{"/a{{id}", "/{id}}b"} {
 		t.Run(key, func(t *testing.T) {

@@ -1,6 +1,8 @@
 # Workflow: checkout-with-branching
 # Pay, then confirm on success or cancel on failure
 #
+# Requires Hurl 8.1.0 or later.
+#
 # Base URL (required): pass via `hurl --variable baseUrl=<endpoint>`
 #   default (OpenAPI servers): https://checkout.example.com/api/v1
 #

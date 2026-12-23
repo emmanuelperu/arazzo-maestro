@@ -39,14 +39,13 @@ description) or it is a regression.
 ### V3, Generated files must parse in their own tool
 
 A generator test that compares strings does not prove the output runs.
-When a change touches `internal/hurlgen` or `internal/k6gen`, check the
-regenerated files with the real tools:
+When a change touches `internal/hurlgen` or `internal/k6gen`, run the
+integration tests and parse the regenerated files with the real tools
+(CI does the same in the `generated-tests` job, with the versions of
+`hurlgen.MinVersion` and `k6gen.MinVersion`):
 
 ```sh
-fail=0
-for f in examples/generated/e2e/hurl/*/*.hurl; do hurlfmt --check "$f" >/dev/null 2>&1; [ $? -eq 2 ] && { echo "$f"; fail=1; }; done
-for f in examples/generated/perf/k6/*/*.k6.js; do k6 archive "$f" -O /tmp/k6-check.tar >/dev/null || { echo "$f"; fail=1; }; done
-[ $fail -eq 0 ]
+make integration
 ```
 
 `hurlfmt --check` exits 3 on a file it would only reformat (the
@@ -105,7 +104,7 @@ a test depends on a substituted value, inspect the rendered request
 
 - [ ] V1: `go test -race -cover ./...`, `make vet lint dist hurl perf agents` and `golangci-lint run` clean
 - [ ] V2: `git status --short examples/generated` empty, or the diff is intended and explained
-- [ ] V3: generator change, every `.hurl` and `.k6.js` parses
+- [ ] V3: generator change, `make integration` passes
 - [ ] V4: new path covered by a scratch example
 - [ ] V5: runtime change, mock run with zero regression
 - [ ] V6: docs change, `make landing-check` clean

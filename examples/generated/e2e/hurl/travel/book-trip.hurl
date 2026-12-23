@@ -1,6 +1,8 @@
 # Workflow: book-trip
 # Book a flight, then a room where it lands
 #
+# Requires Hurl 8.1.0 or later.
+#
 # Base URLs (required, one per OpenAPI source): pass via `hurl --variable <name>=<endpoint>`
 #   - baseUrl_flights (source flights), default (OpenAPI servers): https://flights.example.com/v1
 #   - baseUrl_hotels (source hotels), default (OpenAPI servers): https://hotels.example.com/v2

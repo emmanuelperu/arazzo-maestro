@@ -108,6 +108,56 @@ jobs:
           make dist
           if grep -rl "ZgotmplZ" dist; then echo "::error::ZgotmplZ leaked"; exit 1; fi
 
+  # Runs the generated Hurl and k6 tests with the real tools. The versions
+  # must match hurlgen.MinVersion and k6gen.MinVersion (checked by
+  # TestCIRunsTheRequiredToolVersions).
+  generated-tests:
+    name: generated-tests
+    needs: changes
+    runs-on: ubuntu-latest
+    env:
+      RUN: ${{ needs.changes.outputs.code }}
+      HURL_VERSION: 8.1.0
+      HURL_SHA256: b497e7ab328100c507f1f3323ebe7cc5990d831ae4f9473b74d40b02971da4ca
+      K6_VERSION: 2.4.0
+      K6_SHA256: 5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87
+    steps:
+      - name: Skip the generated tests for a docs-only change
+        if: env.RUN != 'true'
+        run: echo "::notice::Only docs/ or Markdown changed, generated tests skipped"
+
+      - name: Checkout
+        if: env.RUN == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        if: env.RUN == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Hurl and k6
+        if: env.RUN == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          curl -fsSL -o hurl.tar.gz "https://github.com/Orange-OpenSource/hurl/releases/download/$HURL_VERSION/hurl-$HURL_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL -o k6.tar.gz "https://github.com/grafana/k6/releases/download/v$K6_VERSION/k6-v$K6_VERSION-linux-amd64.tar.gz"
+          printf '%s  %s\n' "$HURL_SHA256" hurl.tar.gz "$K6_SHA256" k6.tar.gz | sha256sum -c -
+          tar xzf hurl.tar.gz && tar xzf k6.tar.gz
+          for tool in hurl hurlfmt k6; do
+            dirname "$(find "$PWD" -type f -name "$tool" -perm -u+x)" >> "$GITHUB_PATH"
+          done
+
+      - name: Run the generated tests
+        if: env.RUN == 'true'
+        run: |
+          hurl --version
+          k6 version
+          make integration
+
   golangci-lint:
     name: golangci-lint
     # Required check: always reported, every step skipped on a docs-only change.

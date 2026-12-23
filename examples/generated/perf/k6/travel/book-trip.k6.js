@@ -2,6 +2,7 @@
 // Book a flight, then a room where it lands
 //
 // k6 performance test generated from an Arazzo workflow.
+// Requires k6 2.4.0 or later.
 // Base URLs, one per OpenAPI source: override each with `k6 run -e <name>=<endpoint> <file>`.
 //   - BASE_URL_flights (source flights), default (OpenAPI servers): https://flights.example.com/v1
 //   - BASE_URL_hotels (source hotels), default (OpenAPI servers): https://hotels.example.com/v2

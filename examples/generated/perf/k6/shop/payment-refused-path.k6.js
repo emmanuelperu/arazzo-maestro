@@ -2,6 +2,7 @@
 // Add to cart then receive a refused card payment
 //
 // k6 performance test generated from an Arazzo workflow.
+// Requires k6 2.4.0 or later.
 // Base URL: override with `k6 run -e BASE_URL=<endpoint> <file>`.
 //   default (OpenAPI servers): https://shop.example.com/api/v1
 //
