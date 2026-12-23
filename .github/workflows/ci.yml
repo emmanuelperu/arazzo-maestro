@@ -114,7 +114,8 @@ jobs:
   generated-tests:
     name: generated-tests
     needs: changes
-    runs-on: ubuntu-latest
+    # The Hurl release binary links libxml2.so.2, absent from ubuntu-latest.
+    runs-on: ubuntu-24.04
     env:
       RUN: ${{ needs.changes.outputs.code }}
       HURL_VERSION: 8.1.0
