@@ -218,7 +218,7 @@ Dependency graph (no cycles): `model` → ∅, `expr` → ∅, `theme` → ∅,
 | README | ✅ done, with a visual preview section | `README.md` |
 | CI (GitHub Actions) | ✅ done | `.github/workflows/ci.yml` |
 | Releases (goreleaser, cosign-signed, SBOM) | ✅ shipped (latest v0.8.0) | `.github/workflows/release.yml` |
-| OpenSSF Best Practices badge | 🟡 Phases 1-3 done; `passing` badge still `in_progress` | `docs/ROADMAP.md` |
+| OpenSSF Best Practices badge | ✅ `passing` since 2026-12-23 (project 12929) | `docs/ROADMAP.md` |
 | Banner / screenshots / landing page | ✅ `docs/banner-full.webp`, `docs/screenshots/`, landing page `docs/index.html` published by `pages.yml` | `docs/` |
 
 See [`docs/ROADMAP.md`](./docs/ROADMAP.md) for the full list of done and

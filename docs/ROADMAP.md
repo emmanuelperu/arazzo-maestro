@@ -46,10 +46,10 @@
 - [x] Lint closer to the spec: action parameters (missing `reference`, duplicates, `in` used), duplicate step and workflow parameters, `$inputs` names missing from the workflow `inputs` (warning), short `operationId` next to an `arazzo` source ([#211](https://github.com/emmanuelperu/arazzo-maestro/issues/211))
 - [x] Quiet CLI output, escaped `view` output: libopenapi no longer logs to the terminal (a source that does not load is still reported), `view` prints control characters in its source warnings, `wrote` lines, workflow ids and theme names escaped as in `lint`, and refuses a `workflowId` holding one as a file name (`--format mcp`, which names its file after the document, only warns) ([#210](https://github.com/emmanuelperu/arazzo-maestro/issues/210))
 - [x] Resource caps and clean interrupts: YAML nested past 128 levels and more than 100,000 inherited parameter copies are refused, a `view` page past 64 MiB is not written, each `dependsOn` cycle gives one bounded finding, and Ctrl-C / SIGTERM stop `hurl`, remove the temporary directory and exit 130 / 143 ([#209](https://github.com/emmanuelperu/arazzo-maestro/issues/209))
+- [x] OpenSSF Best Practices `passing` badge ([project 12929](https://www.bestpractices.dev/projects/12929))
 
 ## Planned
 
-- [ ] Reach OpenSSF Best Practices `passing` badge ([project 12929](https://www.bestpractices.dev/projects/12929), currently `in_progress`)
 - [ ] Shrink the binary (~5 MB before libopenapi, ~20 MB after: its `index` package links the whole `net/http`/TLS stack for remote `$ref` support we deliberately refuse; `--allow-remote` now needs that stack too, so the gain would come from libopenapi itself)
 - [ ] Nested workflow execution (`step.workflowId` rendering + honest test-gen degradation shipped; expanding/inlining the invoked workflow is not)
 - [ ] Parallel-branch rendering for `workflow.dependsOn` (the field is parsed, linted and displayed; the diagram does not lay branches out in parallel)
