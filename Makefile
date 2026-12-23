@@ -24,7 +24,7 @@ TAILWIND ?= tailwindcss
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build test vet lint dist hurl perf agents css site clean landing-sync landing-check
+.PHONY: help build test vet lint dist hurl perf agents css site clean landing-sync landing-check adopters-check
 
 help: ## Show this help.
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -85,6 +85,9 @@ landing-sync: ## Rewrite the release-bound facts of the landing, README, recipes
 
 landing-check: ## Fail when the landing, README, recipes or AGENTS.md lag behind the latest release or go.mod.
 	scripts/landing-sync.sh --check
+
+adopters-check: ## Fail when the ADOPTERS.md table breaks its format (columns, links, alphabetical order).
+	scripts/check-adopters.sh
 
 site: ## Build the documentation site (website/, needs Node) into website/dist/.
 	cd website && npm ci && npm run build

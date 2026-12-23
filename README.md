@@ -377,7 +377,7 @@ Published at [arazzo-maestro.dev/docs](https://arazzo-maestro.dev/docs/).
 - [`.agents/rules/`](./.agents/rules/), eco-design, accessibility, code-style, testing, generated-code and spec-fidelity rules
 - [`themes.yml.example`](./themes.yml.example), annotated theme template
 - [`examples/`](./examples/), `*.arazzo.yaml` (Arazzo files, picked up by `make dist` / `make lint`) + their referenced OpenAPI contracts
-- [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|agents|css|site|landing-sync|landing-check|clean` targets
+- [`Makefile`](./Makefile), the canonical `make help|build|test|vet|lint|dist|hurl|perf|agents|css|site|landing-sync|landing-check|adopters-check|clean` targets
 - [`Dockerfile`](./Dockerfile), multi-stage `FROM scratch` build, accepts `--build-arg VERSION=…`
 
 ## Metrics
@@ -399,6 +399,10 @@ Found a bug, or have an idea to improve the tool? Your feedback is welcome:
 
 - **Bug reports and feature requests**: [open an issue](https://github.com/emmanuelperu/arazzo-maestro/issues). Please describe what you expected, what happened, and the `arazzo-maestro` version where relevant.
 - **Security vulnerabilities**: do not open a public issue. Follow the private disclosure process in [`SECURITY.md`](./SECURITY.md).
+
+## Adopters
+
+Using arazzo-maestro in your organization? See the [list of adopters](./ADOPTERS.md) and add yours.
 
 ## Contributing
 

@@ -1,0 +1,28 @@
+# Checks the format of ADOPTERS.md on pull requests that touch it
+# (`make adopters-check` runs the same script locally). A bash script, so
+# no toolchain to install.
+
+name: adopters
+
+on:
+  pull_request:
+    paths:
+      - ADOPTERS.md
+      - scripts/check-adopters.sh
+      - .github/workflows/adopters.yml
+
+permissions:
+  contents: read
+
+jobs:
+  adopters-check:
+    name: adopters-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ADOPTERS.md table structure and link format
+        run: scripts/check-adopters.sh

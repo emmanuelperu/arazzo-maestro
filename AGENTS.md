@@ -240,6 +240,7 @@ make dist                            # render every example into dist/<example>/
 make css TAILWIND=<path>             # regenerate the embedded Tailwind CSS after a template changes its classes
 make site                            # build the documentation site (website/, needs Node) into website/dist/
 make landing-check                   # fail when docs lag behind the latest release or go.mod
+make adopters-check                  # fail when the ADOPTERS.md table breaks its format
 make hurl                            # generate Hurl e2e tests under examples/generated/e2e/hurl/
 make perf                            # generate k6 perf tests under examples/generated/perf/k6/
 make agents                          # generate agent-facing Markdown and MCP tools under examples/generated/agents/
