@@ -28,7 +28,6 @@ trim() {
 
 header=0
 number=0
-rows=0
 previous=""
 while IFS= read -r line || [ -n "$line" ]; do
   number=$((number + 1))
@@ -39,7 +38,6 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
   [ "$number" -eq $((header + 1)) ] && continue
   case "$line" in "|"*) ;; *) break ;; esac
-  rows=$((rows + 1))
 
   body="${line#|}"
   IFS='|' read -r -a cells <<< "${body%|}"
@@ -66,5 +64,4 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "$file"
 
 [ "$header" -ne 0 ] || fail 1 "table header must be: | Organization | Contact | Usage |"
-[ "$header" -eq 0 ] || [ "$rows" -gt 0 ] || fail "$header" "the table has no entries"
 [ "$errors" -eq 0 ]

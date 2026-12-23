@@ -15,6 +15,5 @@ Adding your name helps the project and shows new users how arazzo-maestro is use
 Open a pull request that adds one row to the table below, keeping the table in alphabetical order.
 A CI job checks the table structure and the link format (`make adopters-check` runs it locally); a maintainer reviews the content.
 
-| Organization                | Contact                                         | Usage                                                                                                                 |
-|-----------------------------|-------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------|
-| [Zatsit](https://zatsit.fr) | [emmanuelperu](https://github.com/emmanuelperu) | Used on our internal projects as one of the tools of our contract-first approach; our team members are trained on it. |
+| Organization | Contact | Usage |
+|--------------|---------|-------|
