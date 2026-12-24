@@ -104,30 +104,30 @@ func (in InputProperty) TypeLabel() string {
 // the Arazzo step oneOf; the schema pass reports violations, the model
 // just holds whichever was declared.
 type Step struct {
-	StepID          string
-	Description     string
-	OperationID     string
-	OperationPath   string
-	WorkflowID      string
-	ChannelPath     string   // AsyncAPI channel reference (Arazzo 1.1)
-	Action          string   // "send" or "receive", AsyncAPI steps only
-	AsyncSource     bool     // operationId or operationPath targets a source of type asyncapi
-	CorrelationID   string   // matches a received message to its request
-	Timeout         int      // milliseconds to wait before the step fails, 0 when unset
-	DependsOn       []string // steps that must complete first
-	Parameters      []Parameter
-	RequestBody     *RequestBody
-	SuccessCriteria []SuccessCriterion
-	Outputs         []OutputEntry
-	OnSuccess       []SuccessAction
-	OnFailure       []FailureAction
-	Notes           []string // generator comments, never parsed (see oasresolver.WithCredentials)
+	StepID             string
+	Description        string
+	OperationID        string
+	OperationPath      string
+	WorkflowID         string
+	ChannelPath        string   // AsyncAPI channel reference (Arazzo 1.1)
+	Action             string   // "send" or "receive", AsyncAPI steps only
+	TargetsAsyncSource bool     // operationId or operationPath targets a source of type asyncapi
+	CorrelationID      string   // matches a received message to its request
+	Timeout            int      // milliseconds to wait before the step fails, 0 when unset
+	DependsOn          []string // steps that must complete first
+	Parameters         []Parameter
+	RequestBody        *RequestBody
+	SuccessCriteria    []SuccessCriterion
+	Outputs            []OutputEntry
+	OnSuccess          []SuccessAction
+	OnFailure          []FailureAction
+	Notes              []string // generator comments, never parsed (see oasresolver.WithCredentials)
 }
 
 // IsAsync reports whether the step sends or receives a message on an
 // AsyncAPI channel instead of calling an HTTP operation.
 func (s Step) IsAsync() bool {
-	return s.ChannelPath != "" || s.Action != "" || s.AsyncSource
+	return s.ChannelPath != "" || s.Action != "" || s.TargetsAsyncSource
 }
 
 // AsyncKind names an AsyncAPI step for generated comments, e.g.

@@ -602,7 +602,7 @@ func checkStepDependsOn(dep, selfID string, wf *model.Workflow, doc *model.Arazz
 // schema rejects action next to operationPath (OAI#657).
 func checkAsyncFields(step model.Step, sources []model.SourceDescription, path string) []Issue {
 	var issues []Issue
-	if step.Action == "" && step.OperationID != "" && stepTargetType(step, sources) == "an asyncapi source" {
+	if step.Action == "" && step.OperationID != "" && step.TargetsAsyncSource {
 		issues = append(issues, Issue{
 			Severity: SeverityWarning,
 			Path:     path + ".action",

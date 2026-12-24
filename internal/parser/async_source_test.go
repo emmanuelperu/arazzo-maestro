@@ -37,8 +37,8 @@ workflows:
 				t.Fatal(err)
 			}
 			step := doc.Workflows[0].Steps[0]
-			if step.AsyncSource != c.want || step.IsAsync() != c.want {
-				t.Errorf("AsyncSource = %v, IsAsync = %v, want %v", step.AsyncSource, step.IsAsync(), c.want)
+			if step.TargetsAsyncSource != c.want || step.IsAsync() != c.want {
+				t.Errorf("TargetsAsyncSource = %v, IsAsync = %v, want %v", step.TargetsAsyncSource, step.IsAsync(), c.want)
 			}
 		})
 	}
