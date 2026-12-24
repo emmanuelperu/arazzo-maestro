@@ -186,7 +186,8 @@
     /* "running" while a demo plays, "done" once it rests on its final frame (the rest state) */
     .state { display: inline-grid; margin-left: 0.75rem; font-weight: 700; }
     .state > span { grid-area: 1 / 1; }
-    .state .run { color: var(--yellow); opacity: 0; }
+    /* demo texts wait clipped, not transparent: contrast checkers read opacity 0 as no contrast */
+    .state .run { color: var(--yellow); clip-path: inset(100%); }
     .state .done { color: var(--teal); }
     .tally b { color: var(--text); counter-reset: req var(--req); }
     .tally b::after { content: counter(req); }
@@ -294,7 +295,7 @@
     .type { display: inline-block; vertical-align: bottom; overflow: hidden; white-space: nowrap; }
     .exit { display: inline-grid; margin: 1rem 0 0; font-weight: 800; }
     .exit span { grid-area: 1 / 1; padding: 0.1rem 0.6rem; border-radius: 6px; color: var(--bg); }
-    .x1 { background: var(--orange); opacity: 0; } .x0 { background: var(--teal); }
+    .x1 { background: var(--orange); clip-path: inset(100%); } .x0 { background: var(--teal); }
 
     footer { margin-top: 5rem; border-top: 1px solid var(--line); padding: 3rem 0 3rem; color: var(--muted); }
     .foot { display: grid; grid-template-columns: minmax(0, 4fr) repeat(3, minmax(0, 2fr)); gap: 2rem; }
@@ -314,10 +315,10 @@
          and the summary only shows once the run is over */
       @keyframes weave { 0% { height: 100%; } 100% { height: 0; } }
       @keyframes sec { 0% { --sec: 0; } 100% { --sec: 30; } }
-      @keyframes perf-sum { 0% { opacity: 0; } 100% { opacity: 1; } }
+      @keyframes perf-sum { 0% { clip-path: inset(100%); } 100% { clip-path: none; } }
       /* run state of each demo: "running" while it plays, "done" when it rests on its final frame */
-      @keyframes st-on { 0%, 100% { opacity: 1; } }
-      @keyframes st-off { 0%, 100% { opacity: 0; } }
+      @keyframes st-on { 0%, 100% { clip-path: none; } }
+      @keyframes st-off { 0%, 100% { clip-path: inset(100%); } }
       @keyframes st-live { 0%, 100% { background: var(--yellow); } }
       /* The run starts when the board scrolls into view: a view timeline flips --in on the figure as
          its top edge enters the viewport, and a style query on that value starts the time-based
@@ -332,7 +333,7 @@
         .perf { container-name: perf; animation: in-view 1s steps(1, end) both; animation-timeline: view(); animation-range: entry 0% entry 4%; }
         @keyframes in-view { 0% { --in: 0; } 100% { --in: 1; } }
         .perf .sec { --sec: 0; }
-        .perf pre { opacity: 0; }
+        .perf pre { clip-path: inset(100%); }
         @container perf style(--in: 1) {
           .vus::before { animation: weave 10s steps(28, end); }
           .sec { animation: sec 10s linear forwards; }
@@ -361,22 +362,22 @@
       @keyframes req { 0%, 15% { --req: 0; } 16%, 28% { --req: 1; } 29%, 41% { --req: 2; } 42%, 54% { --req: 3; } 55%, 67% { --req: 4; } 68%, 80% { --req: 5; } 81%, 95% { --req: 6; } 97%, 100% { --req: 0; } }
       @keyframes pod0 { 0%, 6% { border-color: var(--line); border-style: dashed; } 7%, 15% { border-color: var(--yellow); border-style: solid; } 16%, 95% { border-color: var(--teal); border-style: solid; } 97%, 100% { border-color: var(--line); border-style: dashed; } }
       @keyframes bar0 { 0%, 6% { transform: scaleX(0); background: var(--yellow); } 15% { transform: scaleX(1); background: var(--yellow); } 16%, 95% { transform: scaleX(1); background: repeating-linear-gradient(115deg, var(--teal) 0 2px, transparent 2px 4px); } 97%, 100% { transform: scaleX(0); } }
-      @keyframes code0 { 0%, 15% { opacity: 0; } 16%, 95% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes code0 { 0%, 15% { clip-path: inset(100%); } 16%, 95% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
       @keyframes pod1 { 0%, 19% { border-color: var(--line); border-style: dashed; } 20%, 28% { border-color: var(--yellow); border-style: solid; } 29%, 95% { border-color: var(--teal); border-style: solid; } 97%, 100% { border-color: var(--line); border-style: dashed; } }
       @keyframes bar1 { 0%, 19% { transform: scaleX(0); background: var(--yellow); } 28% { transform: scaleX(1); background: var(--yellow); } 29%, 95% { transform: scaleX(1); background: repeating-linear-gradient(115deg, var(--teal) 0 2px, transparent 2px 4px); } 97%, 100% { transform: scaleX(0); } }
-      @keyframes code1 { 0%, 28% { opacity: 0; } 29%, 95% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes code1 { 0%, 28% { clip-path: inset(100%); } 29%, 95% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
       @keyframes pod2 { 0%, 32% { border-color: var(--line); border-style: dashed; } 33%, 41% { border-color: var(--yellow); border-style: solid; } 42%, 95% { border-color: var(--teal); border-style: solid; } 97%, 100% { border-color: var(--line); border-style: dashed; } }
       @keyframes bar2 { 0%, 32% { transform: scaleX(0); background: var(--yellow); } 41% { transform: scaleX(1); background: var(--yellow); } 42%, 95% { transform: scaleX(1); background: repeating-linear-gradient(115deg, var(--teal) 0 2px, transparent 2px 4px); } 97%, 100% { transform: scaleX(0); } }
-      @keyframes code2 { 0%, 41% { opacity: 0; } 42%, 95% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes code2 { 0%, 41% { clip-path: inset(100%); } 42%, 95% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
       @keyframes pod3 { 0%, 45% { border-color: var(--line); border-style: dashed; } 46%, 54% { border-color: var(--yellow); border-style: solid; } 55%, 95% { border-color: var(--teal); border-style: solid; } 97%, 100% { border-color: var(--line); border-style: dashed; } }
       @keyframes bar3 { 0%, 45% { transform: scaleX(0); background: var(--yellow); } 54% { transform: scaleX(1); background: var(--yellow); } 55%, 95% { transform: scaleX(1); background: repeating-linear-gradient(115deg, var(--teal) 0 2px, transparent 2px 4px); } 97%, 100% { transform: scaleX(0); } }
-      @keyframes code3 { 0%, 54% { opacity: 0; } 55%, 95% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes code3 { 0%, 54% { clip-path: inset(100%); } 55%, 95% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
       @keyframes pod4 { 0%, 58% { border-color: var(--line); border-style: dashed; } 59%, 67% { border-color: var(--yellow); border-style: solid; } 68%, 95% { border-color: var(--teal); border-style: solid; } 97%, 100% { border-color: var(--line); border-style: dashed; } }
       @keyframes bar4 { 0%, 58% { transform: scaleX(0); background: var(--yellow); } 67% { transform: scaleX(1); background: var(--yellow); } 68%, 95% { transform: scaleX(1); background: repeating-linear-gradient(115deg, var(--teal) 0 2px, transparent 2px 4px); } 97%, 100% { transform: scaleX(0); } }
-      @keyframes code4 { 0%, 67% { opacity: 0; } 68%, 95% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes code4 { 0%, 67% { clip-path: inset(100%); } 68%, 95% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
       @keyframes pod5 { 0%, 71% { border-color: var(--line); border-style: dashed; } 72%, 80% { border-color: var(--yellow); border-style: solid; } 81%, 95% { border-color: var(--teal); border-style: solid; } 97%, 100% { border-color: var(--line); border-style: dashed; } }
       @keyframes bar5 { 0%, 71% { transform: scaleX(0); background: var(--yellow); } 80% { transform: scaleX(1); background: var(--yellow); } 81%, 95% { transform: scaleX(1); background: repeating-linear-gradient(115deg, var(--teal) 0 2px, transparent 2px 4px); } 97%, 100% { transform: scaleX(0); } }
-      @keyframes code5 { 0%, 80% { opacity: 0; } 81%, 95% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes code5 { 0%, 80% { clip-path: inset(100%); } 81%, 95% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
 
       /* lint demo: 12 s story, three times, started when the figure scrolls into view (same view
          timeline and style query as the perf board). While it plays the editor shows one spelling at
@@ -402,7 +403,7 @@
       }
       @keyframes a-typo { 0%, 100% { column-gap: 0; } }
       @keyframes a-t1 { 0% { width: 0; animation-timing-function: steps(36, end); } 10%, 96% { width: 36ch; } 97%, 100% { width: 0; } }
-      @keyframes a-o1 { 0%, 12% { opacity: 0; } 13%, 96% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes a-o1 { 0%, 12% { clip-path: inset(100%); } 13%, 96% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
       @keyframes a-bad {
         0%, 13% { max-width: none; overflow: visible; text-decoration: none; }
         15%, 40% { max-width: none; overflow: visible; text-decoration: underline wavy var(--orange); text-underline-offset: 4px; }
@@ -416,11 +417,11 @@
         47%, 96% { max-width: none; overflow: visible; background-size: 100% 3px; }
         97%, 100% { max-width: 0; overflow: hidden; background-size: 0 3px; }
       }
-      @keyframes a-later { 0%, 47% { opacity: 0; } 48%, 96% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes a-later { 0%, 47% { clip-path: inset(100%); } 48%, 96% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
       @keyframes a-t2 { 0%, 48% { width: 0; animation-timing-function: steps(36, end); } 58%, 96% { width: 36ch; } 97%, 100% { width: 0; } }
-      @keyframes a-o2 { 0%, 61% { opacity: 0; } 62%, 96% { opacity: 1; } 97%, 100% { opacity: 0; } }
-      @keyframes a-x1 { 0%, 12% { opacity: 0; } 13%, 61% { opacity: 1; } 62%, 100% { opacity: 0; } }
-      @keyframes a-x0 { 0%, 61% { opacity: 0; } 62%, 96% { opacity: 1; } 97%, 100% { opacity: 0; } }
+      @keyframes a-o2 { 0%, 61% { clip-path: inset(100%); } 62%, 96% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
+      @keyframes a-x1 { 0%, 12% { clip-path: inset(100%); } 13%, 61% { clip-path: none; } 62%, 100% { clip-path: inset(100%); } }
+      @keyframes a-x0 { 0%, 61% { clip-path: inset(100%); } 62%, 96% { clip-path: none; } 97%, 100% { clip-path: inset(100%); } }
 
       @keyframes rotor {
         0%, 20% { margin-top: 0; } 25%, 45% { margin-top: -1.05em; }
