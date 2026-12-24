@@ -35,11 +35,11 @@ must hold.
 ### G4, Parsing survives hostile YAML
 
 Cyclic aliases, alias bombs (expansion capped in `internal/parser`),
-nesting past 128 levels, more than 100,000 inherited parameter copies
-and unexpected node kinds return an error, never a panic or a stack
-overflow. A workflow page `view` would write past 64 MiB (HTML,
-Mermaid or Markdown) is refused. Input files have no size cap today;
-remote sources do (G5).
+more than 8 MiB of text repeated through aliases, nesting past 128
+levels, more than 100,000 inherited parameter copies and unexpected node
+kinds return an error, never a panic or a stack overflow. A workflow page
+`view` would write past 64 MiB (HTML, Mermaid or Markdown) is refused.
+Input files have no size cap today; remote sources do (G5).
 
 ### G5, No network access by default
 

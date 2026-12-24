@@ -14,7 +14,7 @@ Every `arazzo-maestro` command with its flags, defaults and exit status.
 
 Every command prints its full help with `--help`.
 
-Every command rejects a document nested deeper than 128 levels (aliases expanded; the error names the line) or whose workflow-level parameters would be copied into steps more than 100,000 times in total. Ctrl-C (SIGINT) stops any command with exit status 130 (SIGTERM: 143): `test run e2e` stops `hurl` and removes its temporary directory first, and a command still busy after one second, or a second signal, exits at once.
+Every command rejects a document nested deeper than 128 levels (aliases expanded; the error names the line), whose aliases repeat more than 8 MiB of text, or whose workflow-level parameters would be copied into steps more than 100,000 times in total. Ctrl-C (SIGINT) stops any command with exit status 130 (SIGTERM: 143): `test run e2e` stops `hurl` and removes its temporary directory first, and a command still busy after one second, or a second signal, exits at once.
 
 ## lint
 
