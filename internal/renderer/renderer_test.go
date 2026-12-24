@@ -517,6 +517,7 @@ func TestRenderWorkflowShowsAsyncSteps(t *testing.T) {
 				Action: "receive", CorrelationID: "$inputs.correlationId", Timeout: 6000,
 				DependsOn: []string{"place", "$workflows.other.steps.x"}},
 			{StepID: "opaque", ChannelPath: "not-the-spec-form"},
+			{StepID: "silent", OperationID: "$sourceDescriptions.events.cancelOrder", TargetsAsyncSource: true},
 		},
 	}
 	html, err := RenderWorkflow(wf, nil, LayoutPortrait, nil)
@@ -533,6 +534,8 @@ func TestRenderWorkflowShowsAsyncSteps(t *testing.T) {
 		`<a class="action-target" href="#step-place">place</a>, <code class="api-link">$workflows.other.steps.x</code>`,
 		// A channelPath step without an action is not an HTTP call.
 		`<span class="step-tag">channel</span>`,
+		// An operation on an asyncapi source without an action is a message step.
+		`<span class="step-tag">message</span>`,
 		"correlationId", "6000 ms",
 	} {
 		if !strings.Contains(html, want) {

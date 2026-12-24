@@ -395,12 +395,12 @@ func markAsyncSourceSteps(doc *model.ArazzoDocument) {
 	for wi := range doc.Workflows {
 		for si := range doc.Workflows[wi].Steps {
 			step := &doc.Workflows[wi].Steps[si]
-			step.AsyncSource = targetsAsyncSource(*step, doc.SourceDescriptions)
+			step.TargetsAsyncSource = stepOnAsyncSource(*step, doc.SourceDescriptions)
 		}
 	}
 }
 
-func targetsAsyncSource(step model.Step, sources []model.SourceDescription) bool {
+func stepOnAsyncSource(step model.Step, sources []model.SourceDescription) bool {
 	if step.OperationID != "" && !strings.HasPrefix(step.OperationID, "$sourceDescriptions.") {
 		return onlyNonArazzoSourceIsAsync(sources)
 	}
